@@ -941,7 +941,7 @@ void upload_fx_block(void)
         block.uVFog.anisotropy        = env->volumetricFog.anisotropy;
         block.uVFog.emissionEnergy    = env->volumetricFog.emissionEnergy;
         block.uVFog.skyAffect         = env->volumetricFog.skyAffect;
-        block.uVFog.length            = env->volumetricFog.length;
+        block.uVFog.dist              = env->volumetricFog.length;
         block.uVFog.stepSize          = env->volumetricFog.stepSize;
         block.uVFog.enabled           = env->volumetricFog.enabled;
     }

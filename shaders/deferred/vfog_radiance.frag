@@ -65,7 +65,7 @@ float PhaseFunction_Schlick(vec3 w0, vec3 w1)
 }
 
 // Computes the march range [tEnter, tExit] along rayDir (from rayOrigin),
-// clamped to uVFog.length and to the light's range sphere when applicable.
+// clamped to uVFog.dist and to the light's range sphere when applicable.
 // tEnter/tExit are both 0.0 when the ray never enters the light's range
 void VFog_GetMarchRange(vec3 rayOrigin, vec3 rayDir, float maxDist, out float tEnter, out float tExit)
 {
@@ -110,7 +110,7 @@ void main()
     vec3 rayDir = toFrag / max(fragDist, 1e-6);
 
     float tEnter, tExit;
-    VFog_GetMarchRange(uView.position, rayDir, uVFog.length, tEnter, tExit);
+    VFog_GetMarchRange(uView.position, rayDir, uVFog.dist, tEnter, tExit);
 
     tExit = min(fragDist, tExit);
     float rayDist = tExit - tEnter;
