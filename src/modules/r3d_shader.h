@@ -1384,7 +1384,6 @@ static const struct r3d_shader_loader {
         r3d_shader_loader_func pyramid;
         r3d_shader_loader_func downsample;
         r3d_shader_loader_func ssao;
-        r3d_shader_loader_func ssaoBlur;
         r3d_shader_loader_func ssil;
         r3d_shader_loader_func ssgi;
         r3d_shader_loader_func ssr;
