@@ -542,7 +542,7 @@ typedef struct {
         alignas(4) float anisotropy;
         alignas(4) float emissionEnergy;
         alignas(4) float skyAffect;
-        alignas(4) float length;
+        alignas(4) float dist;
         alignas(4) float stepSize;
         alignas(4) int32_t enabled;
     } uVFog;

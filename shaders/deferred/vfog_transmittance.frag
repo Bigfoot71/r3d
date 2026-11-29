@@ -41,7 +41,7 @@ uniform sampler2D uDepthTex;
 void main()
 {
     float depth = texelFetch(uDepthTex, ivec2(gl_FragCoord.xy), 0).r;
-    float rayDist = min(depth, uVFog.length);
+    float rayDist = min(depth, uVFog.dist);
 
     // Analytic transmittance over the full ray distance
     float sigmaT = uVFog.scatteringDensity + uVFog.absortionDensity;

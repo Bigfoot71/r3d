@@ -90,7 +90,7 @@ struct FX_VFog {
     float anisotropy;
     float emissionEnergy;
     float skyAffect;
-    float length;
+    float dist;
     float stepSize;
     bool enabled;
 };
