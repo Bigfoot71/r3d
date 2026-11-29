@@ -120,13 +120,37 @@ R3D_BoundingBox R3D_GetBoundingBox(Vector3 center, Vector3 halfExtents)
     return aabb;
 }
 
-R3D_OrientedBox R3D_GetOrientedBox(BoundingBox aabb, Matrix transform)
+R3D_BoundingBox R3D_TransformBoundingBox(R3D_BoundingBox aabb, Matrix transform)
+{
+    Vector3 c = {
+        (aabb.min.x + aabb.max.x) * 0.5f,
+        (aabb.min.y + aabb.max.y) * 0.5f,
+        (aabb.min.z + aabb.max.z) * 0.5f
+    };
+
+    Vector3 e = {
+        (aabb.max.x - aabb.min.x) * 0.5f,
+        (aabb.max.y - aabb.min.y) * 0.5f,
+        (aabb.max.z - aabb.min.z) * 0.5f
+    };
+
+    Vector3 wc = r3d_vector3_transform(c, &transform);
+
+    Vector3 we = {
+        fabsf(transform.m0) * e.x + fabsf(transform.m4) * e.y + fabsf(transform.m8)  * e.z,
+        fabsf(transform.m1) * e.x + fabsf(transform.m5) * e.y + fabsf(transform.m9)  * e.z,
+        fabsf(transform.m2) * e.x + fabsf(transform.m6) * e.y + fabsf(transform.m10) * e.z
+    };
+
+    return (R3D_BoundingBox) {
+        .min = {wc.x - we.x, wc.y - we.y, wc.z - we.z},
+        .max = {wc.x + we.x, wc.y + we.y, wc.z + we.z}
+    };
+}
+
+R3D_OrientedBox R3D_GetOrientedBox(R3D_BoundingBox aabb, Matrix transform)
 {
     R3D_OrientedBox obb;
-
-    obb.halfExtents.x = (aabb.max.x - aabb.min.x) * 0.5f;
-    obb.halfExtents.y = (aabb.max.y - aabb.min.y) * 0.5f;
-    obb.halfExtents.z = (aabb.max.z - aabb.min.z) * 0.5f;
 
     Vector3 localCenter = {
         (aabb.min.x + aabb.max.x) * 0.5f,
@@ -134,13 +158,23 @@ R3D_OrientedBox R3D_GetOrientedBox(BoundingBox aabb, Matrix transform)
         (aabb.min.z + aabb.max.z) * 0.5f
     };
 
-    obb.center.x = transform.m0*localCenter.x + transform.m4*localCenter.y + transform.m8*localCenter.z + transform.m12;
-    obb.center.y = transform.m1*localCenter.x + transform.m5*localCenter.y + transform.m9*localCenter.z + transform.m13;
-    obb.center.z = transform.m2*localCenter.x + transform.m6*localCenter.y + transform.m10*localCenter.z + transform.m14;
+    obb.center = r3d_vector3_transform(localCenter, &transform);
 
-    obb.axisX = (Vector3){transform.m0, transform.m1, transform.m2};
-    obb.axisY = (Vector3){transform.m4, transform.m5, transform.m6};
-    obb.axisZ = (Vector3){transform.m8, transform.m9, transform.m10};
+    Vector3 colX = {transform.m0, transform.m1, transform.m2};
+    Vector3 colY = {transform.m4, transform.m5, transform.m6};
+    Vector3 colZ = {transform.m8, transform.m9, transform.m10};
+
+    float sx = Vector3Length(colX);
+    float sy = Vector3Length(colY);
+    float sz = Vector3Length(colZ);
+
+    obb.axisX = (sx > 1e-8f) ? Vector3Scale(colX, 1.0f / sx) : (Vector3) {1.0f, 0.0f, 0.0f};
+    obb.axisY = (sy > 1e-8f) ? Vector3Scale(colY, 1.0f / sy) : (Vector3) {0.0f, 1.0f, 0.0f};
+    obb.axisZ = (sz > 1e-8f) ? Vector3Scale(colZ, 1.0f / sz) : (Vector3) {0.0f, 0.0f, 1.0f};
+
+    obb.halfExtents.x = (aabb.max.x - aabb.min.x) * 0.5f * sx;
+    obb.halfExtents.y = (aabb.max.y - aabb.min.y) * 0.5f * sy;
+    obb.halfExtents.z = (aabb.max.z - aabb.min.z) * 0.5f * sz;
 
     return obb;
 }

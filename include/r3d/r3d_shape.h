@@ -32,7 +32,7 @@ typedef BoundingBox R3D_BoundingBox;
 /**
  * @brief Oriented bounding box (OBB).
  *
- * Defined by a center point, three orthogonal axes, and half-extents along each axis.
+ * Defined by a center point, three orthogonal unit axes, and half-extents along each axis.
  */
 typedef struct {
     Vector3 center;
@@ -75,7 +75,16 @@ extern "C" {
 R3DAPI R3D_BoundingBox R3D_GetBoundingBox(Vector3 center, Vector3 halfExtents);
 
 /**
- * @brief Compute an oriented bounding box from an AABB and transform.
+ * @brief Compute the axis-aligned bounding box of a transformed AABB.
+ *
+ * The result fully contains the transformed box but may be larger.
+ */
+R3DAPI R3D_BoundingBox R3D_TransformBoundingBox(R3D_BoundingBox aabb, Matrix transform);
+
+/**
+ * @brief Compute an oriented bounding box from a transformed AABB.
+ *
+ * The axes are normalized and the scale is applied to the half-extents.
  */
 R3DAPI R3D_OrientedBox R3D_GetOrientedBox(R3D_BoundingBox aabb, Matrix transform);
 
