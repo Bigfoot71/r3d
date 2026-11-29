@@ -272,8 +272,7 @@ do {                                                                            
 
 /*
  * Slot '0' is reserved for texture operations exclusively on the client side.
- * Note that the specification guarantees at least 80 binding slots for textures.
- * See: https://registry.khronos.org/OpenGL-Refpages/gl4/html/glActiveTexture.xhtml
+ * Slots go beyond the 48 guaranteed by GL 3.3, we rely on the 80 guaranteed by GL 4.x
  */
 typedef enum {
 
