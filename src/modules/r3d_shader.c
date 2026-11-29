@@ -1862,6 +1862,8 @@ void r3d_shader_quit(void)
     UNLOAD_SHADER(prepare.dofBlur);
     UNLOAD_SHADER(prepare.bloomDown);
     UNLOAD_SHADER(prepare.bloomUp);
+    UNLOAD_SHADER(prepare.luminance);
+    UNLOAD_SHADER(prepare.exposureAdapt);
     UNLOAD_SHADERS(prepare.smaaEdgeDetection);
     UNLOAD_SHADERS(prepare.smaaBlendingWeights);
     UNLOAD_SHADER(prepare.cubemapFromEquirectangular);
@@ -1890,6 +1892,7 @@ void r3d_shader_quit(void)
 
     UNLOAD_SHADER(post.dof);
     UNLOAD_SHADER(post.bloom);
+    UNLOAD_SHADER(post.autoExposure);
     UNLOAD_SHADER(post.output);
     UNLOAD_SHADERS(post.fxaa);
     UNLOAD_SHADERS(post.smaa);
