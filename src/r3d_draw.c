@@ -751,12 +751,24 @@ void upload_light_array_block_for_mesh(const r3d_render_call_t* call, bool shado
 
     r3d_shader_block_light_array_t lights = {0};
 
+    const r3d_render_group_t* group = r3d_render_get_call_group(call);
+    const BoundingBox* localAabb = &call->mesh.instance.aabb;
+
+    bool testBounds = !r3d_render_has_instances(group) &&
+        (memcmp(localAabb, &(BoundingBox){0}, sizeof(BoundingBox)) != 0);
+
+    BoundingBox worldAabb = {0};
+    if (testBounds)
+    {
+        worldAabb = R3D_TransformBoundingBox(*localAabb, group->transform);
+    }
+
     R3D_LIGHT_FOR_EACH_VISIBLE(light)
     {
         // Check if the geometry touches the light volume
-        if (light->type != R3D_LIGHT_DIR)
+        if (testBounds && light->type != R3D_LIGHT_DIR)
         {
-            if (!CheckCollisionBoxSphere(call->mesh.instance.aabb, light->volume.center, light->volume.radius))
+            if (!CheckCollisionBoxSphere(worldAabb, light->volume.center, light->volume.radius))
             {
                 continue;
             }
