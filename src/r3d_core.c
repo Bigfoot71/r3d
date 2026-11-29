@@ -51,7 +51,7 @@ struct r3d_core_state R3D = {0};
 
 void R3D_SetHint(R3D_Hint hint, int value)
 {
-    if (R3D.initialized || hint < 0 || hint > R3D_HINT_COUNT) return;
+    if (R3D.initialized || hint < 0 || hint >= R3D_HINT_COUNT) return;
 
     const int MIN_BUFFER_SZ   = 8;
     const int MIN_DRAW_CALLS  = 1;
@@ -116,7 +116,7 @@ void R3D_SetHint(R3D_Hint hint, int value)
 
 int R3D_GetHint(R3D_Hint hint)
 {
-    if (hint < 0 || hint > R3D_HINT_COUNT) return 0;
+    if (hint < 0 || hint >= R3D_HINT_COUNT) return 0;
     r3d_hint_t h = R3D.hints[hint];
 
     if (!R3D.initialized && !h.override)
