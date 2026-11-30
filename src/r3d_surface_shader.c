@@ -304,7 +304,7 @@ usage_hint_t parse_pragma_usage(const char** ptr)
         };
 
         bool matched = false;
-        for (int i = 0; i < 7; i++)
+        for (int i = 0; i < (int)R3D_ARRAY_SIZE(hints); i++)
         {
             if (strncmp(*ptr, hints[i].name, hints[i].len) == 0 &&
                 (isspace((*ptr)[hints[i].len]) ||
@@ -387,7 +387,7 @@ bool compile_shader_variants(R3D_SurfaceShader* shader, usage_hint_t usage)
         {"probe-unlit",   USAGE_HINT_PROBE,  R3D_MOD_SHADER_LOADER.scene.probeUnlit},
     };
 
-    for (int i = 0; i < 6; i++)
+    for (int i = 0; i < (int)R3D_ARRAY_SIZE(variants); i++)
     {
         if (R3D_BIT_ANY(usage, variants[i].condition))
         {
