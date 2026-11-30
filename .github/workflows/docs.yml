@@ -1,0 +1,54 @@
+name: Documentation
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'include/**'
+      - 'Doxyfile.in'
+      - '.github/workflows/docs.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Doxygen
+        run: sudo apt-get update && sudo apt-get install -y doxygen
+
+      - name: Generate documentation
+        run: |
+          VERSION=$(sed -nE 's/^project\(r3d VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          sed -e "s|@PROJECT_VERSION@|$VERSION|" \
+              -e "s|@R3D_ROOT_PATH@|$PWD|" \
+              -e "s|@CMAKE_CURRENT_BINARY_DIR@|$PWD/build|" \
+              Doxyfile.in > Doxyfile
+          doxygen Doxyfile
+
+      - name: Upload pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/docs/html
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
