@@ -1,6 +1,6 @@
 # R3D – 3D Extension Library for raylib
 
-<img align="left" src="https://github.com/Bigfoot71/r3d/blob/master/logo.png" width="100" hspace="20">
+<img align="left" src="logo.png" width="100" hspace="20">
 <br>
 R3D is an extension library for <a href="https://www.raylib.com/">raylib</a> that expands its 3D capabilities, including rendering, lighting, kinematics, mesh utilities, and related helpers, without turning raylib into a full engine.
 <br clear="left">

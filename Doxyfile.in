@@ -6,6 +6,12 @@ GENERATE_HTML          = YES
 GENERATE_MAN           = YES
 GENERATE_RTF           = NO
 GENERATE_XML           = NO
-INPUT                  = @R3D_ROOT_PATH@/include
+INPUT                  = @R3D_ROOT_PATH@/README.md \
+                         @R3D_ROOT_PATH@/docs \
+                         @R3D_ROOT_PATH@/include
+USE_MDFILE_AS_MAINPAGE = @R3D_ROOT_PATH@/README.md
+MARKDOWN_ID_STYLE      = GITHUB
+STRIP_FROM_PATH        = @R3D_ROOT_PATH@
+FILTER_PATTERNS        = "*.md=@PYTHON_EXECUTABLE@ @R3D_ROOT_PATH@/scripts/doxygen_md_filter.py"
 RECURSIVE              = YES
 QUIET                  = YES
