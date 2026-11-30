@@ -16,6 +16,7 @@
 #include <float.h>
 
 #include "../common/r3d_helper.h"
+#include "./r3d_framebuffer.h"
 #include "../r3d_core_state.h"
 
 // ========================================
@@ -72,15 +73,16 @@ static r3d_light_shadow_array_t shadow_array_create(GLenum target, int size, int
     arr.freeList = R3D_LIST_CREATE(int, 16);
     arr.cache    = R3D_LIST_CREATE(r3d_light_shadow_cache_t, 16);
 
-    glGenFramebuffers(1, &arr.framebuffer);
-
     return arr;
 }
 
 static void shadow_array_destroy(r3d_light_shadow_array_t* arr)
 {
-    if (arr->texture != 0)     glDeleteTextures(1, &arr->texture);
-    if (arr->framebuffer != 0) glDeleteFramebuffers(1, &arr->framebuffer);
+    if (arr->texture != 0)
+    {
+        r3d_framebuffer_forget_texture(arr->texture);
+        glDeleteTextures(1, &arr->texture);
+    }
 
     R3D_LIST_DESTROY(arr->cache);
     R3D_LIST_DESTROY(arr->freeList);
@@ -99,26 +101,30 @@ static bool shadow_array_expand(r3d_light_shadow_array_t* arr, uint32_t growth)
     // Copy existing content into the new texture if any
     if (arr->layerCount > 0 && arr->texture != 0)
     {
-        glBindFramebuffer(GL_FRAMEBUFFER, arr->framebuffer);
+        r3d_framebuffer_save_state();
 
         int facesPerLayer = (arr->target == GL_TEXTURE_CUBE_MAP_ARRAY) ? 6 : 1;
-        for (uint32_t layer = 0; layer < arr->layerCount; layer++)
+        int layerFaces = (int)arr->layerCount * facesPerLayer;
+
+        for (int layerFace = 0; layerFace < layerFaces; layerFace++)
         {
-            for (int face = 0; face < facesPerLayer; face++)
-            {
-                int layerFace = (int)layer * facesPerLayer + face;
-                glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, arr->texture, 0, layerFace);
-                glBindTexture(arr->target, newTexture);
-                glCopyTexSubImage3D(arr->target, 0, 0, 0, layerFace, 0, 0, arr->size, arr->size);
-            }
+            r3d_framebuffer_bind(&(r3d_framebuffer_t) {
+                .depth = {.texture = arr->texture, .target = arr->target, .layer = layerFace},
+                .width = arr->size, .height = arr->size,
+                .uncached = true,
+            });
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(arr->target, newTexture);
+            glCopyTexSubImage3D(arr->target, 0, 0, 0, layerFace, 0, 0, arr->size, arr->size);
         }
 
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glBindTexture(arr->target, 0);
+        r3d_framebuffer_restore_state();
     }
 
     if (arr->texture != 0)
     {
+        r3d_framebuffer_forget_texture(arr->texture);
         glDeleteTextures(1, &arr->texture);
     }
     arr->texture = newTexture;
@@ -714,16 +720,23 @@ void r3d_light_release_shadow_layer(R3D_LightType type, int layer)
     }
 }
 
-void r3d_light_bind_shadow_fbo(R3D_LightType type, int layer, int face)
+void r3d_light_bind_shadow_map(R3D_LightType type, int layer, int face)
 {
     R3D_ASSERT((type == R3D_LIGHT_OMNI && face >= 0 && face < 6) || (type != R3D_LIGHT_OMNI && face == 0));
 
     r3d_light_shadow_array_t* arr = &R3D_MOD_LIGHT.shadowArrays[type];
     int stride = (type == R3D_LIGHT_OMNI) ? 6 : 1;
 
-    glBindFramebuffer(GL_FRAMEBUFFER, arr->framebuffer);
-    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, arr->texture, 0, layer * stride + face);
-    glViewport(0, 0, arr->size, arr->size);
+    r3d_framebuffer_bind(&(r3d_framebuffer_t) {
+        .depth = {
+            .texture = arr->texture,
+            .target = arr->target,
+            .layer = layer * stride + face,
+            .load = R3D_LOAD_OP_CLEAR,
+            .clear = {1.0f},
+        },
+        .width = arr->size, .height = arr->size,
+    });
 }
 
 bool r3d_light_shadow_layer_is_valid(R3D_LightType type, int layer)

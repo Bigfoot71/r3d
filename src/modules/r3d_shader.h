@@ -296,6 +296,7 @@ typedef enum {
     R3D_SHADER_SAMPLER_BONE_MATRICES        = 16,
 
     // Buffers
+    R3D_SHADER_SAMPLER_BUFFER_DEPTH_HALF    = 19,
     R3D_SHADER_SAMPLER_BUFFER_SCENE         = 20,
     R3D_SHADER_SAMPLER_BUFFER_ALBEDO        = 21,
     R3D_SHADER_SAMPLER_BUFFER_NORMAL        = 22,
@@ -359,6 +360,7 @@ static const GLenum R3D_MOD_SHADER_SAMPLER_TYPES[R3D_SHADER_SAMPLER_COUNT] =
     [R3D_SHADER_SAMPLER_BUFFER_GEOM_NORMAL]     = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_ORM]             = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_DEPTH]           = GL_TEXTURE_2D,
+    [R3D_SHADER_SAMPLER_BUFFER_DEPTH_HALF]      = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_SELECTOR]        = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_RADIANCE]        = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_SPECULAR]        = GL_TEXTURE_2D,
@@ -1021,6 +1023,7 @@ typedef struct {
     r3d_shader_uniform_sampler_t uAlbedoTex;
     r3d_shader_uniform_sampler_t uNormalTex;
     r3d_shader_uniform_sampler_t uDepthTex;
+    r3d_shader_uniform_sampler_t uDepthHalfTex;
     r3d_shader_uniform_sampler_t uSsaoTex;
     r3d_shader_uniform_sampler_t uSsilTex;
     r3d_shader_uniform_sampler_t uSsgiTex;
@@ -1073,6 +1076,7 @@ typedef struct {
     GLuint id;
     r3d_shader_uniform_sampler_t uRadianceTex;
     r3d_shader_uniform_sampler_t uDepthTex;
+    r3d_shader_uniform_sampler_t uDepthHalfTex;
 } r3d_shader_deferred_vfog_compose_t;
 
 typedef struct {

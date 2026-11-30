@@ -16,7 +16,8 @@
 #include "./common/r3d_helper.h"
 #include "./common/r3d_pass.h"
 
-#include "./modules/r3d_driver.h"
+#include "./modules/r3d_framebuffer.h"
+#include "./modules/r3d_pipeline.h"
 #include "./modules/r3d_render.h"
 #include "./modules/r3d_env.h"
 
@@ -64,8 +65,8 @@ R3D_AmbientMap R3D_GenAmbientMap(R3D_Cubemap cubemap, R3D_AmbientFlags flags)
 {
     R3D_AmbientMap ambientMap = {0};
 
-    r3d_driver_invalidate_cache();
-    r3d_driver_store_viewport();
+    r3d_pipeline_invalidate();
+    r3d_framebuffer_save_state();
     r3d_render_prepare_drawing();
 
     int irradiance = -1;
@@ -94,7 +95,8 @@ R3D_AmbientMap R3D_GenAmbientMap(R3D_Cubemap cubemap, R3D_AmbientFlags flags)
     }
 
     glBindVertexArray(0);
-    r3d_driver_restore_viewport();
+    r3d_framebuffer_restore_state();
+    r3d_pipeline_reset();
 
     ambientMap.irradiance = irradiance + 1;
     ambientMap.prefilter  = prefilter + 1;
@@ -118,8 +120,8 @@ void R3D_UnloadAmbientMap(R3D_AmbientMap ambientMap)
 
 void R3D_UpdateAmbientMap(R3D_AmbientMap ambientMap, R3D_Cubemap cubemap)
 {
-    r3d_driver_invalidate_cache();
-    r3d_driver_store_viewport();
+    r3d_pipeline_invalidate();
+    r3d_framebuffer_save_state();
     r3d_render_prepare_drawing();
 
     if (R3D_BIT_ANY(ambientMap.flags, R3D_AMBIENT_ILLUMINATION) && ambientMap.irradiance > 0)
@@ -133,5 +135,6 @@ void R3D_UpdateAmbientMap(R3D_AmbientMap ambientMap, R3D_Cubemap cubemap)
     }
 
     glBindVertexArray(0);
-    r3d_driver_restore_viewport();
+    r3d_framebuffer_restore_state();
+    r3d_pipeline_reset();
 }

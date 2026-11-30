@@ -251,6 +251,7 @@ add_library(${PROJECT_NAME}
     ${R3D_IMPORTER_SOURCES}
     # Common
     "${R3D_ROOT_PATH}/src/common/r3d_anim.c"
+    "${R3D_ROOT_PATH}/src/common/r3d_gl.c"
     "${R3D_ROOT_PATH}/src/common/r3d_helper.c"
     "${R3D_ROOT_PATH}/src/common/r3d_image.c"
     "${R3D_ROOT_PATH}/src/common/r3d_stack.c"
@@ -258,9 +259,10 @@ add_library(${PROJECT_NAME}
     "${R3D_ROOT_PATH}/src/common/r3d_pass.c"
     # Modules
     "${R3D_ROOT_PATH}/src/modules/r3d_texture.c"
-    "${R3D_ROOT_PATH}/src/modules/r3d_target.c"
+    "${R3D_ROOT_PATH}/src/modules/r3d_framebuffer.c"
+    "${R3D_ROOT_PATH}/src/modules/r3d_viewport.c"
     "${R3D_ROOT_PATH}/src/modules/r3d_shader.c"
-    "${R3D_ROOT_PATH}/src/modules/r3d_driver.c"
+    "${R3D_ROOT_PATH}/src/modules/r3d_pipeline.c"
     "${R3D_ROOT_PATH}/src/modules/r3d_light.c"
     "${R3D_ROOT_PATH}/src/modules/r3d_render.c"
     "${R3D_ROOT_PATH}/src/modules/r3d_env.c"

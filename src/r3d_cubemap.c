@@ -12,7 +12,8 @@
 #include <stddef.h>
 #include <glad.h>
 
-#include "./modules/r3d_driver.h"
+#include "./modules/r3d_framebuffer.h"
+#include "./modules/r3d_pipeline.h"
 #include "./modules/r3d_shader.h"
 #include "./modules/r3d_render.h"
 #include "./common/r3d_image.h"
@@ -25,6 +26,7 @@
 
 R3D_Cubemap r3d_cubemap_allocate(int size);
 void r3d_cubemap_gen_mipmap(const R3D_Cubemap* cubemap);
+void r3d_cubemap_bind_face(const R3D_Cubemap* cubemap, int face);
 
 // ========================================
 // INTERNAL LOCAL FUNCTIONS
@@ -103,7 +105,7 @@ R3D_Cubemap R3D_LoadCubemapFromImage(Image image, R3D_CubemapLayout layout)
 
 void R3D_UnloadCubemap(R3D_Cubemap cubemap)
 {
-    glDeleteFramebuffers(1, &cubemap.fbo);
+    r3d_framebuffer_forget_texture(cubemap.texture);
     glDeleteTextures(1, &cubemap.texture);
 }
 
@@ -115,8 +117,6 @@ R3D_Cubemap r3d_cubemap_allocate(int size)
 {
     R3D_Cubemap cubemap = {0};
     cubemap.size = size;
-
-    glGenFramebuffers(1, &cubemap.fbo);
 
     glGenTextures(1, &cubemap.texture);
     glBindTexture(GL_TEXTURE_CUBE_MAP, cubemap.texture);
@@ -145,6 +145,15 @@ R3D_Cubemap r3d_cubemap_allocate(int size)
     glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
 
     return cubemap;
+}
+
+void r3d_cubemap_bind_face(const R3D_Cubemap* cubemap, int face)
+{
+    r3d_framebuffer_bind(&(r3d_framebuffer_t) {
+        .color = {{.texture = cubemap->texture, .target = GL_TEXTURE_CUBE_MAP_POSITIVE_X + face}},
+        .width = cubemap->size, .height = cubemap->size,
+        .uncached = true,
+    });
 }
 
 void r3d_cubemap_gen_mipmap(const R3D_Cubemap* cubemap)
@@ -242,8 +251,8 @@ int get_cubemap_size_from_layout(Image image, R3D_CubemapLayout layout)
 
 R3D_Cubemap load_cubemap_from_panorama(Image image, int size)
 {
-    r3d_driver_invalidate_cache();
-    r3d_driver_store_viewport();
+    r3d_pipeline_invalidate();
+    r3d_framebuffer_save_state();
 
     R3D_Cubemap cubemap = r3d_cubemap_allocate(size);
     Texture2D panorama = LoadTextureFromImage(image);
@@ -254,23 +263,20 @@ R3D_Cubemap load_cubemap_from_panorama(Image image, int size)
     R3D_SHADER_SET_MAT4(prepare.cubemapFromEquirectangular, uMatProj, matProj);
     R3D_SHADER_BIND_SAMPLER(prepare.cubemapFromEquirectangular, uPanoramaTex, panorama.id);
 
-    glBindFramebuffer(GL_FRAMEBUFFER, cubemap.fbo);
-    glViewport(0, 0, size, size);
-    r3d_driver_disable(GL_CULL_FACE);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {0});
     r3d_render_prepare_drawing();
 
     for (int i = 0; i < 6; i++)
     {
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, cubemap.texture, 0);
+        r3d_cubemap_bind_face(&cubemap, i);
         R3D_SHADER_SET_MAT4(prepare.cubemapFromEquirectangular, uMatView, R3D.matCubeViews[i]);
         R3D_RENDER_CUBE();
     }
 
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glBindVertexArray(0);
 
-    r3d_driver_enable(GL_CULL_FACE);
-    r3d_driver_restore_viewport();
+    r3d_framebuffer_restore_state();
+    r3d_pipeline_reset();
 
     UnloadTexture(panorama);
 

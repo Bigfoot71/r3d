@@ -14,8 +14,8 @@
 #include <string.h>
 #include <glad.h>
 
-#include "./modules/r3d_driver.h"
 #include "./common/r3d_helper.h"
+#include "./common/r3d_gl.h"
 
 // ========================================
 // INTERNAL CONSTANTS
@@ -138,10 +138,10 @@ R3D_InstanceBuffer R3D_LoadInstanceBufferEx(int capacity, R3D_InstanceLayout lay
 
         glBindBuffer(GL_ARRAY_BUFFER, buffer.buffers[i]);
 
-        r3d_driver_clear_errors();
+        r3d_gl_clear_errors();
         glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)size, NULL, GL_DYNAMIC_DRAW);
 
-        if (r3d_driver_check_error("InstanceBuffer -> glBufferData failed"))
+        if (r3d_gl_check_error("InstanceBuffer -> glBufferData failed"))
         {
             R3D_TRACELOG(LOG_WARNING, "InstanceBuffer -> failed to allocate attribute %d (%.2f MiB)", i, (double)size / (1024.0 * 1024.0));
             glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -222,12 +222,12 @@ void R3D_ResizeInstanceBuffer(R3D_InstanceBuffer* buffer, int newCapacity, bool 
                 glGenBuffers(1, &buffer->buffers[i]);
             }
 
-            r3d_driver_clear_errors();
+            r3d_gl_clear_errors();
 
             glBindBuffer(GL_ARRAY_BUFFER, buffer->buffers[i]);
             glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)newSize, NULL, GL_DYNAMIC_DRAW);
 
-            if (r3d_driver_check_error("ResizeInstanceBuffer -> glBufferData failed"))
+            if (r3d_gl_check_error("ResizeInstanceBuffer -> glBufferData failed"))
             {
                 R3D_TRACELOG(LOG_WARNING, "ResizeInstanceBuffer -> failed to orphan attribute %d (%.2f MiB)", i, (double)newSize / (1024.0 * 1024.0));
                 glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -254,13 +254,13 @@ void R3D_ResizeInstanceBuffer(R3D_InstanceBuffer* buffer, int newCapacity, bool 
                 return;
             }
 
-            r3d_driver_clear_errors();
+            r3d_gl_clear_errors();
 
             glGenBuffers(1, &newBuffers[i]);
             glBindBuffer(GL_COPY_WRITE_BUFFER, newBuffers[i]);
             glBufferData(GL_COPY_WRITE_BUFFER, (GLsizeiptr)newSize, NULL, GL_DYNAMIC_DRAW);
 
-            if (r3d_driver_check_error("ResizeInstanceBuffer -> glBufferData failed"))
+            if (r3d_gl_check_error("ResizeInstanceBuffer -> glBufferData failed"))
             {
                 R3D_TRACELOG(LOG_WARNING, "ResizeInstanceBuffer -> failed to allocate attribute %d (%.2f MiB)", i, (double)newSize / (1024.0 * 1024.0));
                 glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
@@ -285,12 +285,12 @@ void R3D_ResizeInstanceBuffer(R3D_InstanceBuffer* buffer, int newCapacity, bool 
 
                 if (copySize > 0)
                 {
-                    r3d_driver_clear_errors();
+                    r3d_gl_clear_errors();
 
                     glBindBuffer(GL_COPY_READ_BUFFER, buffer->buffers[i]);
                     glCopyBufferSubData(GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER, 0, 0, (GLsizeiptr)copySize);
 
-                    if (r3d_driver_check_error("ResizeInstanceBuffer -> glCopyBufferSubData failed"))
+                    if (r3d_gl_check_error("ResizeInstanceBuffer -> glCopyBufferSubData failed"))
                     {
                         R3D_TRACELOG(LOG_WARNING, "ResizeInstanceBuffer -> failed to copy attribute %d", i);
                         glBindBuffer(GL_COPY_READ_BUFFER, 0);
@@ -367,10 +367,10 @@ void R3D_UploadInstances(R3D_InstanceBuffer buffer, R3D_InstanceFlags flag,
         glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)totalSize, NULL, GL_DYNAMIC_DRAW);
     }
 
-    r3d_driver_clear_errors();
+    r3d_gl_clear_errors();
     glBufferSubData(GL_ARRAY_BUFFER, (GLintptr)offsetBytes, (GLsizeiptr)uploadSize, data);
 
-    if (r3d_driver_check_error("UploadInstances -> glBufferSubData failed"))
+    if (r3d_gl_check_error("UploadInstances -> glBufferSubData failed"))
     {
         R3D_TRACELOG(LOG_WARNING, "UploadInstances -> failed to upload attribute data (%.2f MiB)", (double)uploadSize / (1024.0 * 1024.0));
     }
@@ -426,10 +426,10 @@ void* R3D_MapInstancesEx(R3D_InstanceBuffer buffer, R3D_InstanceFlags flag,
 
     glBindBuffer(GL_ARRAY_BUFFER, buffer.buffers[index]);
 
-    r3d_driver_clear_errors();
+    r3d_gl_clear_errors();
     void* ptr = glMapBufferRange(GL_ARRAY_BUFFER, offsetBytes, rangeSize, mapFlags);
 
-    if (r3d_driver_check_error("MapInstancesEx -> glMapBufferRange failed") || ptr == NULL)
+    if (r3d_gl_check_error("MapInstancesEx -> glMapBufferRange failed") || ptr == NULL)
     {
         R3D_TRACELOG(LOG_WARNING, "MapInstancesEx -> failed to map GPU buffer (flag=0x%04x)", flag);
         ptr = NULL;
@@ -465,13 +465,13 @@ void R3D_UnmapInstances(R3D_InstanceBuffer buffer, R3D_InstanceFlags flags)
 
         glBindBuffer(GL_ARRAY_BUFFER, buffer.buffers[i]);
 
-        r3d_driver_clear_errors();
+        r3d_gl_clear_errors();
         if (!glUnmapBuffer(GL_ARRAY_BUFFER))
         {
             R3D_TRACELOG(LOG_WARNING, "UnmapInstances -> GPU data may be corrupted (flag=0x%04x)", flag);
         }
 
-        r3d_driver_check_error("UnmapInstances -> glUnmapBuffer failed");
+        r3d_gl_check_error("UnmapInstances -> glUnmapBuffer failed");
     }
 
     glBindBuffer(GL_ARRAY_BUFFER, 0);

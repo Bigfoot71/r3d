@@ -33,6 +33,7 @@ out vec4 FragRadiance;
 
 uniform sampler2D uRadianceTex;
 uniform sampler2D uDepthTex;
+uniform sampler2D uDepthHalfTex;
 
 // ================================
 // Main Function
@@ -43,6 +44,6 @@ void main()
     float refDepth = texelFetch(uDepthTex, ivec2(gl_FragCoord.xy), 0).r;
     float depthSharpness = 1.0 / max(refDepth * 0.1, 0.05);
 
-    FragRadiance = S_Upsample(uRadianceTex, uDepthTex, vTexCoord, refDepth, depthSharpness);
+    FragRadiance = S_Upsample(uRadianceTex, uDepthHalfTex, vTexCoord, refDepth, depthSharpness);
     FragRadiance = C_UnTonemap(FragRadiance);
 }

@@ -19,7 +19,6 @@
 #include <r3d_config.h>
 #include <raylib.h>
 
-#include "./modules/r3d_target.h"
 #include "./common/r3d_stack.h"
 
 // ========================================
@@ -27,9 +26,6 @@
 // ========================================
 
 #define R3D_HINT(hint) (R3D.hints[hint].value)
-
-/* Resolves NULL to the default viewport */
-#define R3D_VIEWPORT(vp) ((vp) ? (vp) : R3D.defaultViewport)
 
 // ========================================
 // CORE STATE
@@ -42,19 +38,6 @@ typedef struct {
     int value;      //< Effective value (user-provided if overridden, default otherwise)
     bool override;  //< True if explicitly set by the user via R3D_SetHint()
 } r3d_hint_t;
-
-/*
- * Viewport: targets, history and presentation settings of an independent rendering.
- */
-struct R3D_Viewport {
-    R3D_ViewportSettings settings;  //< Presentation settings
-    r3d_target_set_t* targets;      //< Render targets at the viewport capacity
-    double lastRenderTime;          //< Time of the last R3D_End(), 0 if never rendered
-    int frameIndex;                 //< Number of frames rendered
-    bool exposureSwap;              //< Auto exposure history ping-pong state
-    bool clampWarned;               //< Render size clamp already reported
-    R3D_Viewport* next;             //< Next viewport in the list of loaded viewports
-};
 
 /*
  * Current view state including view frustum and transforms.
@@ -73,11 +56,8 @@ typedef struct {
  * Core state shared between all public modules.
  */
 extern struct r3d_core_state {
-    R3D_Viewport* defaultViewport;      //< Viewport used when NULL is given
-    R3D_Viewport* viewports;            //< List of all loaded viewports, including the default one
     R3D_Viewport* viewport;             //< Viewport being rendered, NULL outside R3D_Begin*()/R3D_End()
     RenderTexture screen;               //< Texture target (screen if null id)
-    int renderWidth, renderHeight;      //< Render size of the current viewport
     R3D_ScreenShader* screenShaders     //< Chain of screen shaders
         [R3D_SCREEN_SHADER_STAGE_COUNT]
         [R3D_MAX_SCREEN_SHADERS];

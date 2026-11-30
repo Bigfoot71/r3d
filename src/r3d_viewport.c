@@ -8,10 +8,9 @@
 
 #include <r3d/r3d_viewport.h>
 #include <r3d_config.h>
-#include <glad.h>
 
+#include "./modules/r3d_viewport.h"
 #include "./common/r3d_helper.h"
-#include "./modules/r3d_target.h"
 #include "./r3d_core_state.h"
 
 // ========================================
@@ -26,27 +25,12 @@ R3D_Viewport* R3D_LoadViewport(int capacityWidth, int capacityHeight)
         return NULL;
     }
 
-    GLint maxTexSize = 0;
-    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexSize);
-
-    // Capacity is rounded up to a multiple of 16 by the target set
-    maxTexSize &= ~15;
-    capacityWidth = R3D_MIN(capacityWidth, maxTexSize);
-    capacityHeight = R3D_MIN(capacityHeight, maxTexSize);
-
-    R3D_Viewport* viewport = r3d_zalloc(sizeof(*viewport));
-    viewport->settings = R3D_VIEWPORT_SETTINGS_BASE;
-    viewport->targets = r3d_target_create_set(capacityWidth, capacityHeight);
-
-    viewport->next = R3D.viewports;
-    R3D.viewports = viewport;
-
-    return viewport;
+    return r3d_viewport_create(capacityWidth, capacityHeight);
 }
 
 void R3D_UnloadViewport(R3D_Viewport* viewport)
 {
-    if (viewport == NULL || viewport == R3D.defaultViewport) return;
+    if (viewport == NULL || viewport == R3D_MOD_VIEWPORT.defaultViewport) return;
 
     if (viewport == R3D.viewport)
     {
@@ -54,21 +38,14 @@ void R3D_UnloadViewport(R3D_Viewport* viewport)
         return;
     }
 
-    R3D_Viewport** link = &R3D.viewports;
-    while (*link != NULL && *link != viewport) link = &(*link)->next;
-    if (*link == NULL) return;
-
-    *link = viewport->next;
-
-    r3d_target_destroy_set(viewport->targets);
-    r3d_free(viewport);
+    r3d_viewport_destroy(viewport);
 }
 
 void R3D_GetViewportCapacity(const R3D_Viewport* viewport, int* width, int* height)
 {
     viewport = R3D_VIEWPORT(viewport);
-    if (width) *width = viewport->targets->capW;
-    if (height) *height = viewport->targets->capH;
+    if (width) *width = viewport->capacityWidth;
+    if (height) *height = viewport->capacityHeight;
 }
 
 R3D_ViewportSettings* R3D_GetViewportSettings(R3D_Viewport* viewport)

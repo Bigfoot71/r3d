@@ -22,9 +22,9 @@ struct S_UpsampleWeights {
 // Upsampling Functions
 // ================================
 
-S_UpsampleWeights S_ComputeUpsampleWeights(sampler2D depthTex, vec2 screenCoord, float refDepth, float depthSharpness)
+S_UpsampleWeights S_ComputeUpsampleWeights(sampler2D depthHalfTex, vec2 screenCoord, float refDepth, float depthSharpness)
 {
-    vec2 depthRes = F_RegionSize(depthTex, 1);
+    vec2 depthRes = F_RegionSize(depthHalfTex);
     ivec2 maxCoord = ivec2(depthRes) - ivec2(1);
 
     vec2 pixLow = screenCoord * depthRes - 0.5;
@@ -38,10 +38,10 @@ S_UpsampleWeights S_ComputeUpsampleWeights(sampler2D depthTex, vec2 screenCoord,
     r.p11 = clamp(ivec2(base) + ivec2(1, 1), ivec2(0), maxCoord);
 
     vec4 d = vec4(
-        texelFetch(depthTex, r.p00, 1).r,
-        texelFetch(depthTex, r.p10, 1).r,
-        texelFetch(depthTex, r.p01, 1).r,
-        texelFetch(depthTex, r.p11, 1).r
+        texelFetch(depthHalfTex, r.p00, 0).r,
+        texelFetch(depthHalfTex, r.p10, 0).r,
+        texelFetch(depthHalfTex, r.p01, 0).r,
+        texelFetch(depthHalfTex, r.p11, 0).r
     );
 
     vec4 w = vec4(
@@ -73,9 +73,9 @@ vec4 S_Upsample(sampler2D source, S_UpsampleWeights uw)
     return (c00 * uw.w00 + c10 * uw.w10 + c01 * uw.w01 + c11 * uw.w11) * uw.invWSum;
 }
 
-vec4 S_Upsample(sampler2D source, sampler2D depthTex, vec2 screenCoord, float refDepth, float depthSharpness)
+vec4 S_Upsample(sampler2D source, sampler2D depthHalfTex, vec2 screenCoord, float refDepth, float depthSharpness)
 {
-    S_UpsampleWeights uw = S_ComputeUpsampleWeights(depthTex, screenCoord, refDepth, depthSharpness);
+    S_UpsampleWeights uw = S_ComputeUpsampleWeights(depthHalfTex, screenCoord, refDepth, depthSharpness);
 
     return S_Upsample(source, uw);
 }
@@ -92,9 +92,9 @@ vec4 S_UpsampleLod(sampler2D source, S_UpsampleWeights uw, float lod)
     return (c00 * uw.w00 + c10 * uw.w10 + c01 * uw.w01 + c11 * uw.w11) * uw.invWSum;
 }
 
-vec4 S_UpsampleLod(sampler2D source, sampler2D depthTex, vec2 screenCoord, float refDepth, float depthSharpness, float lod)
+vec4 S_UpsampleLod(sampler2D source, sampler2D depthHalfTex, vec2 screenCoord, float refDepth, float depthSharpness, float lod)
 {
-    S_UpsampleWeights uw = S_ComputeUpsampleWeights(depthTex, screenCoord, refDepth, depthSharpness);
+    S_UpsampleWeights uw = S_ComputeUpsampleWeights(depthHalfTex, screenCoord, refDepth, depthSharpness);
 
     return S_UpsampleLod(source, uw, lod);
 }
