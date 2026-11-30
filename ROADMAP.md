@@ -2,7 +2,7 @@
 
 ## **v0.12**
 
-* [ ] **Redesign the lighting API**
+* [x] **Redesign the lighting API**
   Rewrite the lighting API to use a stateless system, allowing users to fill in their own structures and submit them every frame, similarly to draw calls.
 
 * [x] **Review and harmonize OOM handling**
