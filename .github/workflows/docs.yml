@@ -35,6 +35,7 @@ jobs:
               -e "s|@R3D_ROOT_PATH@|$PWD|" \
               -e "s|@CMAKE_CURRENT_BINARY_DIR@|$PWD/build|" \
               Doxyfile.in > Doxyfile
+          mkdir -p build
           doxygen Doxyfile
 
       - name: Upload pages artifact
