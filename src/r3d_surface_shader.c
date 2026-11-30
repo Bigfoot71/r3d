@@ -322,7 +322,9 @@ usage_hint_t parse_pragma_usage(const char** ptr)
         if (!matched)
         {
             // Unknown hint, skip to next whitespace or end of line
+            const char* start = *ptr;
             while (**ptr && !isspace(**ptr)) (*ptr)++;
+            R3D_TRACELOG(LOG_WARNING, "Unknown surface shader usage hint '%.*s' (ignored)", (int)(*ptr - start), start);
         }
     }
 
