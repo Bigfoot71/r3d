@@ -2092,6 +2092,9 @@ r3d_target_t pass_prepare_ssr(void)
         r3d_target_set_write_level(iDst);
         r3d_target_set_viewport(iDst);
 
+        // Clear sky texels to prevent stale data from previous frames
+        glClearBufferfv(GL_COLOR, 0, (float[4]) {0});
+
         R3D_RENDER_SCREEN();
     }
 
