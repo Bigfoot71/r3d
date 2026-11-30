@@ -17,14 +17,10 @@
 #include <glad.h>
 
 #include "../common/r3d_list.h"
-#include "../common/r3d_math.h"
 
 // ========================================
 // HELPER MACROS
 // ========================================
-
-#define R3D_LIGHT_FOR_EACH_VISIBLE(light) \
-    R3D_LIST_FOR_EACH(R3D_MOD_LIGHT.listLightData, r3d_light_data_t, light)
 
 #define R3D_LIGHT_FOR_EACH_SHADOW_JOB(job) \
     R3D_LIST_FOR_EACH(R3D_MOD_LIGHT.listShadowJobs, r3d_light_shadow_job_t, job)
@@ -39,8 +35,7 @@ typedef struct {
 } r3d_light_volume_t;
 
 typedef struct {
-    r3d_light_volume_t volume;  // Light volume (sphere) (spot/omni)
-    Vector2 minNdc, maxNdc;     // Light area to the screen in NDC
+    r3d_light_volume_t volume;  // Bounding sphere (spot/omni)
     Matrix viewProj;            // Used for shadow projection (dir/spot)
     Vector3 color;
     Vector3 position;           // Light position (spot/omni)
@@ -60,6 +55,18 @@ typedef struct {
     int shadowLayer;            // Shadow map layer index, -1 if no shadow
     R3D_LightType type;
 } r3d_light_data_t;
+
+/*
+ * Light counts in GPU order: directional, then local (spot and omni),
+ * each grouped by shadow state. Local lights are culled per cluster.
+ */
+typedef struct {
+    int dir;                    // Directional lights, they come first
+    int dirShadowed;            // Directional lights with shadow, at the end of the directional ones
+    int local;                  // Local lights, after the directional ones
+    int localShadowed;          // Local lights with shadow, at the end of the local ones
+    bool fog;                   // At least one light contributes to the volumetric fog
+} r3d_light_counts_t;
 
 typedef struct {
     R3D_Frustum   frustum;
@@ -97,7 +104,13 @@ typedef struct {
 extern struct r3d_light {
     r3d_light_shadow_array_t shadowArrays[R3D_LIGHT_TYPE_COUNT];
     r3d_list_t* listShadowJobs;
-    r3d_list_t* listLightData;
+    r3d_list_t* listLightData;  // list<r3d_light_data_t>, in GPU order after r3d_light_upload()
+    r3d_list_t* listSorted;     // list<r3d_light_data_t>, scratch used to sort the lights
+    r3d_list_t* gpuData;        // list<float>, content of the light buffer
+    r3d_light_counts_t counts;
+    GLuint buffer;              // Light data buffer (RGBA32F texels)
+    GLuint texture;             // Buffer texture of 'buffer'
+    int maxTexels;              // GL_MAX_TEXTURE_BUFFER_SIZE
 } R3D_MOD_LIGHT;
 
 // ========================================
@@ -110,17 +123,20 @@ bool r3d_light_init(void);
 /* Deinitialize module (called once during R3D_Close) */
 void r3d_light_quit(void);
 
-/**/
+/* Adds a light to the frame, and the jobs of its shadow map if it must be rendered */
 void r3d_light_push(const R3D_Light* light, const R3D_ShadowMap* map, bool updateShadow);
 
-/**/
-r3d_light_data_t* r3d_light_get(int lightIndex);
-
-/**/
+/* Removes all the lights and shadow jobs of the frame */
 void r3d_light_clear(void);
 
-/* Returns the screen-space rectangle covered by the light's influence */
-r3d_rect_t r3d_light_screen_rect(const r3d_light_data_t* light, int w, int h);
+/* Sorts the lights in GPU order and uploads the light buffer, see r3d_light_counts_t */
+void r3d_light_upload(void);
+
+/* Returns a light by its GPU index, valid after r3d_light_upload() */
+const r3d_light_data_t* r3d_light_get(int index);
+
+/* Returns the buffer texture of the light data (RGBA32F) */
+GLuint r3d_light_texture(void);
 
 /**/
 const char* r3d_light_type_name(R3D_LightType type);
@@ -150,9 +166,9 @@ r3d_light_shadow_cache_t* r3d_light_shadow_cache(R3D_LightType type, int layer);
 // INLINE QUERIES
 // ========================================
 
-static inline bool r3d_light_has_visible(void)
+static inline const r3d_light_counts_t* r3d_light_counts(void)
 {
-    return !R3D_LIST_EMPTY(R3D_MOD_LIGHT.listLightData);
+    return &R3D_MOD_LIGHT.counts;
 }
 
 static inline bool r3d_light_has_shadow_job(void)

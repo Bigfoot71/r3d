@@ -114,80 +114,22 @@ void main()
     vec3 V = normalize(uViewPosition - vPosition);
     float NoV = max(dot(N, V), 1e-4);
 
-    /* Loop through all light sources accumulating diffuse and specular light */
+    /* Accumulate the direct lighting of all lights */
 
-    mat2 diskRot  = L_ShadowDebandingMatrix(gl_FragCoord.xy);
+    LightSurface surface;
+    surface.P = vPosition;
+    surface.depth = vLinearDepth;
+    surface.N = N;
+    surface.V = V;
+    surface.NoV = NoV;
+    surface.F0 = F0;
+    surface.roughness = ORM.g;
 
     vec3 diff = vec3(0.0);
     vec3 spec = vec3(0.0);
 
-    for (int i = 0; i < uNumLights; i++)
-    {
-        Light light = uLights[i];
-
-        /* Compute light direction and the dot product of the normal and light direction */
-
-        vec3 Ldelta = light.position - vPosition;
-        float Ldist = length(Ldelta);
-
-        vec3 L = (light.type == LIGHT_DIR) ? -light.direction : Ldelta / max(Ldist, 1e-4);
-        float NoL = dot(N, L);
-
-        if (NoL <= 0.0) continue;
-
-        /* Compute the halfway vector between the view and light directions */
-
-        vec3 H = normalize(V + L);
-
-        float LoH = max(dot(L, H), 0.0);
-        float NoH = max(dot(N, H), 0.0);
-
-        /* Compute light color energy */
-
-        vec3 lightColE = light.color * light.energy;
-
-        /* Compute diffuse lighting */
-
-        vec3 diffLight = L_Diffuse(ORM.g, NoV, NoL, LoH);
-        diffLight *= lightColE * dielectric;
-
-        /* Compute specular lighting */
-
-        vec3 specLight =  L_Specular(F0, ORM.g, NoV, NoL, NoH, LoH);
-        specLight *= lightColE * light.specular;
-
-        /* Compute shadow factor */
-
-        float shadow = 1.0;
-
-        if (light.type != LIGHT_DIR)
-        {
-            float atten = pow(1.0 - clamp(Ldist / light.range, 0.0, 1.0), light.falloff);
-            shadow *= atten;
-        }
-
-        if (light.type == LIGHT_SPOT)
-        {
-            float theta = dot(L, -light.direction);
-            float epsilon = (light.innerCutOff - light.outerCutOff);
-            shadow *= smoothstep(0.0, 1.0, (theta - light.outerCutOff) / epsilon);
-        }
-
-        if (light.shadowLayer >= 0 && light.shadowOpacity != 0.0 && shadow > 1e-4)
-        {
-            switch (light.type)
-            {
-            case LIGHT_DIR:  shadow *= L_SampleShadowDir(light, vPosition, vLinearDepth, NoL, diskRot); break;
-            case LIGHT_SPOT: shadow *= L_SampleShadowSpot(light, vPosition, NoL, diskRot); break;
-            case LIGHT_OMNI: shadow *= L_SampleShadowOmni(light, vPosition, NoL, diskRot); break;
-            }
-        }
-
-        /* Accumulate the diffuse and specular lighting contributions */
-
-        diff += diffLight * shadow;
-        spec += specLight * shadow;
-    }
+    L_ComputeDirect(surface, gl_FragCoord.xy * uFrame.texelSize, diff, spec);
+    diff *= dielectric;
 
     /* Compute ambient */
 

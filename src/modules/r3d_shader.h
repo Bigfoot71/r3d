@@ -282,6 +282,11 @@ typedef enum {
     R3D_SHADER_SAMPLER_MAP_NORMAL           = 3,
     R3D_SHADER_SAMPLER_MAP_ORM              = 4,
 
+    // Light buffers
+    R3D_SHADER_SAMPLER_LIGHT_DATA           = 5,
+    R3D_SHADER_SAMPLER_LIGHT_CLUSTERS       = 6,
+    R3D_SHADER_SAMPLER_LIGHT_INDICES        = 7,
+
     // Shadow maps
     R3D_SHADER_SAMPLER_SHADOW_DIR           = 10,
     R3D_SHADER_SAMPLER_SHADOW_SPOT          = 11,
@@ -347,6 +352,9 @@ static const GLenum R3D_MOD_SHADER_SAMPLER_TYPES[R3D_SHADER_SAMPLER_COUNT] =
     [R3D_SHADER_SAMPLER_MAP_EMISSION]           = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_MAP_NORMAL]             = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_MAP_ORM]                = GL_TEXTURE_2D,
+    [R3D_SHADER_SAMPLER_LIGHT_DATA]             = GL_TEXTURE_BUFFER,
+    [R3D_SHADER_SAMPLER_LIGHT_CLUSTERS]         = GL_TEXTURE_BUFFER,
+    [R3D_SHADER_SAMPLER_LIGHT_INDICES]          = GL_TEXTURE_BUFFER,
     [R3D_SHADER_SAMPLER_SHADOW_DIR]             = GL_TEXTURE_2D_ARRAY,
     [R3D_SHADER_SAMPLER_SHADOW_SPOT]            = GL_TEXTURE_2D_ARRAY,
     [R3D_SHADER_SAMPLER_SHADOW_OMNI]            = GL_TEXTURE_CUBE_MAP_ARRAY,
@@ -418,7 +426,6 @@ typedef enum {
     R3D_SHADER_BLOCK_ENV,
     R3D_SHADER_BLOCK_FX,
     R3D_SHADER_BLOCK_LIGHT,
-    R3D_SHADER_BLOCK_LIGHT_ARRAY,
     R3D_SHADER_BLOCK_COUNT,
     R3D_SHADER_BLOCK_USER = R3D_SHADER_BLOCK_COUNT,
     R3D_SHADER_BLOCK_SLOT_COUNT,
@@ -429,8 +436,7 @@ typedef enum {
 #define R3D_SHADER_BLOCK_SLOT_ENV           2
 #define R3D_SHADER_BLOCK_SLOT_FX            3
 #define R3D_SHADER_BLOCK_SLOT_LIGHT         4
-#define R3D_SHADER_BLOCK_SLOT_LIGHT_ARRAY   5
-#define R3D_SHADER_BLOCK_SLOT_USER          6
+#define R3D_SHADER_BLOCK_SLOT_USER          5
 
 // ========================================
 // UNIFORM BLOCK STRUCTS
@@ -582,30 +588,11 @@ typedef struct {
 } r3d_shader_block_fx_t;
 
 typedef struct {
-    alignas(16) Matrix  viewProj;
-    alignas(16) Vector3 color;
-    alignas(16) Vector3 position;
-    alignas(16) Vector3 direction;
-    alignas(4)  float   energy;
-    alignas(4)  float   specular;
-    alignas(4)  float   range;
-    alignas(4)  float   falloff;
-    alignas(4)  float   innerCutOff;
-    alignas(4)  float   outerCutOff;
-    alignas(4)  float   fogEnergy;
-    alignas(4)  float   shadowSoftness;
-    alignas(4)  float   shadowOpacity;
-    alignas(4)  float   shadowDepthBias;
-    alignas(4)  float   shadowSlopeBias;
-    alignas(4)  float   shadowFar;
-    alignas(4)  int32_t shadowLayer;
-    alignas(4)  int32_t type;
+    alignas(16) int32_t grid[4];        //< xyz: cluster grid size (x = 0 means flat list), w: logarithmic slices
+    alignas(16) int32_t list[4];        //< Flat list: offset, count without shadow, count with shadow
+    alignas(8) int32_t dir[2];          //< Directional lights: count without shadow, count with shadow
+    alignas(8) float slice[2];          //< Depth slice scale and bias
 } r3d_shader_block_light_t;
-
-typedef struct {
-    alignas(16) r3d_shader_block_light_t uLights[R3D_SHADER_LIGHT_FORWARD_UBO_CAP];
-    alignas(4) int32_t uNumLights;
-} r3d_shader_block_light_array_t;
 
 // ========================================
 // UNIFORM BLOCK SIZES AND SLOTS
@@ -617,7 +604,6 @@ static const int R3D_SHADER_BLOCK_SIZES[R3D_SHADER_BLOCK_COUNT] = {
     [R3D_SHADER_BLOCK_ENV]         = sizeof(r3d_shader_block_env_t),
     [R3D_SHADER_BLOCK_FX]          = sizeof(r3d_shader_block_fx_t),
     [R3D_SHADER_BLOCK_LIGHT]       = sizeof(r3d_shader_block_light_t),
-    [R3D_SHADER_BLOCK_LIGHT_ARRAY] = sizeof(r3d_shader_block_light_array_t),
 };
 
 static const int R3D_SHADER_BLOCK_SLOTS[R3D_SHADER_BLOCK_COUNT] = {
@@ -626,7 +612,6 @@ static const int R3D_SHADER_BLOCK_SLOTS[R3D_SHADER_BLOCK_COUNT] = {
     [R3D_SHADER_BLOCK_ENV]         = R3D_SHADER_BLOCK_SLOT_ENV,
     [R3D_SHADER_BLOCK_FX]          = R3D_SHADER_BLOCK_SLOT_FX,
     [R3D_SHADER_BLOCK_LIGHT]       = R3D_SHADER_BLOCK_SLOT_LIGHT,
-    [R3D_SHADER_BLOCK_LIGHT_ARRAY] = R3D_SHADER_BLOCK_SLOT_LIGHT_ARRAY,
 };
 
 // ========================================

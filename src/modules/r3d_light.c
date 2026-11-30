@@ -16,6 +16,7 @@
 #include <float.h>
 
 #include "../common/r3d_helper.h"
+#include "../common/r3d_math.h"
 #include "./r3d_framebuffer.h"
 #include "../r3d_core_state.h"
 
@@ -26,6 +27,10 @@
 #define SHADOW_DIR_LAYER_GROWTH     2
 #define SHADOW_SPOT_LAYER_GROWTH    4
 #define SHADOW_OMNI_LAYER_GROWTH    4
+
+#define LIGHT_TEXELS                4   //< Texels per light in the light buffer
+#define SHADOW_TEXELS               2   //< Texels of shadow parameters
+#define SHADOW_MATRIX_TEXELS        4   //< Texels of the shadow matrix (dir/spot only)
 
 // ========================================
 // MODULE STATE
@@ -298,90 +303,10 @@ static r3d_light_volume_t light_spot_volume(Vector3 pos, Vector3 dir, float rang
     return volume;
 }
 
-static void light_volume_sphere_axis_extent(float centerAxis, float f, float radius, float projTerm, float* ndcMin, float* ndcMax)
-{
-    float L2 = centerAxis * centerAxis + f * f;
-    float r2 = radius * radius;
-
-    // Origin inside the circle -> spans the full angular range on this axis
-    if (L2 <= r2)
-    {
-        *ndcMin = -1.0f;
-        *ndcMax = +1.0f;
-        return;
-    }
-
-    // Tangent length from origin to the circle
-    float D = sqrtf(L2 - r2);
-
-    // tan(theta +- alpha) via angle-sum identity, trig-free.
-    // Denominator sign = forward/backward side; if non-positive, the tangent
-    // points sideways/behind -> snap to the edge matching the numerator's sign.
-    float numMin = centerAxis * D - f * radius;
-    float denMin = f * D + centerAxis * radius;
-    *ndcMin = (denMin > 0.0f)
-        ? R3D_MAX(projTerm * (numMin / denMin), -1.0f)
-        : ((numMin > 0.0f) ? +1.0f : -1.0f);
-
-    float numMax = centerAxis * D + f * radius;
-    float denMax = f * D - centerAxis * radius;
-    *ndcMax = (denMax > 0.0f)
-        ? R3D_MIN(projTerm * (numMax / denMax), +1.0f)
-        : ((numMax > 0.0f) ? +1.0f : -1.0f);
-}
-
-static bool light_volume_screen_ndc(const r3d_light_volume_t* volume, Vector2* minNdc, Vector2* maxNdc)
-{
-    Vector3 camPos = R3D.viewState.camera.position;
-    Vector3 center = volume->center;
-    float radius = volume->radius;
-
-    // Camera inside sphere -> covers the whole screen
-    float distSq = Vector3DistanceSqr(camPos, center);
-    if (distSq <= radius * radius)
-    {
-        *minNdc = (Vector2){-1, -1};
-        *maxNdc = (Vector2){+1, +1};
-        return true;
-    }
-
-    // Light volume center in view space
-    Vector3 vsCenter = r3d_vector3_transform(center, &R3D.viewState.view);
-    vsCenter.z = -vsCenter.z; // positive distance in front of camera
-
-    // Sphere entirely behind the camera -> not visible
-    if (vsCenter.z + radius <= 0.0f)
-    {
-        return false;
-    }
-
-    float P00 = R3D.viewState.proj.m0;
-    float P11 = R3D.viewState.proj.m5;
-
-    float minX, maxX, minY, maxY;
-    light_volume_sphere_axis_extent(vsCenter.x, vsCenter.z, radius, P00, &minX, &maxX);
-    light_volume_sphere_axis_extent(vsCenter.y, vsCenter.z, radius, P11, &minY, &maxY);
-
-    // Fully off-screen on at least one axis
-    if (minX > 1.0f || maxX < -1.0f || minY > 1.0f || maxY < -1.0f)
-    {
-        return false;
-    }
-
-    minNdc->x = minX;
-    minNdc->y = minY;
-    maxNdc->x = maxX;
-    maxNdc->y = maxY;
-
-    return true;
-}
-
 static void light_dir_push(const R3D_Light* light, const R3D_ShadowMap* map, R3D_Camera camera, double aspect, bool updateShadow)
 {
     r3d_light_data_t data = {
         .volume      = {.center = {0}, .radius = FLT_MAX},
-        .minNdc      = {-1, -1},
-        .maxNdc      = {+1, +1},
         .color       = r3d_color_srgb_to_linear_vec3(light->color),
         .direction   = Vector3Normalize(light->direction),
         .energy      = light->energy,
@@ -429,7 +354,7 @@ static void light_dir_push(const R3D_Light* light, const R3D_ShadowMap* map, R3D
     R3D_LIST_PUSH(R3D_MOD_LIGHT.listLightData, data);
 }
 
-static void light_spot_push(const R3D_Light* light, const R3D_ShadowMap* map, const R3D_Frustum* frustum, bool updateShadow)
+static void light_spot_push(const R3D_Light* light, const R3D_ShadowMap* map, bool updateShadow)
 {
     float range = light->range;
     if (range <= 0.0f) return;
@@ -470,50 +395,40 @@ static void light_spot_push(const R3D_Light* light, const R3D_ShadowMap* map, co
         R3D_LIST_PUSH(R3D_MOD_LIGHT.listShadowJobs, job);
     }
 
-    if (R3D_FrustumIntersectsSphere(frustum, volume.center, volume.radius))
+    r3d_light_data_t data = {
+        .volume      = volume,
+        .color       = r3d_color_srgb_to_linear_vec3(light->color),
+        .position    = position,
+        .direction   = direction,
+        .energy      = light->energy,
+        .specular    = light->specular,
+        .range       = range,
+        .falloff     = R3D_MAX(light->falloff, 1e-4f),
+        .innerCutOff = cosf(light->innerCutOff * DEG2RAD),
+        .outerCutOff = outerCutOff,
+        .fogEnergy   = light->fogEnergy,
+        .type        = light->type,
+    };
+
+    if (map)
     {
-        Vector2 minNdc, maxNdc;
-
-        if (light_volume_screen_ndc(&volume, &minNdc, &maxNdc))
-        {
-            r3d_light_data_t data = {
-                .volume      = volume,
-                .minNdc      = minNdc,
-                .maxNdc      = maxNdc,
-                .color       = r3d_color_srgb_to_linear_vec3(light->color),
-                .position    = position,
-                .direction   = direction,
-                .energy      = light->energy,
-                .specular    = light->specular,
-                .range       = range,
-                .falloff     = R3D_MAX(light->falloff, 1e-4f),
-                .innerCutOff = cosf(light->innerCutOff * DEG2RAD),
-                .outerCutOff = outerCutOff,
-                .fogEnergy   = light->fogEnergy,
-                .type        = light->type,
-            };
-
-            if (map)
-            {
-                data.viewProj        = cache->viewProj;
-                data.shadowSoftness  = map->softness / cache->tanHalfFov / (float)R3D_HINT(R3D_HINT_SHADOW_SPOT_SIZE);
-                data.shadowOpacity   = map->opacity;
-                data.shadowDepthBias = map->depthBias;
-                data.shadowSlopeBias = map->slopeBias;
-                data.shadowFar       = cache->far;
-                data.shadowLayer     = mapLayer;
-            }
-            else
-            {
-                data.shadowLayer = -1;
-            }
-
-            R3D_LIST_PUSH(R3D_MOD_LIGHT.listLightData, data);
-        }
+        data.viewProj        = cache->viewProj;
+        data.shadowSoftness  = map->softness / cache->tanHalfFov / (float)R3D_HINT(R3D_HINT_SHADOW_SPOT_SIZE);
+        data.shadowOpacity   = map->opacity;
+        data.shadowDepthBias = map->depthBias;
+        data.shadowSlopeBias = map->slopeBias;
+        data.shadowFar       = cache->far;
+        data.shadowLayer     = mapLayer;
     }
+    else
+    {
+        data.shadowLayer = -1;
+    }
+
+    R3D_LIST_PUSH(R3D_MOD_LIGHT.listLightData, data);
 }
 
-static void light_omni_push(const R3D_Light* light, const R3D_ShadowMap* map, const R3D_Frustum* frustum, bool updateShadow)
+static void light_omni_push(const R3D_Light* light, const R3D_ShadowMap* map, bool updateShadow)
 {
     if (light->range <= 0.0f) return;
 
@@ -552,48 +467,111 @@ static void light_omni_push(const R3D_Light* light, const R3D_ShadowMap* map, co
         }
     }
 
-    if (R3D_FrustumIntersectsSphere(frustum, light->position, light->range))
+    r3d_light_data_t data = {
+        .volume      = {.center = light->position, .radius = light->range},
+        .color       = r3d_color_srgb_to_linear_vec3(light->color),
+        .position    = light->position,
+        .energy      = light->energy,
+        .specular    = light->specular,
+        .range       = light->range,
+        .falloff     = R3D_MAX(light->falloff, 1e-4f),
+        .fogEnergy   = light->fogEnergy,
+        .type        = light->type,
+    };
+
+    if (map)
     {
-        r3d_light_volume_t volume = {
-            .center = light->position,
-            .radius = light->range,
-        };
-
-        Vector2 minNdc, maxNdc;
-
-        if (light_volume_screen_ndc(&volume, &minNdc, &maxNdc))
-        {
-            r3d_light_data_t data = {
-                .volume      = volume,
-                .minNdc      = minNdc,
-                .maxNdc      = maxNdc,
-                .color       = r3d_color_srgb_to_linear_vec3(light->color),
-                .position    = light->position,
-                .energy      = light->energy,
-                .specular    = light->specular,
-                .range       = light->range,
-                .falloff     = R3D_MAX(light->falloff, 1e-4f),
-                .fogEnergy   = light->fogEnergy,
-                .type        = light->type,
-            };
-
-            if (map)
-            {
-                data.shadowSoftness  = map->softness / (float)R3D_HINT(R3D_HINT_SHADOW_OMNI_SIZE);
-                data.shadowOpacity   = map->opacity;
-                data.shadowDepthBias = map->depthBias;
-                data.shadowSlopeBias = map->slopeBias;
-                data.shadowFar       = cache->far;
-                data.shadowLayer     = mapLayer;
-            }
-            else
-            {
-                data.shadowLayer = -1;
-            }
-
-            R3D_LIST_PUSH(R3D_MOD_LIGHT.listLightData, data);
-        }
+        data.shadowSoftness  = map->softness / (float)R3D_HINT(R3D_HINT_SHADOW_OMNI_SIZE);
+        data.shadowOpacity   = map->opacity;
+        data.shadowDepthBias = map->depthBias;
+        data.shadowSlopeBias = map->slopeBias;
+        data.shadowFar       = cache->far;
+        data.shadowLayer     = mapLayer;
     }
+    else
+    {
+        data.shadowLayer = -1;
+    }
+
+    R3D_LIST_PUSH(R3D_MOD_LIGHT.listLightData, data);
+}
+
+/* Group of a light in the GPU order, see r3d_light_counts_t */
+static int light_gpu_group(const r3d_light_data_t* light)
+{
+    bool shadowed = (light->shadowLayer >= 0 && light->shadowOpacity != 0.0f);
+    return ((light->type != R3D_LIGHT_DIR) ? 2 : 0) + (shadowed ? 1 : 0);
+}
+
+/* Returns the floats of a texel range of the light buffer, grown if needed */
+static float* light_gpu_texels(int texel, int count)
+{
+    size_t length = (size_t)(texel + count) * 4;
+    if (R3D_LIST_LENGTH(R3D_MOD_LIGHT.gpuData) < length)
+    {
+        R3D_LIST_RESIZE(R3D_MOD_LIGHT.gpuData, length);
+    }
+    return &R3D_LIST_GET(R3D_MOD_LIGHT.gpuData, float, texel * 4);
+}
+
+static void light_gpu_write_matrix_rows(float* t, const Matrix* m)
+{
+    const float rows[16] = {
+        m->m0, m->m4, m->m8,  m->m12,
+        m->m1, m->m5, m->m9,  m->m13,
+        m->m2, m->m6, m->m10, m->m14,
+        m->m3, m->m7, m->m11, m->m15,
+    };
+    memcpy(t, rows, sizeof(rows));
+}
+
+/*
+ * Light texels:
+ *   0: position.xyz, range
+ *   1: direction.xyz, falloff
+ *   2: color * energy, specular
+ *   3: cone scale, cone offset, fog energy, shadow texel (-1 if none)
+ * Shadow texels, after all the lights:
+ *   0: softness, opacity, depth bias, slope bias
+ *   1: far, layer, type, unused
+ *   2-5: view projection rows (dir/spot only)
+ */
+static void light_gpu_write(int index, const r3d_light_data_t* light, bool shadowed, int* shadowTexel)
+{
+    // Spot cone factor as 'theta * scale + offset', omni lights always get 1
+    float coneScale = 0.0f, coneOffset = 1.0f;
+    if (light->type == R3D_LIGHT_SPOT)
+    {
+        coneScale = 1.0f / R3D_MAX(light->innerCutOff - light->outerCutOff, 1e-4f);
+        coneOffset = -light->outerCutOff * coneScale;
+    }
+
+    int shadow = -1;
+    if (shadowed)
+    {
+        shadow = *shadowTexel;
+
+        bool hasMatrix = (light->type != R3D_LIGHT_OMNI);
+        int count = SHADOW_TEXELS + (hasMatrix ? SHADOW_MATRIX_TEXELS : 0);
+        float* t = light_gpu_texels(shadow, count);
+
+        const float params[8] = {
+            light->shadowSoftness, light->shadowOpacity, light->shadowDepthBias, light->shadowSlopeBias,
+            light->shadowFar, (float)light->shadowLayer, (float)light->type, 0.0f,
+        };
+        memcpy(t, params, sizeof(params));
+        if (hasMatrix) light_gpu_write_matrix_rows(t + 8, &light->viewProj);
+
+        *shadowTexel += count;
+    }
+
+    const float texels[16] = {
+        light->position.x, light->position.y, light->position.z, light->range,
+        light->direction.x, light->direction.y, light->direction.z, light->falloff,
+        light->color.x * light->energy, light->color.y * light->energy, light->color.z * light->energy, light->specular,
+        coneScale, coneOffset, light->fogEnergy, (float)shadow,
+    };
+    memcpy(light_gpu_texels(index * LIGHT_TEXELS, LIGHT_TEXELS), texels, sizeof(texels));
 }
 
 static bool light_check_shadow_validity(const R3D_Light* light, const R3D_ShadowMap* map)
@@ -633,6 +611,20 @@ bool r3d_light_init(void)
 
     R3D_MOD_LIGHT.listShadowJobs = R3D_LIST_CREATE(r3d_light_shadow_job_t, 32);
     R3D_MOD_LIGHT.listLightData  = R3D_LIST_CREATE(r3d_light_data_t, 256);
+    R3D_MOD_LIGHT.listSorted     = R3D_LIST_CREATE(r3d_light_data_t, 256);
+    R3D_MOD_LIGHT.gpuData        = R3D_LIST_CREATE(float, 256 * LIGHT_TEXELS * 4);
+
+    glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &R3D_MOD_LIGHT.maxTexels);
+
+    glGenBuffers(1, &R3D_MOD_LIGHT.buffer);
+    glBindBuffer(GL_TEXTURE_BUFFER, R3D_MOD_LIGHT.buffer);
+    glBufferData(GL_TEXTURE_BUFFER, LIGHT_TEXELS * 16, NULL, GL_STREAM_DRAW);
+
+    glGenTextures(1, &R3D_MOD_LIGHT.texture);
+    glBindTexture(GL_TEXTURE_BUFFER, R3D_MOD_LIGHT.texture);
+    glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, R3D_MOD_LIGHT.buffer);
+    glBindTexture(GL_TEXTURE_BUFFER, 0);
+    glBindBuffer(GL_TEXTURE_BUFFER, 0);
 
     return true;
 }
@@ -646,6 +638,11 @@ void r3d_light_quit(void)
 
     R3D_LIST_DESTROY(R3D_MOD_LIGHT.listShadowJobs);
     R3D_LIST_DESTROY(R3D_MOD_LIGHT.listLightData);
+    R3D_LIST_DESTROY(R3D_MOD_LIGHT.listSorted);
+    R3D_LIST_DESTROY(R3D_MOD_LIGHT.gpuData);
+
+    glDeleteTextures(1, &R3D_MOD_LIGHT.texture);
+    glDeleteBuffers(1, &R3D_MOD_LIGHT.buffer);
 }
 
 void r3d_light_push(const R3D_Light* light, const R3D_ShadowMap* map, bool updateShadow)
@@ -662,11 +659,11 @@ void r3d_light_push(const R3D_Light* light, const R3D_ShadowMap* map, bool updat
         break;
 
     case R3D_LIGHT_SPOT:
-        light_spot_push(light, map, &R3D.viewState.frustum, updateShadow);
+        light_spot_push(light, map, updateShadow);
         break;
 
     case R3D_LIGHT_OMNI:
-        light_omni_push(light, map, &R3D.viewState.frustum, updateShadow);
+        light_omni_push(light, map, updateShadow);
         break;
 
     default:
@@ -674,25 +671,84 @@ void r3d_light_push(const R3D_Light* light, const R3D_ShadowMap* map, bool updat
     }
 }
 
-r3d_light_data_t* r3d_light_get(int lightIndex)
-{
-    return &R3D_LIST_GET(R3D_MOD_LIGHT.listLightData, r3d_light_data_t, lightIndex);
-}
-
 void r3d_light_clear(void)
 {
     R3D_LIST_CLEAR(R3D_MOD_LIGHT.listShadowJobs);
     R3D_LIST_CLEAR(R3D_MOD_LIGHT.listLightData);
+    R3D_MOD_LIGHT.counts = (r3d_light_counts_t) {0};
 }
 
-r3d_rect_t r3d_light_screen_rect(const r3d_light_data_t* light, int w, int h)
+void r3d_light_upload(void)
 {
-    int rectX = (int)((light->minNdc.x * 0.5f + 0.5f) * w);
-    int rectY = (int)((light->minNdc.y * 0.5f + 0.5f) * h);
-    int rectW = (int)((light->maxNdc.x * 0.5f + 0.5f) * w) - rectX;
-    int rectH = (int)((light->maxNdc.y * 0.5f + 0.5f) * h) - rectY;
+    r3d_list_t* lights = R3D_MOD_LIGHT.listLightData;
+    int count = (int)R3D_LIST_LENGTH(lights);
 
-    return (r3d_rect_t) {rectX, rectY, rectW, rectH};
+    // Every light needs its texels, shadows are the worst case
+    int maxLights = R3D_MOD_LIGHT.maxTexels / (LIGHT_TEXELS + SHADOW_TEXELS + SHADOW_MATRIX_TEXELS);
+    if (count > maxLights)
+    {
+        R3D_TRACELOG(LOG_WARNING, "Too many lights (%d), only %d are rendered", count, maxLights);
+        count = maxLights;
+    }
+
+    /* --- Stable sort by GPU group --- */
+
+    int groupSize[4] = {0};
+    for (int i = 0; i < count; i++)
+    {
+        groupSize[light_gpu_group(&R3D_LIST_GET(lights, r3d_light_data_t, i))]++;
+    }
+
+    int groupStart[4] = {0};
+    for (int g = 1; g < 4; g++) groupStart[g] = groupStart[g - 1] + groupSize[g - 1];
+
+    R3D_LIST_RESIZE(R3D_MOD_LIGHT.listSorted, count);
+    for (int i = 0; i < count; i++)
+    {
+        const r3d_light_data_t* light = &R3D_LIST_GET(lights, r3d_light_data_t, i);
+        R3D_LIST_SET(R3D_MOD_LIGHT.listSorted, r3d_light_data_t, groupStart[light_gpu_group(light)]++, *light);
+    }
+
+    R3D_MOD_LIGHT.listLightData = R3D_MOD_LIGHT.listSorted;
+    R3D_MOD_LIGHT.listSorted = lights;
+    lights = R3D_MOD_LIGHT.listLightData;
+
+    r3d_light_counts_t* counts = &R3D_MOD_LIGHT.counts;
+    counts->dir = groupSize[0] + groupSize[1];
+    counts->dirShadowed = groupSize[1];
+    counts->local = groupSize[2] + groupSize[3];
+    counts->localShadowed = groupSize[3];
+    counts->fog = false;
+
+    /* --- Fill and upload the light buffer --- */
+
+    R3D_LIST_CLEAR(R3D_MOD_LIGHT.gpuData);
+
+    int shadowTexel = count * LIGHT_TEXELS;
+
+    for (int i = 0; i < count; i++)
+    {
+        const r3d_light_data_t* light = &R3D_LIST_GET(lights, r3d_light_data_t, i);
+        light_gpu_write(i, light, (light_gpu_group(light) & 1) != 0, &shadowTexel);
+        counts->fog |= (light->fogEnergy != 0.0f);
+    }
+
+    size_t size = R3D_LIST_LENGTH(R3D_MOD_LIGHT.gpuData) * sizeof(float);
+
+    glBindBuffer(GL_TEXTURE_BUFFER, R3D_MOD_LIGHT.buffer);
+    glBufferData(GL_TEXTURE_BUFFER, R3D_MAX(size, 16), NULL, GL_STREAM_DRAW);
+    if (size > 0) glBufferSubData(GL_TEXTURE_BUFFER, 0, size, R3D_MOD_LIGHT.gpuData->elements);
+    glBindBuffer(GL_TEXTURE_BUFFER, 0);
+}
+
+const r3d_light_data_t* r3d_light_get(int index)
+{
+    return &R3D_LIST_GET(R3D_MOD_LIGHT.listLightData, r3d_light_data_t, index);
+}
+
+GLuint r3d_light_texture(void)
+{
+    return R3D_MOD_LIGHT.texture;
 }
 
 const char* r3d_light_type_name(R3D_LightType type)

@@ -27,6 +27,7 @@
 #include "./modules/r3d_texture.h"
 #include "./modules/r3d_shader.h"
 #include "./modules/r3d_render.h"
+#include "./modules/r3d_cluster.h"
 #include "./modules/r3d_light.h"
 #include "./modules/r3d_env.h"
 
@@ -67,7 +68,8 @@
 // ========================================
 
 static void update_view_state(R3D_Camera camera, Rectangle outputRect);
-static void upload_light_array_block_for_mesh(const r3d_render_call_t* call, bool shadow);
+static void upload_light_block(void);
+static void upload_light_block_list(int listId, bool shadows);
 static void upload_frame_block(void);
 static void upload_view_block(void);
 static void upload_env_block(void);
@@ -192,6 +194,25 @@ void R3D_End(void)
     upload_env_block();
     upload_fx_block();
 
+    /* --- Upload the lights and their lists, for the view then for each probe face --- */
+
+    r3d_light_upload();
+    r3d_cluster_build();
+
+    R3D_ENV_FOR_EACH_PROBE_JOB(job)
+    {
+        for (int iFace = 0; iFace < 6; iFace++)
+        {
+            r3d_cluster_add_list(&job->frustum[iFace]);
+        }
+    }
+
+    r3d_cluster_upload();
+
+    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_LIGHT_DATA, r3d_light_texture());
+    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_LIGHT_CLUSTERS, r3d_cluster_table_texture());
+    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_LIGHT_INDICES, r3d_cluster_index_texture());
+
     /* --- Render all shadow maps and bind them --- */
 
     if (r3d_light_has_shadow_job())
@@ -216,6 +237,8 @@ void R3D_End(void)
             pass_scene_probes();
         }
     }
+
+    upload_light_block();
 
     /* --- Cull groups and sort all draw calls before rendering --- */
 
@@ -259,7 +282,7 @@ void R3D_End(void)
         pass_scene_geometry();
 
         if (r3d_render_has_decals()) pass_scene_decals();
-        if (r3d_light_has_visible()) pass_deferred_lights();
+        if (r3d_light_counts()->dir > 0 || r3d_cluster_has_lights()) pass_deferred_lights();
 
         bool ssao = R3D.environment.ssao.enabled;
         bool ssil = R3D.environment.ssil.enabled;
@@ -784,62 +807,34 @@ void update_view_state(R3D_Camera camera, Rectangle outputRect)
     R3D.viewState.aspect = aspect;
 }
 
-void upload_light_array_block_for_mesh(const r3d_render_call_t* call, bool shadow)
+void upload_light_block(void)
 {
-    R3D_ASSERT(call->type == R3D_RENDER_CALL_MESH); //< Paranoid assert, should be fine
+    const r3d_light_counts_t* counts = r3d_light_counts();
+    r3d_cluster_slices_t slices = r3d_cluster_slices();
 
-    r3d_shader_block_light_array_t lights = {0};
+    r3d_shader_block_light_t block = {
+        .grid  = {R3D_CLUSTER_X, R3D_CLUSTER_Y, R3D_CLUSTER_Z, slices.log},
+        .dir   = {counts->dir - counts->dirShadowed, counts->dirShadowed},
+        .slice = {slices.scale, slices.bias},
+    };
 
-    const r3d_render_group_t* group = r3d_render_get_call_group(call);
-    const BoundingBox* localAabb = &call->mesh.instance.aabb;
+    r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_LIGHT, &block, true);
+}
 
-    bool testBounds = !r3d_render_has_instances(group) &&
-        (memcmp(localAabb, &(BoundingBox){0}, sizeof(BoundingBox)) != 0);
+void upload_light_block_list(int listId, bool shadows)
+{
+    const r3d_light_counts_t* counts = r3d_light_counts();
+    r3d_cluster_list_t list = r3d_cluster_get_list(listId, shadows);
 
-    BoundingBox worldAabb = {0};
-    if (testBounds)
-    {
-        worldAabb = R3D_TransformBoundingBox(*localAabb, group->transform);
-    }
+    r3d_shader_block_light_t block = {
+        .list = {list.offset, list.count, list.shadowed},
+        .dir  = {
+            shadows ? counts->dir - counts->dirShadowed : counts->dir,
+            shadows ? counts->dirShadowed : 0
+        },
+    };
 
-    R3D_LIGHT_FOR_EACH_VISIBLE(light)
-    {
-        // Check if the geometry touches the light volume
-        if (testBounds && light->type != R3D_LIGHT_DIR)
-        {
-            if (!CheckCollisionBoxSphere(worldAabb, light->volume.center, light->volume.radius))
-            {
-                continue;
-            }
-        }
-
-        r3d_shader_block_light_t* data = &lights.uLights[lights.uNumLights];
-        data->viewProj        = MatrixTranspose(light->viewProj);
-        data->color           = light->color;
-        data->position        = light->position;
-        data->direction       = light->direction;
-        data->energy          = light->energy;
-        data->specular        = light->specular;
-        data->range           = light->range;
-        data->falloff         = light->falloff;
-        data->innerCutOff     = light->innerCutOff;
-        data->outerCutOff     = light->outerCutOff;
-        data->fogEnergy       = light->fogEnergy;
-        data->shadowSoftness  = light->shadowSoftness;
-        data->shadowOpacity   = light->shadowOpacity;
-        data->shadowDepthBias = light->shadowDepthBias;
-        data->shadowSlopeBias = light->shadowSlopeBias;
-        data->shadowFar       = light->shadowFar;
-        data->shadowLayer     = shadow ? light->shadowLayer : -1;
-        data->type            = light->type;
-
-        if (++lights.uNumLights == R3D_HINT(R3D_HINT_FORWARD_LIGHT_PER_MESH))
-        {
-            break;
-        }
-    }
-
-    r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_LIGHT_ARRAY, &lights, true);
+    r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_LIGHT, &block, true);
 }
 
 void upload_frame_block(void)
@@ -1718,7 +1713,6 @@ void pass_scene_probes(void)
     do {                                                            \
         if (!call->mesh.material.unlit)                             \
         {                                                           \
-            upload_light_array_block_for_mesh(call, job->shadows);  \
             raster_probe_forward(call, job, iFace, (opaque));       \
         }                                                           \
         else                                                        \
@@ -1730,10 +1724,14 @@ void pass_scene_probes(void)
     const R3D_EnvBackground* bg = &R3D.environment.background;
     const R3D_EnvFog* fog = &R3D.environment.fog;
 
+    int lightList = 0; // Lists were added in the same order, see R3D_End()
+
     R3D_ENV_FOR_EACH_PROBE_JOB(job)
     {
         for (int iFace = 0; iFace < 6; iFace++)
         {
+            upload_light_block_list(lightList++, job->shadows);
+
             // Generates the list of visible groups for the current face of the capture
             const R3D_Frustum* frustum = &job->frustum[iFace];
             r3d_render_cull_groups(frustum);
@@ -2152,15 +2150,11 @@ r3d_target_t pass_prepare_ssr(void)
 
 void pass_deferred_lights(void)
 {
-    /* --- Setup OpenGL pipeline --- */
-
+    // Additive, the radiance target already holds the emission
     r3d_pipeline_apply(&(r3d_pipeline_t) {
         .depth.func = GL_GREATER,
         .blend = R3D_BLEND_ADD,
-        .scissor = true,
     });
-
-    /* --- Bind FBO and shader then setup constant stuff --- */
 
     BIND_TARGETS(
         .color = {
@@ -2169,6 +2163,7 @@ void pass_deferred_lights(void)
         },
         .depth = R3D_ATTACH_LOAD(R3D_TARGET_DEPTH_STENCIL, 0),
     );
+
     R3D_SHADER_USE(deferred.lighting);
 
     R3D_SHADER_BIND_SAMPLER(deferred.lighting, uAlbedoTex, TARGET(R3D_TARGET_ALBEDO));
@@ -2176,40 +2171,7 @@ void pass_deferred_lights(void)
     R3D_SHADER_BIND_SAMPLER(deferred.lighting, uDepthTex, TARGET(R3D_TARGET_DEPTH));
     R3D_SHADER_BIND_SAMPLER(deferred.lighting, uOrmTex, TARGET(R3D_TARGET_ORM));
 
-    /* --- Calculate lighting contributions --- */
-
-    R3D_LIGHT_FOR_EACH_VISIBLE(light)
-    {
-        // Set scissors rect
-        r3d_rect_t dst = r3d_light_screen_rect(light, R3D.viewport->renderWidth, R3D.viewport->renderHeight);
-        r3d_pipeline_set_scissor(dst.x, dst.y, dst.w, dst.h);
-
-        // Send light data to the GPU
-        r3d_shader_block_light_t data = {
-            .viewProj        = MatrixTranspose(light->viewProj),
-            .color           = light->color,
-            .position        = light->position,
-            .direction       = light->direction,
-            .energy          = light->energy,
-            .specular        = light->specular,
-            .range           = light->range,
-            .falloff         = light->falloff,
-            .innerCutOff     = light->innerCutOff,
-            .outerCutOff     = light->outerCutOff,
-            .fogEnergy       = light->fogEnergy,
-            .shadowSoftness  = light->shadowSoftness,
-            .shadowOpacity   = light->shadowOpacity,
-            .shadowDepthBias = light->shadowDepthBias,
-            .shadowSlopeBias = light->shadowSlopeBias,
-            .shadowFar       = light->shadowFar,
-            .shadowLayer     = light->shadowLayer,
-            .type            = light->type,
-        };
-        r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_LIGHT, &data, true);
-
-        // Accumulate this light!
-        R3D_RENDER_SCREEN();
-    }
+    R3D_RENDER_SCREEN();
 }
 
 void pass_deferred_ambient(r3d_target_t ssaoSource, r3d_target_t ssilSource, r3d_target_t ssgiSource)
@@ -2295,45 +2257,12 @@ void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
 
     BIND_TARGETS(.color = {R3D_ATTACH_CLEAR(R3D_TARGET_VFOG_RAD, 0)});
 
-    r3d_pipeline_apply(&(r3d_pipeline_t) {
-        .blend = R3D_BLEND_ADD,
-        .scissor = true,
-    });
-
-    R3D_SHADER_USE(deferred.vfogRadiance);
-    R3D_SHADER_BIND_SAMPLER(deferred.vfogRadiance, uDepthTex, TARGET(R3D_TARGET_DEPTH_PYRAMID));
-
-    R3D_LIGHT_FOR_EACH_VISIBLE(light)
+    if (r3d_light_counts()->fog)
     {
-        if (light->fogEnergy == 0.0f) continue;
+        r3d_pipeline_apply(&(r3d_pipeline_t) {0});
 
-        int halfW = 0, halfH = 0;
-        r3d_viewport_target_size(R3D.viewport, R3D_TARGET_VFOG_RAD, 0, &halfW, &halfH);
-        r3d_rect_t dst = r3d_light_screen_rect(light, halfW, halfH);
-        r3d_pipeline_set_scissor(dst.x, dst.y, dst.w, dst.h);
-
-        r3d_shader_block_light_t data = {
-            .viewProj        = MatrixTranspose(light->viewProj),
-            .color           = light->color,
-            .position        = light->position,
-            .direction       = light->direction,
-            .energy          = light->energy,
-            .specular        = light->specular,
-            .range           = light->range,
-            .falloff         = light->falloff,
-            .innerCutOff     = light->innerCutOff,
-            .outerCutOff     = light->outerCutOff,
-            .fogEnergy       = light->fogEnergy,
-            .shadowSoftness  = light->shadowSoftness,
-            .shadowOpacity   = light->shadowOpacity,
-            .shadowDepthBias = light->shadowDepthBias,
-            .shadowSlopeBias = light->shadowSlopeBias,
-            .shadowFar       = light->shadowFar,
-            .shadowLayer     = light->shadowLayer,
-            .type            = light->type,
-        };
-        r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_LIGHT, &data, true);
-
+        R3D_SHADER_USE(deferred.vfogRadiance);
+        R3D_SHADER_BIND_SAMPLER(deferred.vfogRadiance, uDepthTex, TARGET(R3D_TARGET_DEPTH_PYRAMID));
         R3D_RENDER_SCREEN();
     }
 
@@ -2357,7 +2286,6 @@ void pass_scene_forward(r3d_target_t sceneTarget)
 {
     BIND_TARGETS(.color = {R3D_ATTACH_LOAD(sceneTarget, 0)}, .depth = R3D_ATTACH_LOAD(R3D_TARGET_DEPTH_STENCIL, 0));
 
-
     /* --- Render all unlit opaque --- */
 
     #define COND (IS_MESH_VISIBLE_CAMERA(call->mesh.instance) && (call->mesh.material.unlit))
@@ -2373,7 +2301,6 @@ void pass_scene_forward(r3d_target_t sceneTarget)
     {
         if (!call->mesh.material.unlit)
         {
-            upload_light_array_block_for_mesh(call, true);
             raster_forward(call);
         }
         else
