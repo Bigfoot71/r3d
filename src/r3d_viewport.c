@@ -15,25 +15,6 @@
 #include "./r3d_core_state.h"
 
 // ========================================
-// INTERNAL FUNCTIONS
-// ========================================
-
-void r3d_viewport_unload_all(void)
-{
-    R3D_Viewport* viewport = R3D.viewports;
-    while (viewport != NULL)
-    {
-        R3D_Viewport* next = viewport->next;
-        r3d_target_destroy_set(viewport->targets);
-        r3d_free(viewport);
-        viewport = next;
-    }
-
-    R3D.viewports = NULL;
-    R3D.defaultViewport = NULL;
-}
-
-// ========================================
 // PUBLIC API
 // ========================================
 

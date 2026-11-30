@@ -6,10 +6,13 @@
  * For conditions of distribution and use, see accompanying LICENSE file.
  */
 
+#include <r3d/r3d_viewport.h>
 #include <r3d/r3d_core.h>
 #include <raymath.h>
 #include <float.h>
 #include <glad.h>
+
+#include "./common/r3d_helper.h"
 
 #include "./modules/r3d_texture.h"
 #include "./modules/r3d_target.h"
@@ -78,6 +81,24 @@ static void get_default_viewport_capacity(int* width, int* height)
 
     *width = w;
     *height = h;
+}
+
+/*
+ * Destroys every loaded viewport, including the default one.
+ */
+static void unload_all_viewports(void)
+{
+    R3D_Viewport* viewport = R3D.viewports;
+    while (viewport != NULL)
+    {
+        R3D_Viewport* next = viewport->next;
+        r3d_target_destroy_set(viewport->targets);
+        r3d_free(viewport);
+        viewport = next;
+    }
+
+    R3D.viewports = NULL;
+    R3D.defaultViewport = NULL;
 }
 
 // ========================================
@@ -265,7 +286,7 @@ bool R3D_Init(void)
 
 void R3D_Close(void)
 {
-    r3d_viewport_unload_all();
+    unload_all_viewports();
     r3d_stack_destroy(R3D.stack);
     r3d_texture_quit();
     r3d_target_quit();

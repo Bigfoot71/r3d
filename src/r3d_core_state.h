@@ -92,11 +92,4 @@ extern struct r3d_core_state {
     bool initialized;                   //< Indicates if R3D has been initialized successfully
 } R3D;
 
-// ========================================
-// INTERNAL FUNCTIONS
-// ========================================
-
-/* Destroys every loaded viewport, including the default one */
-void r3d_viewport_unload_all(void);
-
 #endif // R3D_CORE_STATE_H

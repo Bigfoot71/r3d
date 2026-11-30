@@ -10,7 +10,6 @@
 #define R3D_VIEWPORT_H
 
 #include "./r3d_platform.h"
-#include "./r3d_core.h"
 #include <stddef.h>
 
 /**
@@ -43,6 +42,87 @@
  *
  * @{
  */
+
+// ========================================
+// ENUM TYPES
+// ========================================
+
+/**
+ * @brief Anti-aliasing modes used during rendering.
+ *
+ * Anti-aliasing reduces visible jagged edges (aliasing artifacts)
+ * in the final rendered image.
+ */
+typedef enum R3D_AntiAliasingMode {
+    R3D_ANTI_ALIASING_MODE_NONE,  ///< No anti-aliasing. Best performance, visible jagged edges.
+    R3D_ANTI_ALIASING_MODE_FXAA,  ///< Fast Approximate AA. Smooths edges efficiently but may appear blurry.
+    R3D_ANTI_ALIASING_MODE_SMAA,  ///< Subpixel Morphological AA. Sharper than FXAA, moderate performance cost.
+} R3D_AntiAliasingMode;
+
+/**
+ * @brief Quality presets for anti-aliasing.
+ *
+ * Presets adjust internal algorithm parameters (e.g. edge detection,
+ * search steps, thresholds). Higher presets increase quality and GPU cost.
+ */
+typedef enum R3D_AntiAliasingPreset {
+    R3D_ANTI_ALIASING_PRESET_LOW,     ///< Performance-oriented preset with reduced quality.
+    R3D_ANTI_ALIASING_PRESET_MEDIUM,  ///< Balanced quality/performance preset.
+    R3D_ANTI_ALIASING_PRESET_HIGH,    ///< High quality preset with increased GPU cost.
+    R3D_ANTI_ALIASING_PRESET_ULTRA,   ///< Maximum quality preset, highest performance cost.
+    R3D_ANTI_ALIASING_PRESET_COUNT,   ///< Number of presets (not a valid preset value).
+} R3D_AntiAliasingPreset;
+
+/**
+ * @brief Aspect ratio handling modes for rendering.
+ */
+typedef enum R3D_AspectMode {
+    R3D_ASPECT_EXPAND,      ///< Stretches the fixed render size to fill the output rectangle.
+    R3D_ASPECT_KEEP         ///< Preserves the fixed render size aspect ratio, adding empty gaps if necessary.
+} R3D_AspectMode;
+
+/**
+ * @brief Upscaling/filtering methods for rendering output.
+ *
+ * Applied when the output rectangle is larger than the render size.
+ */
+typedef enum R3D_UpscaleMode {
+    R3D_UPSCALE_NEAREST,    ///< Nearest-neighbor upscaling: very fast, but produces blocky pixels.
+    R3D_UPSCALE_LINEAR,     ///< Bilinear upscaling: very fast, smoother than nearest, but can appear blurry.
+    R3D_UPSCALE_BICUBIC,    ///< Bicubic upscaling: slower, smoother, and less blurry than linear.
+    R3D_UPSCALE_LANCZOS     ///< Lanczos-2 upscaling: preserves more fine details, but is the most expensive.
+} R3D_UpscaleMode;
+
+/**
+ * @brief Downscaling/filtering methods for rendering output.
+ *
+ * Applied when the output rectangle is smaller than the render size.
+ */
+typedef enum R3D_DownscaleMode {
+    R3D_DOWNSCALE_NEAREST,  ///< Nearest-neighbor downscaling: very fast, but produces aliasing.
+    R3D_DOWNSCALE_LINEAR,   ///< Bilinear filtering. Fast, may show moire on high-frequency content.
+    R3D_DOWNSCALE_RGSS,     ///< 4-sample supersampling. Reduces aliasing and moire, low cost. Recommended default.
+    R3D_DOWNSCALE_PDSS      ///< 16-sample supersampling. Better color accuracy than RGSS, higher cost.
+} R3D_DownscaleMode;
+
+/**
+ * @brief Defines the buffer presented by R3D_End().
+ * @note Nothing will be output if the requested target has not been created / used.
+ */
+typedef enum R3D_OutputMode {
+    R3D_OUTPUT_SCENE,
+    R3D_OUTPUT_ALBEDO,
+    R3D_OUTPUT_NORMAL,
+    R3D_OUTPUT_ORM,
+    R3D_OUTPUT_RADIANCE,
+    R3D_OUTPUT_SPECULAR,
+    R3D_OUTPUT_SSAO,
+    R3D_OUTPUT_SSIL,
+    R3D_OUTPUT_SSGI,
+    R3D_OUTPUT_SSR,
+    R3D_OUTPUT_BLOOM,
+    R3D_OUTPUT_DOF,
+} R3D_OutputMode;
 
 // ========================================
 // STRUCT TYPES
