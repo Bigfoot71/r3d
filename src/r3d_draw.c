@@ -14,6 +14,7 @@
 #include <rlgl.h>
 #include <glad.h>
 
+#include "./modules/r3d_viewport.h"
 #include "./r3d_core_state.h"
 
 #include "./common/r3d_helper.h"
@@ -21,9 +22,9 @@
 #include "./common/r3d_pass.h"
 #include "./common/r3d_math.h"
 
+#include "./modules/r3d_framebuffer.h"
+#include "./modules/r3d_pipeline.h"
 #include "./modules/r3d_texture.h"
-#include "./modules/r3d_driver.h"
-#include "./modules/r3d_target.h"
 #include "./modules/r3d_shader.h"
 #include "./modules/r3d_render.h"
 #include "./modules/r3d_light.h"
@@ -32,6 +33,15 @@
 // ========================================
 // HELPER MACROS
 // ========================================
+
+#define TARGET(target) \
+    r3d_viewport_target(R3D.viewport, (target))
+
+#define TARGET_IF_EXISTS(target) \
+    r3d_viewport_target_if_exists(R3D.viewport, (target))
+
+#define BIND_TARGETS(...) \
+    r3d_viewport_bind_targets(R3D.viewport, &(r3d_target_pass_t) {__VA_ARGS__})
 
 #define IS_MESH_VALID(mesh) \
     (((mesh).vertexCount > 0) && ((mesh).layerMask != 0))
@@ -78,7 +88,7 @@ static void pass_scene_geometry(void);
 static void pass_scene_decals(void);
 
 static void pass_prepare_pyramid(void);
-static void pass_prepare_downsample(r3d_target_t target, int level);
+static void pass_prepare_downsample(r3d_target_t source, r3d_target_t dest);
 static r3d_target_t pass_prepare_ssao(void);
 static r3d_target_t pass_prepare_ssil(void);
 static r3d_target_t pass_prepare_ssgi(void);
@@ -106,6 +116,23 @@ static void blit_to_screen(r3d_target_t source);
 static void visualize_to_screen(r3d_target_t source);
 
 static void cleanup_after_render(void);
+
+// ========================================
+// SCENE TARGET HELPERS
+// ========================================
+
+/* The scene is rendered in ping-pong between two targets */
+static r3d_target_t swap_scene(r3d_target_t scene)
+{
+    return (scene == R3D_TARGET_SCENE_0) ? R3D_TARGET_SCENE_1 : R3D_TARGET_SCENE_0;
+}
+
+/* Binds a scene target for writing, returns the other one which holds the previous result */
+static r3d_target_t bind_scene(r3d_target_t scene)
+{
+    BIND_TARGETS(.color = {R3D_ATTACH_LOAD(scene, 0)});
+    return swap_scene(scene);
+}
 
 // ========================================
 // PUBLIC API
@@ -150,14 +177,13 @@ void R3D_End(void)
     }
 
     const R3D_ViewportSettings* settings = &R3D.viewport->settings;
-    r3d_target_use_set(R3D.viewport->targets, R3D.renderWidth, R3D.renderHeight);
 
     r3d_render_prepare_drawing(); // bind global VAO
 
-    /* --- Invalidates OpenGL cache and save some infos --- */
+    /* --- Forget the OpenGL state left by raylib and save what must be restored --- */
 
-    r3d_driver_invalidate_cache();
-    r3d_driver_store_viewport();
+    r3d_pipeline_invalidate();
+    r3d_framebuffer_save_state();
 
     /* --- Upload and bind uniform buffers --- */
 
@@ -205,18 +231,28 @@ void R3D_End(void)
 
     /* --- Clear all G-Buffer before writing in it --- */
 
-    r3d_driver_set_depth_mask(GL_TRUE);
-    r3d_driver_set_stencil_mask(0xFF);
-
-    R3D_TARGET_BIND_CLEAR(0, true, R3D_TARGET_GBUFFER, R3D_TARGET_SPECULAR, R3D_TARGET_SCENE_0);
+    BIND_TARGETS(
+        .color = {
+            R3D_ATTACH_CLEAR(R3D_TARGET_ALBEDO, 0),
+            R3D_ATTACH_CLEAR(R3D_TARGET_NORMAL, 0),
+            R3D_ATTACH_CLEAR(R3D_TARGET_GEOM_NORMAL, 0),
+            R3D_ATTACH_CLEAR(R3D_TARGET_ORM, 0),
+            R3D_ATTACH_CLEAR(R3D_TARGET_DEPTH, 0),
+            R3D_ATTACH_CLEAR(R3D_TARGET_RADIANCE, 0),
+            R3D_ATTACH_CLEAR(R3D_TARGET_SPECULAR, 0),
+            R3D_ATTACH_CLEAR(R3D_TARGET_SCENE_0, 0),
+        },
+        .depth = R3D_ATTACH_CLEAR(R3D_TARGET_DEPTH_STENCIL, 0),
+        .stencilLoad = R3D_LOAD_OP_CLEAR,
+    );
 
     /* --- Deferred path for opaques and decals --- */
 
     r3d_target_t sceneTarget = R3D_TARGET_SCENE_0;
-    r3d_target_t ssaoSource  = R3D_TARGET_INVALID;
-    r3d_target_t ssilSource  = R3D_TARGET_INVALID;
-    r3d_target_t ssgiSource  = R3D_TARGET_INVALID;
-    r3d_target_t ssrSource   = R3D_TARGET_INVALID;
+    r3d_target_t ssaoSource  = R3D_TARGET_NONE;
+    r3d_target_t ssilSource  = R3D_TARGET_NONE;
+    r3d_target_t ssgiSource  = R3D_TARGET_NONE;
+    r3d_target_t ssrSource   = R3D_TARGET_NONE;
 
     if (r3d_render_has_opaque())
     {
@@ -236,9 +272,9 @@ void R3D_End(void)
         {
             pass_prepare_pyramid();
 
-            if (ssao || ssil || ssgi || ssr) pass_prepare_downsample(R3D_TARGET_NORMAL, 1);
+            if (ssao || ssil || ssgi || ssr) pass_prepare_downsample(R3D_TARGET_NORMAL, R3D_TARGET_NORMAL_HALF);
             // skip ssr check for radiance, we re-downsample during ssr for the full ambient reflection
-            if (ssil || ssgi) pass_prepare_downsample(R3D_TARGET_RADIANCE, 1);
+            if (ssil || ssgi) pass_prepare_downsample(R3D_TARGET_RADIANCE, R3D_TARGET_RADIANCE_HALF);
         }
 
         if (ssao) ssaoSource = pass_prepare_ssao();
@@ -251,12 +287,8 @@ void R3D_End(void)
     }
     else
     {
-        // And clear all depth levels, needed for next passes like DoF
-        int numLevels = r3d_target_get_num_levels(R3D_TARGET_DEPTH);
-        for (int i = 1; i < numLevels; i++)
-        {
-            R3D_TARGET_BIND_CLEAR(i, true, R3D_TARGET_DEPTH);
-        }
+        // Clear the half resolution depth, needed for next passes like DoF
+        BIND_TARGETS(.color = {R3D_ATTACH_CLEAR(R3D_TARGET_DEPTH_PYRAMID, 0)});
     }
 
     /* --- Then background/fog and forward rendering --- */
@@ -316,7 +348,7 @@ void R3D_End(void)
 
     switch (settings->outputMode)
     {
-    case R3D_OUTPUT_SCENE:    blit_to_screen(r3d_target_swap_scene(sceneTarget)); break;
+    case R3D_OUTPUT_SCENE:    blit_to_screen(swap_scene(sceneTarget)); break;
     case R3D_OUTPUT_ALBEDO:   visualize_to_screen(R3D_TARGET_ALBEDO); break;
     case R3D_OUTPUT_NORMAL:   visualize_to_screen(R3D_TARGET_NORMAL); break;
     case R3D_OUTPUT_ORM:      visualize_to_screen(R3D_TARGET_ORM); break;
@@ -708,8 +740,8 @@ static void resolve_render_size(Rectangle output, int* outW, int* outH, Rectangl
         *outPresent = output;
     }
 
-    int capW = viewport->targets->capW;
-    int capH = viewport->targets->capH;
+    int capW = viewport->capacityWidth;
+    int capH = viewport->capacityHeight;
 
     if (w > capW || h > capH)
     {
@@ -735,7 +767,7 @@ void update_view_state(R3D_Camera camera, Rectangle outputRect)
     Rectangle present = {0};
     double aspect = 1.0;
 
-    resolve_render_size(output, &R3D.renderWidth, &R3D.renderHeight, &present, &aspect);
+    resolve_render_size(output, &R3D.viewport->renderWidth, &R3D.viewport->renderHeight, &present, &aspect);
 
     Matrix matView = R3D_GetCameraView(camera);
     Matrix matProj = R3D_GetCameraProjection(camera, aspect);
@@ -812,16 +844,15 @@ void upload_light_array_block_for_mesh(const r3d_render_call_t* call, bool shado
 
 void upload_frame_block(void)
 {
-    int capW = 0, capH = 0;
-    r3d_target_get_capacity(&capW, &capH, 0);
-
-    float renderW = (float)R3D_TARGET_RENDER_W;
-    float renderH = (float)R3D_TARGET_RENDER_H;
+    float capW = (float)R3D.viewport->capacityWidth;
+    float capH = (float)R3D.viewport->capacityHeight;
+    float renderW = (float)R3D.viewport->renderWidth;
+    float renderH = (float)R3D.viewport->renderHeight;
 
     r3d_shader_block_frame_t frame = {
         .screenSize = (Vector2) {renderW, renderH},
         .texelSize  = (Vector2) {1.0f / renderW, 1.0f / renderH},
-        .targetSize = (Vector2) {(float)capW, (float)capH},
+        .targetSize = (Vector2) {capW, capH},
         .uvScale    = (Vector2) {renderW / capW, renderH / capH},
         .time       = (float)GetTime(),
         .index      = R3D.viewport->frameIndex,
@@ -940,7 +971,7 @@ void upload_fx_block(void)
 
     if (env->ssr.enabled)
     {
-        block.uSsr.maxLevel      = r3d_target_get_region_max_level(R3D_TARGET_SSR) - r3d_target_get_min_level(R3D_TARGET_SSR);
+        block.uSsr.maxLevel      = r3d_viewport_target_levels(R3D.viewport, R3D_TARGET_SSR) - 1;
         block.uSsr.maxIterations = env->ssr.maxIterations;
         block.uSsr.thickness     = env->ssr.thickness;
         block.uSsr.edgeFade      = env->ssr.edgeFade;
@@ -1052,9 +1083,12 @@ void raster_depth(const r3d_render_call_t* call, const Matrix* viewProj, const r
     R3D_SHADER_SET_COL4_SELECT(scene.depth, shader, uAlbedoColor, material->albedo.color);
     R3D_SHADER_SET_FLOAT_SELECT(scene.depth, shader, uAlphaCutoff, material->alphaCutoff);
 
-    /* --- Applying material parameters that are independent of shaders --- */
+    /* --- Pipeline state --- */
 
-    r3d_driver_set_shadow_cast_mode(mesh->shadowCastMode, material->cullMode);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {
+        .depth = {.func = GL_LEQUAL, .write = true},
+        .cull = r3d_pipeline_shadow_cull(mesh->shadowCastMode, material->cullMode),
+    });
 
     /* --- Rendering the object corresponding to the draw call --- */
 
@@ -1125,9 +1159,12 @@ void raster_depth_cube(const r3d_render_call_t* call, const Matrix* viewProj, co
     R3D_SHADER_SET_COL4_SELECT(scene.depthCube, shader, uAlbedoColor, material->albedo.color);
     R3D_SHADER_SET_FLOAT_SELECT(scene.depthCube, shader, uAlphaCutoff, material->alphaCutoff);
 
-    /* --- Applying material parameters that are independent of shaders --- */
+    /* --- Pipeline state --- */
 
-    r3d_driver_set_shadow_cast_mode(mesh->shadowCastMode, material->cullMode);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {
+        .depth = {.func = GL_LEQUAL, .write = true},
+        .cull = r3d_pipeline_shadow_cull(mesh->shadowCastMode, material->cullMode),
+    });
 
     /* --- Rendering the object corresponding to the draw call --- */
 
@@ -1217,12 +1254,14 @@ void raster_probe_forward(const r3d_render_call_t* call, const r3d_env_probe_job
     R3D_SHADER_BIND_SAMPLER_SELECT(scene.probeForward, shader, uEmissionMap, R3D_TEXTURE_SELECT(material->emission.texture.id, WHITE));
     R3D_SHADER_BIND_SAMPLER_SELECT(scene.probeForward, shader, uOrmMap, R3D_TEXTURE_SELECT(material->orm.texture.id, WHITE));
 
-    /* --- Applying material parameters that are independent of shaders --- */
+    /* --- Pipeline state --- */
 
-    r3d_driver_set_depth_state(material->depth);
-    r3d_driver_set_stencil_state(material->stencil);
-    r3d_driver_set_blend_mode(material->blendMode);
-    r3d_driver_set_cull_mode(material->cullMode);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {
+        .depth = r3d_pipeline_depth(material->depth, true),
+        .stencil = r3d_pipeline_stencil(material->stencil),
+        .blend = r3d_pipeline_blend(material->blendMode),
+        .cull = r3d_pipeline_cull(material->cullMode),
+    });
 
     /* --- Rendering the object corresponding to the draw call --- */
 
@@ -1294,12 +1333,14 @@ void raster_probe_unlit(const r3d_render_call_t* call, const r3d_env_probe_job_t
 
     R3D_SHADER_BIND_SAMPLER_SELECT(scene.probeUnlit, shader, uAlbedoMap, R3D_TEXTURE_SELECT(material->albedo.texture.id, WHITE));
 
-    /* --- Applying material parameters that are independent of shaders --- */
+    /* --- Pipeline state --- */
 
-    r3d_driver_set_depth_state(material->depth);
-    r3d_driver_set_stencil_state(material->stencil);
-    r3d_driver_set_blend_mode(material->blendMode);
-    r3d_driver_set_cull_mode(material->cullMode);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {
+        .depth = r3d_pipeline_depth(material->depth, true),
+        .stencil = r3d_pipeline_stencil(material->stencil),
+        .blend = r3d_pipeline_blend(material->blendMode),
+        .cull = r3d_pipeline_cull(material->cullMode),
+    });
 
     /* --- Rendering the object corresponding to the draw call --- */
 
@@ -1377,11 +1418,13 @@ void raster_geometry(const r3d_render_call_t* call)
     R3D_SHADER_BIND_SAMPLER_SELECT(scene.geometry, shader, uEmissionMap, R3D_TEXTURE_SELECT(material->emission.texture.id, WHITE));
     R3D_SHADER_BIND_SAMPLER_SELECT(scene.geometry, shader, uOrmMap, R3D_TEXTURE_SELECT(material->orm.texture.id, WHITE));
 
-    /* --- Applying material parameters that are independent of shaders --- */
+    /* --- Pipeline state --- */
 
-    r3d_driver_set_cull_mode(material->cullMode);
-    r3d_driver_set_depth_state(material->depth);
-    r3d_driver_set_stencil_state(material->stencil);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {
+        .depth = r3d_pipeline_depth(material->depth, true),
+        .stencil = r3d_pipeline_stencil(material->stencil),
+        .cull = r3d_pipeline_cull(material->cullMode),
+    });
 
     /* --- Rendering the object corresponding to the draw call --- */
 
@@ -1411,8 +1454,8 @@ void raster_decal(const r3d_render_call_t* call)
 
     /* --- Bind global textures --- */
 
-    R3D_SHADER_BIND_SAMPLER_SELECT(scene.decal, shader, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, 0));
-    R3D_SHADER_BIND_SAMPLER_SELECT(scene.decal, shader, uGeomNormalTex, r3d_target_get(R3D_TARGET_GEOM_NORMAL));
+    R3D_SHADER_BIND_SAMPLER_SELECT(scene.decal, shader, uDepthTex, TARGET(R3D_TARGET_DEPTH));
+    R3D_SHADER_BIND_SAMPLER_SELECT(scene.decal, shader, uGeomNormalTex, TARGET(R3D_TARGET_GEOM_NORMAL));
 
     /* --- Set additional matrix uniforms --- */
 
@@ -1536,12 +1579,14 @@ void raster_forward(const r3d_render_call_t* call)
     R3D_SHADER_BIND_SAMPLER_SELECT(scene.forward, shader, uEmissionMap, R3D_TEXTURE_SELECT(material->emission.texture.id, WHITE));
     R3D_SHADER_BIND_SAMPLER_SELECT(scene.forward, shader, uOrmMap, R3D_TEXTURE_SELECT(material->orm.texture.id, WHITE));
 
-    /* --- Applying material parameters that are independent of shaders --- */
+    /* --- Pipeline state --- */
 
-    r3d_driver_set_depth_state(material->depth);
-    r3d_driver_set_stencil_state(material->stencil);
-    r3d_driver_set_blend_mode(material->blendMode);
-    r3d_driver_set_cull_mode(material->cullMode);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {
+        .depth = r3d_pipeline_depth(material->depth, false),
+        .stencil = r3d_pipeline_stencil(material->stencil),
+        .blend = r3d_pipeline_blend(material->blendMode),
+        .cull = r3d_pipeline_cull(material->cullMode),
+    });
 
     /* --- Rendering the object corresponding to the draw call --- */
 
@@ -1610,12 +1655,14 @@ void raster_unlit(const r3d_render_call_t* call, bool opaque)
 
     R3D_SHADER_BIND_SAMPLER_SELECT(scene.unlit, shader, uAlbedoMap, R3D_TEXTURE_SELECT(material->albedo.texture.id, WHITE));
 
-    /* --- Applying material parameters that are independent of shaders --- */
+    /* --- Pipeline state --- */
 
-    r3d_driver_set_depth_state(material->depth);
-    r3d_driver_set_stencil_state(material->stencil);
-    if (!opaque) r3d_driver_set_blend_mode(material->blendMode);
-    r3d_driver_set_cull_mode(material->cullMode);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {
+        .depth = r3d_pipeline_depth(material->depth, opaque),
+        .stencil = r3d_pipeline_stencil(material->stencil),
+        .blend = opaque ? (r3d_pipeline_blend_t) {0} : r3d_pipeline_blend(material->blendMode),
+        .cull = r3d_pipeline_cull(material->cullMode),
+    });
 
     /* --- Rendering the object corresponding to the draw call --- */
 
@@ -1633,11 +1680,6 @@ void raster_unlit(const r3d_render_call_t* call, bool opaque)
 
 void pass_scene_shadows(void)
 {
-    r3d_driver_disable(GL_STENCIL_TEST);
-    r3d_driver_enable(GL_DEPTH_TEST);
-
-    r3d_driver_set_depth_func(GL_LEQUAL);
-    r3d_driver_set_depth_mask(GL_TRUE);
 
     #define COND (                                                          \
         (call->mesh.instance.shadowCastMode != R3D_SHADOW_CAST_DISABLED) && \
@@ -1646,8 +1688,7 @@ void pass_scene_shadows(void)
 
     R3D_LIGHT_FOR_EACH_SHADOW_JOB(job)
     {
-        r3d_light_bind_shadow_fbo(job->type, job->shadowLayer, job->layerFace);
-        glClear(GL_DEPTH_BUFFER_BIT);
+        r3d_light_bind_shadow_map(job->type, job->shadowLayer, job->layerFace);
 
         const R3D_Frustum* frustum = &job->frustum;
         r3d_render_cull_groups(frustum);
@@ -1698,14 +1739,7 @@ void pass_scene_probes(void)
             r3d_render_cull_groups(frustum);
 
             // Render scene
-            r3d_driver_enable(GL_STENCIL_TEST);
-            r3d_driver_enable(GL_DEPTH_TEST);
-            r3d_driver_enable(GL_BLEND);
-
-            r3d_driver_set_depth_mask(GL_TRUE);
-
             r3d_env_probe_capture_bind_fbo(job->probeType, iFace);
-            glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 
             R3D_RENDER_FOR_EACH(call, true, frustum, R3D_RENDER_LIST_OPAQUE_INST, R3D_RENDER_LIST_OPAQUE)
             {
@@ -1717,16 +1751,8 @@ void pass_scene_probes(void)
                 RASTER_PROBE(false);
             }
 
-            r3d_driver_set_depth_offset(0.0f, 0.0f);
-            r3d_driver_set_depth_range(0.0f, 1.0f);
-
             // Render background
-            r3d_driver_disable(GL_STENCIL_TEST);
-            r3d_driver_disable(GL_CULL_FACE);
-            r3d_driver_disable(GL_BLEND);
-
-            r3d_driver_set_depth_func(GL_LEQUAL);
-            r3d_driver_set_depth_mask(GL_FALSE);
+            r3d_pipeline_apply(&(r3d_pipeline_t) {.depth.func = GL_LEQUAL});
 
             if (bg->sky.texture != 0)
             {
@@ -1780,7 +1806,6 @@ void pass_scene_probes(void)
             break;
         }
 
-        r3d_target_invalidate_cache(); //< The IBL gen functions bind framebuffers; resetting them prevents any problems
     }
 
     #undef RASTER_PROBE
@@ -1788,15 +1813,18 @@ void pass_scene_probes(void)
 
 void pass_scene_geometry(void)
 {
-    r3d_driver_enable(GL_STENCIL_TEST);
-    r3d_driver_enable(GL_DEPTH_TEST);
-    r3d_driver_enable(GL_CULL_FACE);
-    r3d_driver_disable(GL_BLEND);
 
-    r3d_driver_set_depth_mask(GL_TRUE);
-    r3d_driver_set_stencil_mask(0xFF);
-
-    R3D_TARGET_BIND_LOAD(0, true, R3D_TARGET_GBUFFER);
+    BIND_TARGETS(
+        .color = {
+            R3D_ATTACH_LOAD(R3D_TARGET_ALBEDO, 0),
+            R3D_ATTACH_LOAD(R3D_TARGET_NORMAL, 0),
+            R3D_ATTACH_LOAD(R3D_TARGET_GEOM_NORMAL, 0),
+            R3D_ATTACH_LOAD(R3D_TARGET_ORM, 0),
+            R3D_ATTACH_LOAD(R3D_TARGET_DEPTH, 0),
+            R3D_ATTACH_LOAD(R3D_TARGET_RADIANCE, 0),
+        },
+        .depth = R3D_ATTACH_LOAD(R3D_TARGET_DEPTH_STENCIL, 0),
+    );
 
     #define COND (IS_MESH_VISIBLE_CAMERA(call->mesh.instance) && (!call->mesh.material.unlit))
     R3D_RENDER_FOR_EACH(call, COND, &R3D.viewState.frustum, R3D_RENDER_LIST_OPAQUE_INST, R3D_RENDER_LIST_OPAQUE)
@@ -1804,77 +1832,81 @@ void pass_scene_geometry(void)
         raster_geometry(call);
     }
     #undef COND
-
-    r3d_driver_set_depth_offset(0.0f, 0.0f);
-    r3d_driver_set_depth_range(0.0f, 1.0f);
 }
 
 void pass_scene_decals(void)
 {
-    r3d_driver_disable(GL_STENCIL_TEST);
-    r3d_driver_disable(GL_DEPTH_TEST);
-    r3d_driver_enable(GL_CULL_FACE);
-    r3d_driver_enable(GL_BLEND);
-
-    r3d_driver_set_cull_face(GL_FRONT); // Only render back faces to avoid clipping issues
-
-    R3D_TARGET_BIND_LOAD(0, true, R3D_TARGET_DECAL);
-
+    // Back faces only to avoid clipping issues.
     // FIXME: The decal shader uses the alpha channel of the ORM attachment as a blend factor,
-    //        but this channel now stores the material specular (F0) written during the geometry
-    //        pass. We mask alpha writes to preserve the underlying specular, at the cost of
-    //        making orm.specular ineffective for decals.
-    glColorMaski(2, GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
+    //        but this channel stores the material specular (F0) written during the geometry
+    //        pass. Alpha writes are masked to preserve it, making orm.specular ineffective for decals.
+    r3d_pipeline_apply(&(r3d_pipeline_t) {
+        .blend = R3D_BLEND_MIX,
+        .cull = GL_FRONT,
+        .colorMaskOff = R3D_COLOR_MASK_OFF(2, false, false, false, true),
+    });
+
+    BIND_TARGETS(
+        .color = {
+            R3D_ATTACH_LOAD(R3D_TARGET_ALBEDO, 0),
+            R3D_ATTACH_LOAD(R3D_TARGET_NORMAL, 0),
+            R3D_ATTACH_LOAD(R3D_TARGET_ORM, 0),
+            R3D_ATTACH_LOAD(R3D_TARGET_RADIANCE, 0),
+        },
+    );
 
     R3D_RENDER_FOR_EACH(call, true, &R3D.viewState.frustum, R3D_RENDER_LIST_DECAL_INST, R3D_RENDER_LIST_DECAL)
     {
         raster_decal(call);
     }
-
-    glColorMaski(2, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 }
 
 void pass_prepare_pyramid(void)
 {
-    r3d_driver_disable(GL_STENCIL_TEST);
-    r3d_driver_disable(GL_CULL_FACE);
-    r3d_driver_disable(GL_BLEND);
-
-    r3d_driver_enable(GL_DEPTH_TEST);
-
-    r3d_driver_set_stencil_mask(0x00);
-    r3d_driver_set_depth_mask(GL_TRUE);
-    r3d_driver_set_depth_func(GL_ALWAYS);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {.depth = {.func = GL_ALWAYS, .write = true}});
 
     R3D_SHADER_USE(prepare.pyramid);
 
-    int maxLevel = r3d_target_get_region_max_level(R3D_TARGET_DEPTH);
+    // First level from the full resolution depth, with the selector
+    BIND_TARGETS(
+        .color = {
+            R3D_ATTACH_CLEAR(R3D_TARGET_DEPTH_PYRAMID, 0),
+            R3D_ATTACH_CLEAR(R3D_TARGET_SELECTOR, 0),
+        },
+        .depth = R3D_ATTACH_CLEAR(R3D_TARGET_SKY_MASK, 0),
+    );
+    R3D_SHADER_BIND_SAMPLER(prepare.pyramid, uDepthTex, TARGET(R3D_TARGET_DEPTH));
+    R3D_RENDER_SCREEN();
 
-    for (int iDst = 1; iDst <= maxLevel; iDst++)
+    // Next levels from the previous one
+    int numLevels = r3d_viewport_target_levels(R3D.viewport, R3D_TARGET_DEPTH_PYRAMID);
+    R3D_SHADER_BIND_SAMPLER(prepare.pyramid, uDepthTex, TARGET(R3D_TARGET_DEPTH_PYRAMID));
+
+    for (int level = 1; level < numLevels; level++)
     {
-        R3D_TARGET_BIND_CLEAR(iDst, true, R3D_TARGET_DEPTH, R3D_TARGET_SELECTOR);
-        R3D_SHADER_BIND_SAMPLER(prepare.pyramid, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, iDst - 1));
+        BIND_TARGETS(
+            .color = {R3D_ATTACH_CLEAR(R3D_TARGET_DEPTH_PYRAMID, level)},
+            .depth = R3D_ATTACH_CLEAR(R3D_TARGET_SKY_MASK, level),
+        );
+        r3d_viewport_target_read_level(R3D.viewport, R3D_TARGET_DEPTH_PYRAMID, level - 1);
         R3D_RENDER_SCREEN();
     }
+
+    r3d_viewport_target_read_all(R3D.viewport, R3D_TARGET_DEPTH_PYRAMID);
 }
 
-void pass_prepare_downsample(r3d_target_t target, int level)
+void pass_prepare_downsample(r3d_target_t source, r3d_target_t dest)
 {
-    r3d_driver_disable(GL_STENCIL_TEST);
-    r3d_driver_disable(GL_CULL_FACE);
-    r3d_driver_disable(GL_BLEND);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {.depth.func = GL_GREATER});
 
-    r3d_driver_enable(GL_DEPTH_TEST);
-
-    r3d_driver_set_stencil_mask(0x00);
-    r3d_driver_set_depth_mask(GL_FALSE);
-    r3d_driver_set_depth_func(GL_GREATER);
-
-    R3D_TARGET_BIND_CLEAR(level, true, target);
+    BIND_TARGETS(
+        .color = {R3D_ATTACH_CLEAR(dest, 0)},
+        .depth = R3D_ATTACH_LOAD(R3D_TARGET_SKY_MASK, 0),
+    );
 
     R3D_SHADER_USE(prepare.downsample);
-    R3D_SHADER_BIND_SAMPLER(prepare.downsample, uSelectorTex, r3d_target_get_level(R3D_TARGET_SELECTOR, level));
-    R3D_SHADER_BIND_SAMPLER(prepare.downsample, uSourceTex, r3d_target_get_level(target, level - 1));
+    R3D_SHADER_BIND_SAMPLER(prepare.downsample, uSelectorTex, TARGET(R3D_TARGET_SELECTOR));
+    R3D_SHADER_BIND_SAMPLER(prepare.downsample, uSourceTex, TARGET(source));
     R3D_RENDER_SCREEN();
 }
 
@@ -1882,34 +1914,32 @@ r3d_target_t pass_prepare_ssao(void)
 {
     /* --- Setup OpenGL pipeline --- */
 
-    r3d_driver_disable(GL_STENCIL_TEST);
-    r3d_driver_disable(GL_CULL_FACE);
-    r3d_driver_disable(GL_BLEND);
-
-    r3d_driver_enable(GL_DEPTH_TEST);
-
-    r3d_driver_set_stencil_mask(0x00);
-    r3d_driver_set_depth_mask(GL_FALSE);
-    r3d_driver_set_depth_func(GL_GREATER);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {.depth.func = GL_GREATER});
 
     /* --- Calculate SSAO --- */
 
-    R3D_TARGET_BIND_CLEAR(1, true, R3D_TARGET_SSAO_0);
+    BIND_TARGETS(
+        .color = {R3D_ATTACH_CLEAR(R3D_TARGET_SSAO_0, 0)},
+        .depth = R3D_ATTACH_LOAD(R3D_TARGET_SKY_MASK, 0),
+    );
     R3D_SHADER_USE(prepare.ssao);
 
-    R3D_SHADER_BIND_SAMPLER(prepare.ssao, uNormalTex, r3d_target_get_level(R3D_TARGET_NORMAL, 1));
-    R3D_SHADER_BIND_SAMPLER(prepare.ssao, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, 1));
+    R3D_SHADER_BIND_SAMPLER(prepare.ssao, uNormalTex, TARGET(R3D_TARGET_NORMAL_HALF));
+    R3D_SHADER_BIND_SAMPLER(prepare.ssao, uDepthTex, TARGET(R3D_TARGET_DEPTH_PYRAMID));
 
     R3D_RENDER_SCREEN();
 
     /* --- Denoise SSAO --- */
 
-    R3D_TARGET_BIND_CLEAR(1, true, R3D_TARGET_SSAO_1);
+    BIND_TARGETS(
+        .color = {R3D_ATTACH_CLEAR(R3D_TARGET_SSAO_1, 0)},
+        .depth = R3D_ATTACH_LOAD(R3D_TARGET_SKY_MASK, 0),
+    );
     R3D_SHADER_USE(prepare.denoiserSparse);
 
-    R3D_SHADER_BIND_SAMPLER(prepare.denoiserSparse, uNormalTex, r3d_target_get_level(R3D_TARGET_NORMAL, 1));
-    R3D_SHADER_BIND_SAMPLER(prepare.denoiserSparse, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, 1));
-    R3D_SHADER_BIND_SAMPLER(prepare.denoiserSparse, uSourceTex, r3d_target_get(R3D_TARGET_SSAO_0));
+    R3D_SHADER_BIND_SAMPLER(prepare.denoiserSparse, uNormalTex, TARGET(R3D_TARGET_NORMAL_HALF));
+    R3D_SHADER_BIND_SAMPLER(prepare.denoiserSparse, uDepthTex, TARGET(R3D_TARGET_DEPTH_PYRAMID));
+    R3D_SHADER_BIND_SAMPLER(prepare.denoiserSparse, uSourceTex, TARGET(R3D_TARGET_SSAO_0));
 
     const float radius = 4.0f;
 
@@ -1927,24 +1957,19 @@ r3d_target_t pass_prepare_ssil(void)
 {
     /* --- Setup OpenGL pipeline --- */
 
-    r3d_driver_disable(GL_STENCIL_TEST);
-    r3d_driver_disable(GL_CULL_FACE);
-    r3d_driver_disable(GL_BLEND);
-
-    r3d_driver_enable(GL_DEPTH_TEST);
-
-    r3d_driver_set_stencil_mask(0x00);
-    r3d_driver_set_depth_mask(GL_FALSE);
-    r3d_driver_set_depth_func(GL_GREATER);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {.depth.func = GL_GREATER});
 
     /* --- Calculate SSIL --- */
 
-    R3D_TARGET_BIND_CLEAR(1, true, R3D_TARGET_SSIL_0);
+    BIND_TARGETS(
+        .color = {R3D_ATTACH_CLEAR(R3D_TARGET_SSIL_0, 0)},
+        .depth = R3D_ATTACH_LOAD(R3D_TARGET_SKY_MASK, 0),
+    );
     R3D_SHADER_USE(prepare.ssil);
 
-    R3D_SHADER_BIND_SAMPLER(prepare.ssil, uRadianceTex, r3d_target_get_level(R3D_TARGET_RADIANCE, 1));
-    R3D_SHADER_BIND_SAMPLER(prepare.ssil, uNormalTex, r3d_target_get_level(R3D_TARGET_NORMAL, 1));
-    R3D_SHADER_BIND_SAMPLER(prepare.ssil, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, 1));
+    R3D_SHADER_BIND_SAMPLER(prepare.ssil, uRadianceTex, TARGET(R3D_TARGET_RADIANCE_HALF));
+    R3D_SHADER_BIND_SAMPLER(prepare.ssil, uNormalTex, TARGET(R3D_TARGET_NORMAL_HALF));
+    R3D_SHADER_BIND_SAMPLER(prepare.ssil, uDepthTex, TARGET(R3D_TARGET_DEPTH_PYRAMID));
 
     R3D_RENDER_SCREEN();
 
@@ -1955,8 +1980,8 @@ r3d_target_t pass_prepare_ssil(void)
 
     R3D_SHADER_USE(prepare.denoiserSparse);
 
-    R3D_SHADER_BIND_SAMPLER(prepare.denoiserSparse, uNormalTex, r3d_target_get_level(R3D_TARGET_NORMAL, 1));
-    R3D_SHADER_BIND_SAMPLER(prepare.denoiserSparse, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, 1));
+    R3D_SHADER_BIND_SAMPLER(prepare.denoiserSparse, uNormalTex, TARGET(R3D_TARGET_NORMAL_HALF));
+    R3D_SHADER_BIND_SAMPLER(prepare.denoiserSparse, uDepthTex, TARGET(R3D_TARGET_DEPTH_PYRAMID));
 
     R3D_SHADER_SET_FLOAT(prepare.denoiserSparse, uNormalSharpness, 20.0f);
     R3D_SHADER_SET_FLOAT(prepare.denoiserSparse, uDepthSharpness, 100.0f);
@@ -1964,10 +1989,13 @@ r3d_target_t pass_prepare_ssil(void)
     float radius = 16.0f;
     for (int i = 0; i < 3; i++, radius *= 0.5f)
     {
-        R3D_TARGET_BIND_CLEAR(1, true, dst);
+        BIND_TARGETS(
+            .color = {R3D_ATTACH_CLEAR(dst, 0)},
+            .depth = R3D_ATTACH_LOAD(R3D_TARGET_SKY_MASK, 0),
+        );
         R3D_SHADER_SET_FLOAT(prepare.denoiserSparse, uBlurRadius, radius);
         R3D_SHADER_SET_FLOAT(prepare.denoiserSparse, uInvBlurRadius2, 1.0f / (radius * radius));
-        R3D_SHADER_BIND_SAMPLER(prepare.denoiserSparse, uSourceTex, r3d_target_get(src));
+        R3D_SHADER_BIND_SAMPLER(prepare.denoiserSparse, uSourceTex, TARGET(src));
         R3D_RENDER_SCREEN();
 
         R3D_SWAP(r3d_target_t, src, dst);
@@ -1980,24 +2008,19 @@ r3d_target_t pass_prepare_ssgi(void)
 {
     /* --- Setup OpenGL pipeline --- */
 
-    r3d_driver_disable(GL_STENCIL_TEST);
-    r3d_driver_disable(GL_CULL_FACE);
-    r3d_driver_disable(GL_BLEND);
-
-    r3d_driver_enable(GL_DEPTH_TEST);
-
-    r3d_driver_set_stencil_mask(0x00);
-    r3d_driver_set_depth_mask(GL_FALSE);
-    r3d_driver_set_depth_func(GL_GREATER);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {.depth.func = GL_GREATER});
 
     /* --- Calculate SSGI (RAW) --- */
 
-    R3D_TARGET_BIND_CLEAR(1, true, R3D_TARGET_SSGI_0);
+    BIND_TARGETS(
+        .color = {R3D_ATTACH_CLEAR(R3D_TARGET_SSGI_0, 0)},
+        .depth = R3D_ATTACH_LOAD(R3D_TARGET_SKY_MASK, 0),
+    );
     R3D_SHADER_USE(prepare.ssgi);
 
-    R3D_SHADER_BIND_SAMPLER(prepare.ssgi, uRadianceTex, r3d_target_get_level(R3D_TARGET_RADIANCE, 1));
-    R3D_SHADER_BIND_SAMPLER(prepare.ssgi, uNormalTex, r3d_target_get_level(R3D_TARGET_NORMAL, 1));
-    R3D_SHADER_BIND_SAMPLER(prepare.ssgi, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, 1));
+    R3D_SHADER_BIND_SAMPLER(prepare.ssgi, uRadianceTex, TARGET(R3D_TARGET_RADIANCE_HALF));
+    R3D_SHADER_BIND_SAMPLER(prepare.ssgi, uNormalTex, TARGET(R3D_TARGET_NORMAL_HALF));
+    R3D_SHADER_BIND_SAMPLER(prepare.ssgi, uDepthTex, TARGET(R3D_TARGET_DEPTH_PYRAMID));
 
     R3D_RENDER_SCREEN();
 
@@ -2034,8 +2057,8 @@ r3d_target_t pass_prepare_ssgi(void)
     {
         R3D_SHADER_USE(prepare.denoiserAtrous);
 
-        R3D_SHADER_BIND_SAMPLER(prepare.denoiserAtrous, uNormalTex, r3d_target_get_level(R3D_TARGET_NORMAL, 1));
-        R3D_SHADER_BIND_SAMPLER(prepare.denoiserAtrous, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, 1));
+        R3D_SHADER_BIND_SAMPLER(prepare.denoiserAtrous, uNormalTex, TARGET(R3D_TARGET_NORMAL_HALF));
+        R3D_SHADER_BIND_SAMPLER(prepare.denoiserAtrous, uDepthTex, TARGET(R3D_TARGET_DEPTH_PYRAMID));
 
         R3D_SHADER_SET_FLOAT(prepare.denoiserAtrous, uNormalSharpness, 20.0f);
         R3D_SHADER_SET_FLOAT(prepare.denoiserAtrous, uDepthSharpness, 100.0f);
@@ -2047,8 +2070,11 @@ r3d_target_t pass_prepare_ssgi(void)
         {
             float invStepWidth2 = 1.0f / (stepWidth[i]*stepWidth[i]);
 
-            R3D_TARGET_BIND_CLEAR(1, true, dst);
-            R3D_SHADER_BIND_SAMPLER(prepare.denoiserAtrous, uSourceTex, r3d_target_get(src));
+            BIND_TARGETS(
+                .color = {R3D_ATTACH_CLEAR(dst, 0)},
+                .depth = R3D_ATTACH_LOAD(R3D_TARGET_SKY_MASK, 0),
+            );
+            R3D_SHADER_BIND_SAMPLER(prepare.denoiserAtrous, uSourceTex, TARGET(src));
             R3D_SHADER_SET_FLOAT(prepare.denoiserAtrous, uInvStepWidth2, invStepWidth2);
             R3D_SHADER_SET_INT(prepare.denoiserAtrous, uStepWidth, stepWidth[i]);
             R3D_RENDER_SCREEN();
@@ -2064,68 +2090,62 @@ r3d_target_t pass_prepare_ssr(void)
 {
     /* --- Downsample needed buffers --- */
 
-    pass_prepare_downsample(R3D_TARGET_RADIANCE, 1);
-    pass_prepare_downsample(R3D_TARGET_SPECULAR, 1);
+    pass_prepare_downsample(R3D_TARGET_RADIANCE, R3D_TARGET_RADIANCE_HALF);
+    pass_prepare_downsample(R3D_TARGET_SPECULAR, R3D_TARGET_SPECULAR_HALF);
 
     /* --- Setup OpenGL pipeline --- */
 
-    r3d_driver_disable(GL_STENCIL_TEST);
-    r3d_driver_disable(GL_CULL_FACE);
-    r3d_driver_disable(GL_BLEND);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {.depth.func = GL_GREATER});
 
-    r3d_driver_enable(GL_DEPTH_TEST);
-
-    r3d_driver_set_stencil_mask(0x00);
-    r3d_driver_set_depth_mask(GL_FALSE);
-    r3d_driver_set_depth_func(GL_GREATER);
-
-    int minLevel = r3d_target_get_min_level(R3D_TARGET_SSR);
-    int maxLevel = r3d_target_get_region_max_level(R3D_TARGET_SSR);
+    int numLevels = r3d_viewport_target_levels(R3D.viewport, R3D_TARGET_SSR);
 
     /* --- Calculate SSR --- */
 
-    R3D_TARGET_BIND_CLEAR(minLevel, true, R3D_TARGET_SSR);
+    BIND_TARGETS(
+        .color = {R3D_ATTACH_CLEAR(R3D_TARGET_SSR, 0)},
+        .depth = R3D_ATTACH_LOAD(R3D_TARGET_SKY_MASK, 0),
+    );
     R3D_SHADER_USE(prepare.ssr);
 
-    R3D_SHADER_BIND_SAMPLER(prepare.ssr, uRadianceTex, r3d_target_get_level(R3D_TARGET_RADIANCE, 1));
-    R3D_SHADER_BIND_SAMPLER(prepare.ssr, uSpecularTex, r3d_target_get_level(R3D_TARGET_SPECULAR, 1));
-    R3D_SHADER_BIND_SAMPLER(prepare.ssr, uNormalTex, r3d_target_get_level(R3D_TARGET_NORMAL, 1));
-    R3D_SHADER_BIND_SAMPLER(prepare.ssr, uDepthTex, r3d_target_get_levels(R3D_TARGET_DEPTH, minLevel, maxLevel));
+    R3D_SHADER_BIND_SAMPLER(prepare.ssr, uRadianceTex, TARGET(R3D_TARGET_RADIANCE_HALF));
+    R3D_SHADER_BIND_SAMPLER(prepare.ssr, uSpecularTex, TARGET(R3D_TARGET_SPECULAR_HALF));
+    R3D_SHADER_BIND_SAMPLER(prepare.ssr, uNormalTex, TARGET(R3D_TARGET_NORMAL_HALF));
+    R3D_SHADER_BIND_SAMPLER(prepare.ssr, uDepthTex, TARGET(R3D_TARGET_DEPTH_PYRAMID));
 
     R3D_RENDER_SCREEN();
 
     /* --- Downsample --- */
 
     R3D_SHADER_USE(prepare.blurDown);
-    R3D_SHADER_BIND_SAMPLER(prepare.blurDown, uSourceTex, r3d_target_get(R3D_TARGET_SSR));
+    R3D_SHADER_BIND_SAMPLER(prepare.blurDown, uSourceTex, TARGET(R3D_TARGET_SSR));
 
-    for (int iDst = minLevel + 1; iDst <= maxLevel; iDst++)
+    for (int level = 1; level < numLevels; level++)
     {
-        r3d_target_set_read_level(R3D_TARGET_SSR, iDst - 1);
-        r3d_target_set_write_level(iDst);
-        r3d_target_set_viewport(iDst);
-
         // Clear sky texels to prevent stale data from previous frames
-        glClearBufferfv(GL_COLOR, 0, (float[4]) {0});
-
+        BIND_TARGETS(
+            .color = {R3D_ATTACH_CLEAR(R3D_TARGET_SSR, level)},
+            .depth = R3D_ATTACH_LOAD(R3D_TARGET_SKY_MASK, level),
+        );
+        r3d_viewport_target_read_level(R3D.viewport, R3D_TARGET_SSR, level - 1);
         R3D_RENDER_SCREEN();
     }
 
     /* --- Upsample --- */
 
     R3D_SHADER_USE(prepare.blurUp);
-    R3D_SHADER_BIND_SAMPLER(prepare.blurUp, uSourceTex, r3d_target_get(R3D_TARGET_SSR));
+    R3D_SHADER_BIND_SAMPLER(prepare.blurUp, uSourceTex, TARGET(R3D_TARGET_SSR));
 
-    for (int iDst = minLevel + 1; iDst < maxLevel; iDst++)
+    for (int level = 1; level < numLevels - 1; level++)
     {
-        r3d_target_set_read_level(R3D_TARGET_SSR, iDst + 1);
-        r3d_target_set_write_level(iDst);
-        r3d_target_set_viewport(iDst);
-
+        BIND_TARGETS(
+            .color = {R3D_ATTACH_LOAD(R3D_TARGET_SSR, level)},
+            .depth = R3D_ATTACH_LOAD(R3D_TARGET_SKY_MASK, level),
+        );
+        r3d_viewport_target_read_level(R3D.viewport, R3D_TARGET_SSR, level + 1);
         R3D_RENDER_SCREEN();
     }
 
-    r3d_target_set_read_levels(R3D_TARGET_SSR, minLevel, maxLevel);
+    r3d_viewport_target_read_all(R3D.viewport, R3D_TARGET_SSR);
 
     return R3D_TARGET_SSR;
 }
@@ -2134,34 +2154,35 @@ void pass_deferred_lights(void)
 {
     /* --- Setup OpenGL pipeline --- */
 
-    r3d_driver_disable(GL_STENCIL_TEST);
-    r3d_driver_disable(GL_CULL_FACE);
-
-    r3d_driver_enable(GL_SCISSOR_TEST);
-    r3d_driver_enable(GL_DEPTH_TEST);
-    r3d_driver_enable(GL_BLEND);
-
-    r3d_driver_set_blend_func(GL_FUNC_ADD, GL_ONE, GL_ONE);
-    r3d_driver_set_depth_func(GL_GREATER);
-    r3d_driver_set_depth_mask(GL_FALSE);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {
+        .depth.func = GL_GREATER,
+        .blend = R3D_BLEND_ADD,
+        .scissor = true,
+    });
 
     /* --- Bind FBO and shader then setup constant stuff --- */
 
-    R3D_TARGET_BIND_LOAD(0, true, R3D_TARGET_RADIANCE, R3D_TARGET_SPECULAR);
+    BIND_TARGETS(
+        .color = {
+            R3D_ATTACH_LOAD(R3D_TARGET_RADIANCE, 0),
+            R3D_ATTACH_LOAD(R3D_TARGET_SPECULAR, 0),
+        },
+        .depth = R3D_ATTACH_LOAD(R3D_TARGET_DEPTH_STENCIL, 0),
+    );
     R3D_SHADER_USE(deferred.lighting);
 
-    R3D_SHADER_BIND_SAMPLER(deferred.lighting, uAlbedoTex, r3d_target_get_level(R3D_TARGET_ALBEDO, 0));
-    R3D_SHADER_BIND_SAMPLER(deferred.lighting, uNormalTex, r3d_target_get_level(R3D_TARGET_NORMAL, 0));
-    R3D_SHADER_BIND_SAMPLER(deferred.lighting, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, 0));
-    R3D_SHADER_BIND_SAMPLER(deferred.lighting, uOrmTex, r3d_target_get_level(R3D_TARGET_ORM, 0));
+    R3D_SHADER_BIND_SAMPLER(deferred.lighting, uAlbedoTex, TARGET(R3D_TARGET_ALBEDO));
+    R3D_SHADER_BIND_SAMPLER(deferred.lighting, uNormalTex, TARGET(R3D_TARGET_NORMAL));
+    R3D_SHADER_BIND_SAMPLER(deferred.lighting, uDepthTex, TARGET(R3D_TARGET_DEPTH));
+    R3D_SHADER_BIND_SAMPLER(deferred.lighting, uOrmTex, TARGET(R3D_TARGET_ORM));
 
     /* --- Calculate lighting contributions --- */
 
     R3D_LIGHT_FOR_EACH_VISIBLE(light)
     {
         // Set scissors rect
-        r3d_rect_t dst = r3d_light_screen_rect(light, R3D_TARGET_RENDER_W, R3D_TARGET_RENDER_H);
-        r3d_driver_set_scissor(dst.x, dst.y, dst.w, dst.h);
+        r3d_rect_t dst = r3d_light_screen_rect(light, R3D.viewport->renderWidth, R3D.viewport->renderHeight);
+        r3d_pipeline_set_scissor(dst.x, dst.y, dst.w, dst.h);
 
         // Send light data to the GPU
         r3d_shader_block_light_t data = {
@@ -2189,66 +2210,56 @@ void pass_deferred_lights(void)
         // Accumulate this light!
         R3D_RENDER_SCREEN();
     }
-
-    /* --- Reset undesired states --- */
-
-    r3d_driver_set_scissor(0, 0, R3D_TARGET_RENDER_W, R3D_TARGET_RENDER_H);
-    r3d_driver_disable(GL_SCISSOR_TEST);
 }
 
 void pass_deferred_ambient(r3d_target_t ssaoSource, r3d_target_t ssilSource, r3d_target_t ssgiSource)
 {
     /* --- Setup OpenGL pipeline --- */
 
-    r3d_driver_disable(GL_STENCIL_TEST);
-    r3d_driver_disable(GL_CULL_FACE);
+    // Additive blending to accumulate light contributions
+    r3d_pipeline_apply(&(r3d_pipeline_t) {
+        .depth.func = GL_GREATER,
+        .blend = R3D_BLEND_ADD,
+    });
 
-    r3d_driver_enable(GL_DEPTH_TEST);
-    r3d_driver_enable(GL_BLEND);
-
-    // Set additive blending to accumulate light contributions
-    r3d_driver_set_blend_func(GL_FUNC_ADD, GL_ONE, GL_ONE);
-    r3d_driver_set_depth_func(GL_GREATER);
-    r3d_driver_set_depth_mask(GL_FALSE);
 
     /* --- Calculation and composition of ambient/indirect lighting --- */
 
-    R3D_TARGET_BIND_LOAD(0, true, R3D_TARGET_RADIANCE, R3D_TARGET_SPECULAR);
+    BIND_TARGETS(
+        .color = {
+            R3D_ATTACH_LOAD(R3D_TARGET_RADIANCE, 0),
+            R3D_ATTACH_LOAD(R3D_TARGET_SPECULAR, 0),
+        },
+        .depth = R3D_ATTACH_LOAD(R3D_TARGET_DEPTH_STENCIL, 0),
+    );
     R3D_SHADER_USE(deferred.ambient);
 
-    R3D_SHADER_BIND_SAMPLER(deferred.ambient, uAlbedoTex, r3d_target_get_level(R3D_TARGET_ALBEDO, 0));
-    R3D_SHADER_BIND_SAMPLER(deferred.ambient, uNormalTex, r3d_target_get_level(R3D_TARGET_NORMAL, 0));
-    R3D_SHADER_BIND_SAMPLER(deferred.ambient, uDepthTex, r3d_target_get_levels(R3D_TARGET_DEPTH, 0, 1));
-    R3D_SHADER_BIND_SAMPLER(deferred.ambient, uSsaoTex, r3d_target_get_or_null(ssaoSource));
-    R3D_SHADER_BIND_SAMPLER(deferred.ambient, uSsilTex, r3d_target_get_or_null(ssilSource));
-    R3D_SHADER_BIND_SAMPLER(deferred.ambient, uSsgiTex, r3d_target_get_or_null(ssgiSource));
-    R3D_SHADER_BIND_SAMPLER(deferred.ambient, uOrmTex, r3d_target_get_level(R3D_TARGET_ORM, 0));
+    R3D_SHADER_BIND_SAMPLER(deferred.ambient, uAlbedoTex, TARGET(R3D_TARGET_ALBEDO));
+    R3D_SHADER_BIND_SAMPLER(deferred.ambient, uNormalTex, TARGET(R3D_TARGET_NORMAL));
+    R3D_SHADER_BIND_SAMPLER(deferred.ambient, uDepthTex, TARGET(R3D_TARGET_DEPTH));
+    R3D_SHADER_BIND_SAMPLER(deferred.ambient, uDepthHalfTex, TARGET(R3D_TARGET_DEPTH_PYRAMID));
+    R3D_SHADER_BIND_SAMPLER(deferred.ambient, uSsaoTex, TARGET_IF_EXISTS(ssaoSource));
+    R3D_SHADER_BIND_SAMPLER(deferred.ambient, uSsilTex, TARGET_IF_EXISTS(ssilSource));
+    R3D_SHADER_BIND_SAMPLER(deferred.ambient, uSsgiTex, TARGET_IF_EXISTS(ssgiSource));
+    R3D_SHADER_BIND_SAMPLER(deferred.ambient, uOrmTex, TARGET(R3D_TARGET_ORM));
 
     R3D_RENDER_SCREEN();
 }
 
 void pass_deferred_compose(r3d_target_t sceneTarget, r3d_target_t ssrSource)
 {
-    r3d_driver_disable(GL_STENCIL_TEST);
-    r3d_driver_disable(GL_CULL_FACE);
-    r3d_driver_disable(GL_BLEND);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {.depth.func = GL_GREATER});
 
-    r3d_driver_enable(GL_DEPTH_TEST);
-
-    r3d_driver_set_stencil_mask(0x00);
-    r3d_driver_set_depth_mask(GL_FALSE);
-    r3d_driver_set_depth_func(GL_GREATER);
-
-    R3D_TARGET_BIND_LOAD(0, true, sceneTarget);
+    BIND_TARGETS(.color = {R3D_ATTACH_LOAD(sceneTarget, 0)}, .depth = R3D_ATTACH_LOAD(R3D_TARGET_DEPTH_STENCIL, 0));
     R3D_SHADER_USE(deferred.compose);
 
-    R3D_SHADER_BIND_SAMPLER(deferred.compose, uAlbedoTex, r3d_target_get_level(R3D_TARGET_ALBEDO, 0));
-    R3D_SHADER_BIND_SAMPLER(deferred.compose, uRadianceTex, r3d_target_get_level(R3D_TARGET_RADIANCE, 0));
-    R3D_SHADER_BIND_SAMPLER(deferred.compose, uSpecularTex, r3d_target_get_level(R3D_TARGET_SPECULAR, 0));
-    R3D_SHADER_BIND_SAMPLER(deferred.compose, uOrmTex, r3d_target_get_level(R3D_TARGET_ORM, 0));
-    R3D_SHADER_BIND_SAMPLER(deferred.compose, uSsrTex, R3D_TEXTURE_SELECT(r3d_target_get_or_null(ssrSource), BLANK));
+    R3D_SHADER_BIND_SAMPLER(deferred.compose, uAlbedoTex, TARGET(R3D_TARGET_ALBEDO));
+    R3D_SHADER_BIND_SAMPLER(deferred.compose, uRadianceTex, TARGET(R3D_TARGET_RADIANCE));
+    R3D_SHADER_BIND_SAMPLER(deferred.compose, uSpecularTex, TARGET(R3D_TARGET_SPECULAR));
+    R3D_SHADER_BIND_SAMPLER(deferred.compose, uOrmTex, TARGET(R3D_TARGET_ORM));
+    R3D_SHADER_BIND_SAMPLER(deferred.compose, uSsrTex, R3D_TEXTURE_SELECT(TARGET_IF_EXISTS(ssrSource), BLANK));
 
-    int ssrNumLevels = r3d_target_get_region_max_level(R3D_TARGET_SSR) - r3d_target_get_min_level(R3D_TARGET_SSR) + 1;
+    int ssrNumLevels = r3d_viewport_target_levels(R3D.viewport, R3D_TARGET_SSR);
     R3D_SHADER_SET_FLOAT(deferred.compose, uSsrNumLevels, (float)ssrNumLevels);
 
     R3D_RENDER_SCREEN();
@@ -2256,58 +2267,50 @@ void pass_deferred_compose(r3d_target_t sceneTarget, r3d_target_t ssrSource)
 
 void pass_deferred_fog(r3d_target_t sceneTarget)
 {
-    r3d_driver_disable(GL_STENCIL_TEST);
-    r3d_driver_disable(GL_DEPTH_TEST);
-    r3d_driver_disable(GL_CULL_FACE);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {.blend = R3D_BLEND_MIX});
 
-    r3d_driver_enable(GL_BLEND);
-    r3d_driver_set_blend_func_separate(GL_FUNC_ADD, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-
-    R3D_TARGET_BIND_LOAD(0, false, sceneTarget);
+    BIND_TARGETS(.color = {R3D_ATTACH_LOAD(sceneTarget, 0)});
     R3D_SHADER_USE(deferred.fog);
 
-    R3D_SHADER_BIND_SAMPLER(deferred.fog, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, 0));
+    R3D_SHADER_BIND_SAMPLER(deferred.fog, uDepthTex, TARGET(R3D_TARGET_DEPTH));
     R3D_RENDER_SCREEN();
 }
 
 void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
 {
-    r3d_driver_disable(GL_STENCIL_TEST);
-    r3d_driver_disable(GL_DEPTH_TEST);
-    r3d_driver_disable(GL_CULL_FACE);
-
     /* --- Apply transmittance --- */
 
-    r3d_driver_enable(GL_BLEND);
-    r3d_driver_set_blend_func_separate(GL_FUNC_ADD, GL_ONE, GL_SRC_ALPHA, GL_ZERO, GL_ONE);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {
+        .blend = {true, GL_ONE, GL_SRC_ALPHA, GL_ZERO, GL_ONE},
+    });
 
-    R3D_TARGET_BIND_LOAD(0, false, sceneTarget);
+    BIND_TARGETS(.color = {R3D_ATTACH_LOAD(sceneTarget, 0)});
 
     R3D_SHADER_USE(deferred.vfogTransmittance);
-    R3D_SHADER_BIND_SAMPLER(deferred.vfogTransmittance, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, 0));
+    R3D_SHADER_BIND_SAMPLER(deferred.vfogTransmittance, uDepthTex, TARGET(R3D_TARGET_DEPTH));
 
     R3D_RENDER_SCREEN();
 
     /* --- Accumulate radiance in half resolution --- */
 
-    R3D_TARGET_BIND_CLEAR(1, false, R3D_TARGET_VFOG_RAD);
+    BIND_TARGETS(.color = {R3D_ATTACH_CLEAR(R3D_TARGET_VFOG_RAD, 0)});
 
-    r3d_driver_enable(GL_SCISSOR_TEST);
-    r3d_driver_enable(GL_BLEND);
-
-    r3d_driver_set_blend_func(GL_FUNC_ADD, GL_ONE, GL_ONE);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {
+        .blend = R3D_BLEND_ADD,
+        .scissor = true,
+    });
 
     R3D_SHADER_USE(deferred.vfogRadiance);
-    R3D_SHADER_BIND_SAMPLER(deferred.vfogRadiance, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, 1));
+    R3D_SHADER_BIND_SAMPLER(deferred.vfogRadiance, uDepthTex, TARGET(R3D_TARGET_DEPTH_PYRAMID));
 
     R3D_LIGHT_FOR_EACH_VISIBLE(light)
     {
         if (light->fogEnergy == 0.0f) continue;
 
         int halfW = 0, halfH = 0;
-        r3d_target_get_resolution(&halfW, &halfH, 1);
+        r3d_viewport_target_size(R3D.viewport, R3D_TARGET_VFOG_RAD, 0, &halfW, &halfH);
         r3d_rect_t dst = r3d_light_screen_rect(light, halfW, halfH);
-        r3d_driver_set_scissor(dst.x, dst.y, dst.w, dst.h);
+        r3d_pipeline_set_scissor(dst.x, dst.y, dst.w, dst.h);
 
         r3d_shader_block_light_t data = {
             .viewProj        = MatrixTranspose(light->viewProj),
@@ -2334,34 +2337,28 @@ void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
         R3D_RENDER_SCREEN();
     }
 
-    r3d_driver_set_scissor(0, 0, R3D_TARGET_RENDER_W, R3D_TARGET_RENDER_H);
-    r3d_driver_disable(GL_SCISSOR_TEST);
-
     /* --- Compose radiance to the scene --- */
 
-    R3D_TARGET_BIND_LOAD(0, false, sceneTarget);
+    BIND_TARGETS(.color = {R3D_ATTACH_LOAD(sceneTarget, 0)});
     R3D_SHADER_USE(deferred.vfogCompose);
 
-    r3d_driver_enable(GL_BLEND);
-    r3d_driver_set_blend_func_separate(GL_FUNC_ADD, GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {
+        .blend = {true, GL_ONE, GL_ONE, GL_ZERO, GL_ONE},
+    });
 
-    R3D_SHADER_BIND_SAMPLER(deferred.vfogCompose, uRadianceTex, r3d_target_get_level(R3D_TARGET_VFOG_RAD, 1));
-    R3D_SHADER_BIND_SAMPLER(deferred.vfogCompose, uDepthTex, r3d_target_get_levels(R3D_TARGET_DEPTH, 0, 1));
+    R3D_SHADER_BIND_SAMPLER(deferred.vfogCompose, uRadianceTex, TARGET(R3D_TARGET_VFOG_RAD));
+    R3D_SHADER_BIND_SAMPLER(deferred.vfogCompose, uDepthTex, TARGET(R3D_TARGET_DEPTH));
+    R3D_SHADER_BIND_SAMPLER(deferred.vfogCompose, uDepthHalfTex, TARGET(R3D_TARGET_DEPTH_PYRAMID));
 
     R3D_RENDER_SCREEN();
 }
 
 void pass_scene_forward(r3d_target_t sceneTarget)
 {
-    R3D_TARGET_BIND_LOAD(0, true, sceneTarget);
+    BIND_TARGETS(.color = {R3D_ATTACH_LOAD(sceneTarget, 0)}, .depth = R3D_ATTACH_LOAD(R3D_TARGET_DEPTH_STENCIL, 0));
 
-    r3d_driver_enable(GL_STENCIL_TEST);
-    r3d_driver_enable(GL_DEPTH_TEST);
 
     /* --- Render all unlit opaque --- */
-
-    r3d_driver_disable(GL_BLEND);
-    r3d_driver_set_depth_mask(GL_TRUE);
 
     #define COND (IS_MESH_VISIBLE_CAMERA(call->mesh.instance) && (call->mesh.material.unlit))
     R3D_RENDER_FOR_EACH(call, COND, &R3D.viewState.frustum, R3D_RENDER_LIST_OPAQUE_INST, R3D_RENDER_LIST_OPAQUE)
@@ -2371,9 +2368,6 @@ void pass_scene_forward(r3d_target_t sceneTarget)
     #undef COND
 
     /* --- Render all lit/unlit blended --- */
-
-    r3d_driver_enable(GL_BLEND);
-    r3d_driver_set_depth_mask(GL_FALSE);
 
     R3D_RENDER_FOR_EACH(call, IS_MESH_VISIBLE_CAMERA(call->mesh.instance), &R3D.viewState.frustum, R3D_RENDER_LIST_BLEND_INST, R3D_RENDER_LIST_BLEND)
     {
@@ -2387,24 +2381,13 @@ void pass_scene_forward(r3d_target_t sceneTarget)
             raster_unlit(call, false);
         }
     }
-
-    /* --- Reset undesired states --- */
-
-    r3d_driver_set_depth_offset(0.0f, 0.0f);
-    r3d_driver_set_depth_range(0.0f, 1.0f);
 }
 
 void pass_scene_background(r3d_target_t sceneTarget)
 {
-    R3D_TARGET_BIND_LOAD(0, true, sceneTarget);
+    BIND_TARGETS(.color = {R3D_ATTACH_LOAD(sceneTarget, 0)}, .depth = R3D_ATTACH_LOAD(R3D_TARGET_DEPTH_STENCIL, 0));
 
-    r3d_driver_disable(GL_STENCIL_TEST);
-    r3d_driver_disable(GL_CULL_FACE);
-    r3d_driver_disable(GL_BLEND);
-
-    r3d_driver_enable(GL_DEPTH_TEST);
-    r3d_driver_set_depth_func(GL_LEQUAL);
-    r3d_driver_set_depth_mask(GL_FALSE);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {.depth.func = GL_LEQUAL});
 
     const R3D_EnvBackground* bg = &R3D.environment.background;
 
@@ -2438,51 +2421,48 @@ void pass_scene_background(r3d_target_t sceneTarget)
 
 r3d_target_t pass_post_setup(r3d_target_t sceneTarget)
 {
-    r3d_driver_disable(GL_STENCIL_TEST);
-    r3d_driver_disable(GL_DEPTH_TEST);
-    r3d_driver_disable(GL_CULL_FACE);
-    r3d_driver_disable(GL_BLEND);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {0});
 
-    return r3d_target_swap_scene(sceneTarget);
+    return swap_scene(sceneTarget);
 }
 
 r3d_target_t pass_post_dof(r3d_target_t sceneTarget)	
 {
     /* --- Calculate CoC --- */
 
-    R3D_TARGET_BIND_CLEAR(0, false, R3D_TARGET_DOF_COC);
+    BIND_TARGETS(.color = {R3D_ATTACH_CLEAR(R3D_TARGET_DOF_COC, 0)});
     R3D_SHADER_USE(prepare.dofCoc);
 
-    R3D_SHADER_BIND_SAMPLER(prepare.dofCoc, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, 0));
+    R3D_SHADER_BIND_SAMPLER(prepare.dofCoc, uDepthTex, TARGET(R3D_TARGET_DEPTH));
     R3D_RENDER_SCREEN();
 
     /* --- Downsample CoC to half resolution --- */
 
-    R3D_TARGET_BIND_CLEAR(1, false, R3D_TARGET_DOF_0);
+    BIND_TARGETS(.color = {R3D_ATTACH_CLEAR(R3D_TARGET_DOF_0, 0)});
 
     R3D_SHADER_USE(prepare.dofDown);
-    R3D_SHADER_BIND_SAMPLER(prepare.dofDown, uSceneTex, r3d_target_get(r3d_target_swap_scene(sceneTarget)));
-    R3D_SHADER_BIND_SAMPLER(prepare.dofDown, uCoCTex, r3d_target_get(R3D_TARGET_DOF_COC));
+    R3D_SHADER_BIND_SAMPLER(prepare.dofDown, uSceneTex, TARGET(swap_scene(sceneTarget)));
+    R3D_SHADER_BIND_SAMPLER(prepare.dofDown, uCoCTex, TARGET(R3D_TARGET_DOF_COC));
 
     R3D_RENDER_SCREEN();
 
     /* --- Calculate DoF in half resolution --- */
 
-    R3D_TARGET_BIND_CLEAR(1, false, R3D_TARGET_DOF_1);
+    BIND_TARGETS(.color = {R3D_ATTACH_CLEAR(R3D_TARGET_DOF_1, 0)});
 
     R3D_SHADER_USE(prepare.dofBlur);
-    R3D_SHADER_BIND_SAMPLER(prepare.dofBlur, uSceneTex, r3d_target_get(R3D_TARGET_DOF_0));
-    R3D_SHADER_BIND_SAMPLER(prepare.dofBlur, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, 1));
+    R3D_SHADER_BIND_SAMPLER(prepare.dofBlur, uSceneTex, TARGET(R3D_TARGET_DOF_0));
+    R3D_SHADER_BIND_SAMPLER(prepare.dofBlur, uDepthTex, TARGET(R3D_TARGET_DEPTH_PYRAMID));
 
     R3D_RENDER_SCREEN();
 
     /* --- Compose DoF with the scene ---  */
 
-    R3D_TARGET_BIND_AND_SWAP_SCENE(sceneTarget);
+    sceneTarget = bind_scene(sceneTarget);
     R3D_SHADER_USE(post.dof);
 
-    R3D_SHADER_BIND_SAMPLER(post.dof, uSceneTex, r3d_target_get(sceneTarget));
-    R3D_SHADER_BIND_SAMPLER(post.dof, uBlurTex, r3d_target_get(R3D_TARGET_DOF_1));
+    R3D_SHADER_BIND_SAMPLER(post.dof, uSceneTex, TARGET(sceneTarget));
+    R3D_SHADER_BIND_SAMPLER(post.dof, uBlurTex, TARGET(R3D_TARGET_DOF_1));
 
     R3D_RENDER_SCREEN();
 
@@ -2491,72 +2471,68 @@ r3d_target_t pass_post_dof(r3d_target_t sceneTarget)
 
 r3d_target_t pass_post_bloom(r3d_target_t sceneTarget)
 {
-    r3d_target_t sceneSource = r3d_target_swap_scene(sceneTarget);
-    GLuint sceneSourceID = r3d_target_get(sceneSource);
+    r3d_target_t sceneSource = swap_scene(sceneTarget);
+    GLuint sceneSourceID = TARGET(sceneSource);
 
     /* --- Compute mip count to sample --- */
 
-    int minLevel = r3d_target_get_min_level(R3D_TARGET_BLOOM);
-    int maxLevel = r3d_target_get_region_max_level(R3D_TARGET_BLOOM);
-
-    maxLevel = (int)(Lerp((float)(minLevel + 1), (float)(maxLevel), R3D.environment.bloom.levels) + 0.5f);
+    int maxLevel = r3d_viewport_target_levels(R3D.viewport, R3D_TARGET_BLOOM) - 1;
+    maxLevel = (int)(Lerp(1.0f, (float)maxLevel, R3D.environment.bloom.levels) + 0.5f);
 
     /* --- Karis average for the first downsampling to half res --- */
 
-    R3D_TARGET_BIND_CLEAR(minLevel, false, R3D_TARGET_BLOOM);
+    BIND_TARGETS(.color = {R3D_ATTACH_CLEAR(R3D_TARGET_BLOOM, 0)});
 
     R3D_SHADER_USE(prepare.bloomDown);
     R3D_SHADER_BIND_SAMPLER(prepare.bloomDown, uTexture, sceneSourceID);
-    R3D_SHADER_SET_VEC2(prepare.bloomDown, uTexelSize, r3d_target_get_texel_size(0));
+    R3D_SHADER_SET_VEC2(prepare.bloomDown, uTexelSize, r3d_viewport_target_texel(R3D.viewport, sceneSource, 0));
     R3D_SHADER_SET_INT(prepare.bloomDown, uFirstPass, true);
 
     R3D_RENDER_SCREEN();
 
     /* --- Bloom Downsampling --- */
 
-    R3D_SHADER_BIND_SAMPLER(prepare.bloomDown, uTexture, r3d_target_get(R3D_TARGET_BLOOM));
+    R3D_SHADER_BIND_SAMPLER(prepare.bloomDown, uTexture, TARGET(R3D_TARGET_BLOOM));
     R3D_SHADER_SET_INT(prepare.bloomDown, uFirstPass, false);
 
-    for (int dstLevel = minLevel + 1; dstLevel <= maxLevel; dstLevel++)
+    for (int dstLevel = 1; dstLevel <= maxLevel; dstLevel++)
     {
-        r3d_target_set_read_level(R3D_TARGET_BLOOM, dstLevel - 1);
-        r3d_target_set_write_level(dstLevel);
-        r3d_target_set_viewport(dstLevel);
+        BIND_TARGETS(.color = {R3D_ATTACH_LOAD(R3D_TARGET_BLOOM, dstLevel)});
+        r3d_viewport_target_read_level(R3D.viewport, R3D_TARGET_BLOOM, dstLevel - 1);
 
-        R3D_SHADER_SET_VEC2(prepare.bloomDown, uTexelSize, r3d_target_get_texel_size(dstLevel - 1));
+        R3D_SHADER_SET_VEC2(prepare.bloomDown, uTexelSize, r3d_viewport_target_texel(R3D.viewport, R3D_TARGET_BLOOM, dstLevel - 1));
         R3D_RENDER_SCREEN();
     }
 
     /* --- Bloom Upsampling --- */
 
-    r3d_driver_enable(GL_BLEND);
-    r3d_driver_set_blend_func(GL_FUNC_ADD, GL_ONE, GL_ONE);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {.blend = R3D_BLEND_ADD});
 
     R3D_SHADER_USE(prepare.bloomUp);
-    R3D_SHADER_BIND_SAMPLER(prepare.bloomUp, uTexture, r3d_target_get(R3D_TARGET_BLOOM));
+    R3D_SHADER_BIND_SAMPLER(prepare.bloomUp, uTexture, TARGET(R3D_TARGET_BLOOM));
 
-    for (int dstLevel = maxLevel - 1; dstLevel >= minLevel; dstLevel--)
+    for (int dstLevel = maxLevel - 1; dstLevel >= 0; dstLevel--)
     {
-        r3d_target_set_read_level(R3D_TARGET_BLOOM, dstLevel + 1);
-        r3d_target_set_write_level(dstLevel);
-        r3d_target_set_viewport(dstLevel);
+        BIND_TARGETS(.color = {R3D_ATTACH_LOAD(R3D_TARGET_BLOOM, dstLevel)});
+        r3d_viewport_target_read_level(R3D.viewport, R3D_TARGET_BLOOM, dstLevel + 1);
 
-        Vector2 filterRadius = r3d_target_get_texel_size(dstLevel + 1);
+        Vector2 filterRadius = r3d_viewport_target_texel(R3D.viewport, R3D_TARGET_BLOOM, dstLevel + 1);
         filterRadius = Vector2Scale(filterRadius, R3D.environment.bloom.filterRadius);
         R3D_SHADER_SET_VEC2(prepare.bloomUp, uFilterRadius, filterRadius);
 
         R3D_RENDER_SCREEN();
     }
 
-    r3d_driver_disable(GL_BLEND);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {0});
 
     /* --- Apply bloom to the scene --- */
 
-    R3D_TARGET_BIND_AND_SWAP_SCENE(sceneTarget);
+    sceneTarget = bind_scene(sceneTarget);
 
     R3D_SHADER_USE(post.bloom);
     R3D_SHADER_BIND_SAMPLER(post.bloom, uSceneTex, sceneSourceID);
-    R3D_SHADER_BIND_SAMPLER(post.bloom, uBloomTex, r3d_target_get_level(R3D_TARGET_BLOOM, minLevel));
+    r3d_viewport_target_read_level(R3D.viewport, R3D_TARGET_BLOOM, 0);
+    R3D_SHADER_BIND_SAMPLER(post.bloom, uBloomTex, TARGET(R3D_TARGET_BLOOM));
 
     R3D_RENDER_SCREEN();
 
@@ -2565,19 +2541,19 @@ r3d_target_t pass_post_bloom(r3d_target_t sceneTarget)
 
 r3d_target_t pass_post_auto_exposure(r3d_target_t sceneTarget)
 {
-    r3d_target_t sceneSource = r3d_target_swap_scene(sceneTarget);
-    GLuint sceneSourceID = r3d_target_get(sceneSource);
+    r3d_target_t sceneSource = swap_scene(sceneTarget);
+    GLuint sceneSourceID = TARGET(sceneSource);
 
     /* --- Build log-luminance pyramid --- */
 
-    R3D_TARGET_BIND_CLEAR(1, false, R3D_TARGET_LUMINANCE);
-    r3d_target_set_viewport_full(1); // the scene region is stretched over the whole texture for glGenerateMipmap
+    // The scene region is stretched over the whole texture, so its mipmaps only average rendered pixels
+    BIND_TARGETS(.color = {R3D_ATTACH_CLEAR(R3D_TARGET_LUMINANCE, 0)});
 
     R3D_SHADER_USE(prepare.luminance);
     R3D_SHADER_BIND_SAMPLER(prepare.luminance, uSourceTex, sceneSourceID);
     R3D_RENDER_SCREEN();
 
-    r3d_target_gen_mipmap(R3D_TARGET_LUMINANCE);
+    r3d_viewport_target_gen_mipmaps(R3D.viewport, R3D_TARGET_LUMINANCE);
 
     /* --- Update auto-exposure history on GPU --- */
 
@@ -2599,19 +2575,21 @@ r3d_target_t pass_post_auto_exposure(r3d_target_t sceneTarget)
     r3d_target_t EXPOSURE_DST = viewport->exposureSwap ? R3D_TARGET_EXPOSURE_1 : R3D_TARGET_EXPOSURE_0;
     r3d_target_t EXPOSURE_SRC = viewport->exposureSwap ? R3D_TARGET_EXPOSURE_0 : R3D_TARGET_EXPOSURE_1;
 
-    if (!r3d_target_exists(EXPOSURE_SRC))
+    if (TARGET_IF_EXISTS(EXPOSURE_SRC) == 0)
     {
-        R3D_TARGET_BIND_CLEAR(r3d_target_get_max_level(EXPOSURE_SRC), false, EXPOSURE_SRC);
+        BIND_TARGETS(.color = {R3D_ATTACH_CLEAR(EXPOSURE_SRC, 0)});
     }
 
     // Elapsed time since the last rendering of this viewport, not of the frame
     float deltaTime = (viewport->lastRenderTime > 0.0) ? (float)(GetTime() - viewport->lastRenderTime) : 0.0f;
 
-    R3D_TARGET_BIND_CLEAR(r3d_target_get_max_level(EXPOSURE_DST), false, EXPOSURE_DST);
+    BIND_TARGETS(.color = {R3D_ATTACH_CLEAR(EXPOSURE_DST, 0)});
     R3D_SHADER_USE(prepare.exposureAdapt);
 
-    R3D_SHADER_BIND_SAMPLER(prepare.exposureAdapt, uMeasuredLogLumTex, r3d_target_get_level(R3D_TARGET_LUMINANCE, r3d_target_get_max_level(R3D_TARGET_LUMINANCE)));
-    R3D_SHADER_BIND_SAMPLER(prepare.exposureAdapt, uPrevAutoExposureTex, r3d_target_get(EXPOSURE_SRC));
+    int lumLevels = r3d_viewport_target_levels(R3D.viewport, R3D_TARGET_LUMINANCE);
+    r3d_viewport_target_read_level(R3D.viewport, R3D_TARGET_LUMINANCE, lumLevels - 1);
+    R3D_SHADER_BIND_SAMPLER(prepare.exposureAdapt, uMeasuredLogLumTex, TARGET(R3D_TARGET_LUMINANCE));
+    R3D_SHADER_BIND_SAMPLER(prepare.exposureAdapt, uPrevAutoExposureTex, TARGET(EXPOSURE_SRC));
 
     R3D_SHADER_SET_FLOAT(prepare.exposureAdapt, uDeltaTime, deltaTime);
     R3D_SHADER_SET_FLOAT(prepare.exposureAdapt, uMinLogLum, minLogLum);
@@ -2627,11 +2605,11 @@ r3d_target_t pass_post_auto_exposure(r3d_target_t sceneTarget)
 
     /* --- Apply exposure --- */
 
-    R3D_TARGET_BIND_AND_SWAP_SCENE(sceneTarget);
+    sceneTarget = bind_scene(sceneTarget);
 
     R3D_SHADER_USE(post.autoExposure);
     R3D_SHADER_BIND_SAMPLER(post.autoExposure, uSceneTex, sceneSourceID);
-    R3D_SHADER_BIND_SAMPLER(post.autoExposure, uExposureTex, r3d_target_get(EXPOSURE_SRC));
+    R3D_SHADER_BIND_SAMPLER(post.autoExposure, uExposureTex, TARGET(EXPOSURE_SRC));
     R3D_RENDER_SCREEN();
 
     return sceneTarget;
@@ -2644,12 +2622,12 @@ r3d_target_t pass_post_screen(R3D_ScreenShaderStage stage, r3d_target_t sceneTar
         R3D_ScreenShader* shader = R3D.screenShaders[stage][i];
         if (shader == NULL) continue;
 
-        R3D_TARGET_BIND_AND_SWAP_SCENE(sceneTarget);
+        sceneTarget = bind_scene(sceneTarget);
         R3D_SHADER_USE_CUSTOM(R3D.screenShaders[stage][i], post.screen);
 
-        R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uSceneTex, r3d_target_get(sceneTarget));
-        R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uNormalTex, r3d_target_get_level(R3D_TARGET_NORMAL, 0));
-        R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, 0));
+        R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uSceneTex, TARGET(sceneTarget));
+        R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uNormalTex, TARGET(R3D_TARGET_NORMAL));
+        R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uDepthTex, TARGET(R3D_TARGET_DEPTH));
 
         R3D_RENDER_SCREEN();
     }
@@ -2659,10 +2637,10 @@ r3d_target_t pass_post_screen(R3D_ScreenShaderStage stage, r3d_target_t sceneTar
 
 r3d_target_t pass_post_output(r3d_target_t sceneTarget)
 {
-    R3D_TARGET_BIND_AND_SWAP_SCENE(sceneTarget);
+    sceneTarget = bind_scene(sceneTarget);
     R3D_SHADER_USE(post.output);
 
-    R3D_SHADER_BIND_SAMPLER(post.output, uSceneTex, r3d_target_get(sceneTarget));
+    R3D_SHADER_BIND_SAMPLER(post.output, uSceneTex, TARGET(sceneTarget));
     R3D_RENDER_SCREEN();
 
     return sceneTarget;
@@ -2672,10 +2650,10 @@ r3d_target_t pass_post_fxaa(r3d_target_t sceneTarget)
 {
     R3D_AntiAliasingPreset preset = R3D.viewport->settings.antiAliasingPreset;
 
-    R3D_TARGET_BIND_AND_SWAP_SCENE(sceneTarget);
+    sceneTarget = bind_scene(sceneTarget);
     R3D_SHADER_USE(post.fxaa[preset]);
 
-    R3D_SHADER_BIND_SAMPLER(post.fxaa[preset], uSceneTex, r3d_target_get(sceneTarget));
+    R3D_SHADER_BIND_SAMPLER(post.fxaa[preset], uSceneTex, TARGET(sceneTarget));
     R3D_RENDER_SCREEN();
 
     return sceneTarget;
@@ -2685,44 +2663,43 @@ r3d_target_t pass_post_smaa(r3d_target_t sceneTarget)
 {
     R3D_AntiAliasingPreset preset = R3D.viewport->settings.antiAliasingPreset;
 
-    r3d_target_t sceneSource = r3d_target_swap_scene(sceneTarget);
+    r3d_target_t sceneSource = swap_scene(sceneTarget);
 
-    /* --- Clear previous content --- */
-
-    // Bind and clear the stencil buffer. Since AA is the last post-processing
-    // pass, clearing it here is safe. The stencil is used to avoid running the
-    // blending weight calculation on pixels that have no edges, pass 1 writes 1
-    // to the stencil for each edge pixel (non-edge pixels are discarded by the
-    // shader), then pass 2 only executes where stencil == 1.
-
-    r3d_driver_enable(GL_STENCIL_TEST);
-    r3d_driver_disable(GL_DEPTH_TEST);
-
-    r3d_driver_set_stencil_mask(0xFF);
-
-    R3D_TARGET_BIND_CLEAR(0, true, R3D_TARGET_SMAA_EDGES, R3D_TARGET_SMAA_BLEND);
+    // The stencil marks edge pixels (others are discarded by the edge detection),
+    // so the blending weights are only computed there. AA being the last pass,
+    // the stencil can be cleared, the depth must be kept for the final blit.
 
     /* --- Edge detection ---  */
 
-    r3d_driver_set_stencil_func(GL_ALWAYS, 1, 0xFF);
-    r3d_driver_set_stencil_op(GL_KEEP, GL_KEEP, GL_REPLACE);
+    BIND_TARGETS(
+        .color = {R3D_ATTACH_CLEAR(R3D_TARGET_SMAA_EDGES, 0)},
+        .depth = R3D_ATTACH_LOAD(R3D_TARGET_DEPTH_STENCIL, 0),
+        .stencilLoad = R3D_LOAD_OP_CLEAR,
+    );
 
-    R3D_TARGET_BIND_LOAD(0, true, R3D_TARGET_SMAA_EDGES);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {
+        .stencil = {GL_ALWAYS, 1, 0xFF, 0xFF, GL_KEEP, GL_KEEP, GL_REPLACE},
+    });
+
     R3D_SHADER_USE(prepare.smaaEdgeDetection[preset]);
 
-    R3D_SHADER_BIND_SAMPLER(prepare.smaaEdgeDetection[preset], uSceneTex, r3d_target_get(sceneSource));
+    R3D_SHADER_BIND_SAMPLER(prepare.smaaEdgeDetection[preset], uSceneTex, TARGET(sceneSource));
 
     R3D_RENDER_SCREEN();
 
     /* --- Compute blending weights --- */
 
-    r3d_driver_set_stencil_func(GL_EQUAL, 1, 0xFF);
-    r3d_driver_set_stencil_op(GL_KEEP, GL_KEEP, GL_KEEP);
+    BIND_TARGETS(
+        .color = {R3D_ATTACH_CLEAR(R3D_TARGET_SMAA_BLEND, 0)},
+        .depth = R3D_ATTACH_LOAD(R3D_TARGET_DEPTH_STENCIL, 0),
+    );
 
-    R3D_TARGET_BIND_LOAD(0, true, R3D_TARGET_SMAA_BLEND);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {
+        .stencil = {GL_EQUAL, 1, 0xFF, 0xFF, GL_KEEP, GL_KEEP, GL_KEEP},
+    });
     R3D_SHADER_USE(prepare.smaaBlendingWeights[preset]);
 
-    R3D_SHADER_BIND_SAMPLER(prepare.smaaBlendingWeights[preset], uEdgesTex, r3d_target_get(R3D_TARGET_SMAA_EDGES));
+    R3D_SHADER_BIND_SAMPLER(prepare.smaaBlendingWeights[preset], uEdgesTex, TARGET(R3D_TARGET_SMAA_EDGES));
     R3D_SHADER_BIND_SAMPLER(prepare.smaaBlendingWeights[preset], uAreaTex, r3d_texture_get(R3D_TEXTURE_SMAA_AREA));
     R3D_SHADER_BIND_SAMPLER(prepare.smaaBlendingWeights[preset], uSearchTex, r3d_texture_get(R3D_TEXTURE_SMAA_SEARCH));
 
@@ -2730,13 +2707,13 @@ r3d_target_t pass_post_smaa(r3d_target_t sceneTarget)
 
     /* --- Apply anti aliasing to the scene --- */
 
-    r3d_driver_disable(GL_STENCIL_TEST);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {0});
 
-    R3D_TARGET_BIND_AND_SWAP_SCENE(sceneTarget);
+    sceneTarget = bind_scene(sceneTarget);
     R3D_SHADER_USE(post.smaa[preset]);
 
-    R3D_SHADER_BIND_SAMPLER(post.smaa[preset], uSceneTex, r3d_target_get(sceneTarget));
-    R3D_SHADER_BIND_SAMPLER(post.smaa[preset], uBlendTex, r3d_target_get(R3D_TARGET_SMAA_BLEND));
+    R3D_SHADER_BIND_SAMPLER(post.smaa[preset], uSceneTex, TARGET(sceneTarget));
+    R3D_SHADER_BIND_SAMPLER(post.smaa[preset], uBlendTex, TARGET(R3D_TARGET_SMAA_BLEND));
 
     R3D_RENDER_SCREEN();
 
@@ -2759,7 +2736,7 @@ static void get_present_rect(int* x, int* y, int* w, int* h)
 
 void blit_to_screen(r3d_target_t source)
 {
-    if (!r3d_target_exists(source)) return;
+    if (TARGET_IF_EXISTS(source) == 0) return;
 
     const R3D_ViewportSettings* settings = &R3D.viewport->settings;
 
@@ -2768,17 +2745,13 @@ void blit_to_screen(r3d_target_t source)
     if (dstW <= 0 || dstH <= 0) return;
 
     int dstSq = dstW * dstH;
-    int srcSq = R3D_TARGET_RENDER_W * R3D_TARGET_RENDER_H;
+    int srcSq = R3D.viewport->renderWidth * R3D.viewport->renderHeight;
     int sign = (dstSq > srcSq) - (dstSq < srcSq);
 
-    glBindFramebuffer(GL_FRAMEBUFFER, R3D.screen.id);
+    r3d_framebuffer_bind_external(R3D.screen.id);
     glViewport(dstX, dstY, dstW, dstH);
 
-    r3d_driver_enable(GL_DEPTH_TEST);
-    r3d_driver_disable(GL_BLEND);
-
-    r3d_driver_set_depth_func(GL_ALWAYS);
-    r3d_driver_set_depth_mask(GL_TRUE);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {.depth = {.func = GL_ALWAYS, .write = true}});
 
     if (sign > 0)
     {
@@ -2786,26 +2759,26 @@ void blit_to_screen(r3d_target_t source)
         {
         case R3D_UPSCALE_NEAREST:
             R3D_SHADER_USE(blit.commonNearest);
-            R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uSourceTex, r3d_target_get(source));
-            R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uDepthTex, r3d_target_get_depth_buffer());
+            R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uSourceTex, TARGET(source));
+            R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
             R3D_RENDER_SCREEN();
             break;
         case R3D_UPSCALE_LINEAR:
             R3D_SHADER_USE(blit.commonLinear);
-            R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uSourceTex, r3d_target_get(source));
-            R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uDepthTex, r3d_target_get_depth_buffer());
+            R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uSourceTex, TARGET(source));
+            R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
             R3D_RENDER_SCREEN();
             break;
         case R3D_UPSCALE_BICUBIC:
             R3D_SHADER_USE(blit.upBicubic);
-            R3D_SHADER_BIND_SAMPLER(blit.upBicubic, uSourceTex, r3d_target_get(source));
-            R3D_SHADER_BIND_SAMPLER(blit.upBicubic, uDepthTex, r3d_target_get_depth_buffer());
+            R3D_SHADER_BIND_SAMPLER(blit.upBicubic, uSourceTex, TARGET(source));
+            R3D_SHADER_BIND_SAMPLER(blit.upBicubic, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
             R3D_RENDER_SCREEN();
             break;
         case R3D_UPSCALE_LANCZOS:
             R3D_SHADER_USE(blit.upLanczos);
-            R3D_SHADER_BIND_SAMPLER(blit.upLanczos, uSourceTex, r3d_target_get(source));
-            R3D_SHADER_BIND_SAMPLER(blit.upLanczos, uDepthTex, r3d_target_get_depth_buffer());
+            R3D_SHADER_BIND_SAMPLER(blit.upLanczos, uSourceTex, TARGET(source));
+            R3D_SHADER_BIND_SAMPLER(blit.upLanczos, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
             R3D_RENDER_SCREEN();
             break;
         default:
@@ -2818,28 +2791,28 @@ void blit_to_screen(r3d_target_t source)
         {
         case R3D_DOWNSCALE_NEAREST:
             R3D_SHADER_USE(blit.commonNearest);
-            R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uSourceTex, r3d_target_get(source));
-            R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uDepthTex, r3d_target_get_depth_buffer());
+            R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uSourceTex, TARGET(source));
+            R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
             R3D_RENDER_SCREEN();
             break;
         case R3D_DOWNSCALE_LINEAR:
             R3D_SHADER_USE(blit.commonLinear);
-            R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uSourceTex, r3d_target_get(source));
-            R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uDepthTex, r3d_target_get_depth_buffer());
+            R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uSourceTex, TARGET(source));
+            R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
             R3D_RENDER_SCREEN();
             break;
         case R3D_DOWNSCALE_RGSS:
             R3D_SHADER_USE(blit.downRgss);
             R3D_SHADER_SET_VEC2(blit.downRgss, uDestTexel, (Vector2) {1.0f / dstW, 1.0f / dstH});
-            R3D_SHADER_BIND_SAMPLER(blit.downRgss, uSourceTex, r3d_target_get(source));
-            R3D_SHADER_BIND_SAMPLER(blit.downRgss, uDepthTex, r3d_target_get_depth_buffer());
+            R3D_SHADER_BIND_SAMPLER(blit.downRgss, uSourceTex, TARGET(source));
+            R3D_SHADER_BIND_SAMPLER(blit.downRgss, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
             R3D_RENDER_SCREEN();
             break;
         case R3D_DOWNSCALE_PDSS:
             R3D_SHADER_USE(blit.downPdss);
             R3D_SHADER_SET_VEC2(blit.downPdss, uDestTexel, (Vector2) {1.0f / dstW, 1.0f / dstH});
-            R3D_SHADER_BIND_SAMPLER(blit.downPdss, uSourceTex, r3d_target_get(source));
-            R3D_SHADER_BIND_SAMPLER(blit.downPdss, uDepthTex, r3d_target_get_depth_buffer());
+            R3D_SHADER_BIND_SAMPLER(blit.downPdss, uSourceTex, TARGET(source));
+            R3D_SHADER_BIND_SAMPLER(blit.downPdss, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
             R3D_RENDER_SCREEN();
             break;
         default:
@@ -2849,54 +2822,49 @@ void blit_to_screen(r3d_target_t source)
     else
     {
         R3D_SHADER_USE(blit.commonCopy);
-        R3D_SHADER_BIND_SAMPLER(blit.commonCopy, uSourceTex, r3d_target_get(source));
-        R3D_SHADER_BIND_SAMPLER(blit.commonCopy, uDepthTex, r3d_target_get_depth_buffer());
+        R3D_SHADER_BIND_SAMPLER(blit.commonCopy, uSourceTex, TARGET(source));
+        R3D_SHADER_BIND_SAMPLER(blit.commonCopy, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
         R3D_RENDER_SCREEN();
     }
 }
 
 void visualize_to_screen(r3d_target_t source)
 {
-    if (!r3d_target_exists(source)) return;
+    if (TARGET_IF_EXISTS(source) == 0) return;
 
     int dstX = 0, dstY = 0, dstW = 0, dstH = 0;
     get_present_rect(&dstX, &dstY, &dstW, &dstH);
     if (dstW <= 0 || dstH <= 0) return;
 
-    GLuint dstId = R3D.screen.id;
-    glBindFramebuffer(GL_FRAMEBUFFER, dstId);
+    r3d_framebuffer_bind_external(R3D.screen.id);
     glViewport(dstX, dstY, dstW, dstH);
+
+    r3d_pipeline_apply(&(r3d_pipeline_t) {0});
 
     R3D_SHADER_USE(post.visualizer);
     R3D_SHADER_SET_INT(post.visualizer, uOutputMode, R3D.viewport->settings.outputMode);
-    R3D_SHADER_BIND_SAMPLER(post.visualizer, uSourceTex, r3d_target_get(source));
+    R3D_SHADER_BIND_SAMPLER(post.visualizer, uSourceTex, TARGET(source));
 
     R3D_RENDER_SCREEN();
 
-    r3d_target_blit(R3D_TARGET_INVALID, true, dstId, dstX, dstY, dstW, dstH, false);
+    // Copy the depth, so that raylib can draw on top of the visualized buffer
+    BIND_TARGETS(.depth = R3D_ATTACH_LOAD(R3D_TARGET_DEPTH_STENCIL, 0));
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, R3D.screen.id);
+    glBlitFramebuffer(
+        0, 0, R3D.viewport->renderWidth, R3D.viewport->renderHeight,
+        dstX, dstY, dstX + dstW, dstY + dstH,
+        GL_DEPTH_BUFFER_BIT, GL_NEAREST
+    );
+    r3d_framebuffer_bind_external(R3D.screen.id);
 }
 
 void cleanup_after_render(void)
 {
     r3d_shader_invalidate_cache();
-    r3d_target_invalidate_cache();
-
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glBindVertexArray(0);
 
-    r3d_driver_restore_viewport();
-
-    r3d_driver_disable(GL_STENCIL_TEST);
-    r3d_driver_disable(GL_DEPTH_TEST);
-    r3d_driver_enable(GL_CULL_FACE);
-    r3d_driver_enable(GL_BLEND);
-
-    r3d_driver_set_blend_func(GL_FUNC_ADD, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    r3d_driver_set_depth_offset(0.0f, 0.0f);
-    r3d_driver_set_depth_range(0.0f, 1.0f);
-    r3d_driver_set_depth_func(GL_LEQUAL);
-    r3d_driver_set_depth_mask(GL_TRUE);
-    r3d_driver_set_cull_face(GL_BACK);
+    r3d_framebuffer_restore_state();
+    r3d_pipeline_reset();
 
     // Here we re-define the blend mode via rlgl to ensure its internal state
     // matches what we've just set manually with OpenGL.
@@ -2910,19 +2878,4 @@ void cleanup_after_render(void)
     // framebuffer, not into one of R3D's internal framebuffers that will be discarded afterward.
 
     rlSetBlendMode(RL_BLEND_ALPHA);
-
-    // Here we reset the target sampling levels to facilitate debugging with RenderDoc
-    // WARNING: Make sure that everything that affects levels works in release mode!
-
-#ifndef NDEBUG
-    for (int iTarget = 0; iTarget < R3D_TARGET_COUNT; iTarget++)
-    {
-        if (r3d_target_exists(iTarget))
-        {
-            int minLevel = r3d_target_get_min_level(iTarget);
-            int maxLevel = r3d_target_get_max_level(iTarget);
-            r3d_target_set_read_levels(iTarget, minLevel, maxLevel);
-        }
-    }
-#endif
 }

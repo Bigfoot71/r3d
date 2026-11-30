@@ -81,7 +81,6 @@ typedef struct {
 } r3d_light_shadow_cache_t;
 
 typedef struct {
-    GLuint      framebuffer;
     GLuint      texture;        // GL_TEXTURE_2D_ARRAY or GL_TEXTURE_CUBE_MAP_ARRAY handle, 0 until first expand
     GLenum      target;         // GL_TEXTURE_2D_ARRAY (dir/spot) or GL_TEXTURE_CUBE_MAP_ARRAY (omni)
     r3d_list_t* freeList;       // list<int> of currently free layer indices
@@ -132,8 +131,8 @@ int r3d_light_acquire_shadow_layer(R3D_LightType type);
 /**/
 void r3d_light_release_shadow_layer(R3D_LightType type, int layer);
 
-/* Bind shadow framebuffer for a light type */
-void r3d_light_bind_shadow_fbo(R3D_LightType type, int layer, int face);
+/* Binds and clears a shadow map layer (and face for omni lights) as framebuffer */
+void r3d_light_bind_shadow_map(R3D_LightType type, int layer, int face);
 
 /* Returns if the shadow map layer is valid */
 bool r3d_light_shadow_layer_is_valid(R3D_LightType type, int layer);

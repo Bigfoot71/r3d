@@ -1,0 +1,176 @@
+/* r3d_viewport.h -- Internal R3D viewport module.
+ *
+ * Copyright (c) 2025-2026 Le Juez Victor
+ *
+ * This software is provided 'as-is', without any express or implied warranty.
+ * For conditions of distribution and use, see accompanying LICENSE file.
+ */
+
+#ifndef R3D_MODULE_VIEWPORT_H
+#define R3D_MODULE_VIEWPORT_H
+
+#include <r3d/r3d_viewport.h>
+#include <raylib.h>
+#include <stdint.h>
+#include <glad.h>
+
+#include "./r3d_framebuffer.h"
+
+// ========================================
+// HELPER MACROS
+// ========================================
+
+/* Resolves NULL to the default viewport */
+#define R3D_VIEWPORT(vp) ((vp) ? (vp) : R3D_MOD_VIEWPORT.defaultViewport)
+
+// ========================================
+// RENDER TARGETS
+// ========================================
+
+/*
+ * Render targets owned by each viewport,
+ * allocated on first use at the viewport capacity,
+ * only the region matching the render size is rendered.
+ */
+typedef enum {
+    R3D_TARGET_NONE,            //< No target, ends attachment lists
+
+    // Full resolution
+    R3D_TARGET_SCENE_0,         //< RGBA16F
+    R3D_TARGET_SCENE_1,         //< RGBA16F
+    R3D_TARGET_ALBEDO,          //< RGB8
+    R3D_TARGET_NORMAL,          //< RG16, octahedral
+    R3D_TARGET_GEOM_NORMAL,     //< RG16, octahedral
+    R3D_TARGET_ORM,             //< RGBA8
+    R3D_TARGET_DEPTH,           //< R16F, linear depth
+    R3D_TARGET_DEPTH_STENCIL,   //< D24S8, hardware depth
+    R3D_TARGET_RADIANCE,        //< RGB16F
+    R3D_TARGET_SPECULAR,        //< RGB16F
+    R3D_TARGET_DOF_COC,         //< R16F
+    R3D_TARGET_SMAA_EDGES,      //< RG8
+    R3D_TARGET_SMAA_BLEND,      //< RGBA8
+
+    // Half resolution
+    R3D_TARGET_DEPTH_PYRAMID,   //< R16F, mip chain of min linear depth
+    R3D_TARGET_SKY_MASK,        //< D16, mip chain, 0 where there is geometry (used with GL_GREATER)
+    R3D_TARGET_SELECTOR,        //< R8UI, which full resolution texel the pyramid kept
+    R3D_TARGET_NORMAL_HALF,     //< RG16
+    R3D_TARGET_RADIANCE_HALF,   //< RGB16F
+    R3D_TARGET_SPECULAR_HALF,   //< RGB16F
+    R3D_TARGET_VFOG_RAD,        //< R11G11B10F
+    R3D_TARGET_SSAO_0,          //< R8
+    R3D_TARGET_SSAO_1,          //< R8
+    R3D_TARGET_SSIL_0,          //< RGBA16F
+    R3D_TARGET_SSIL_1,          //< RGBA16F
+    R3D_TARGET_SSGI_0,          //< RGB16F
+    R3D_TARGET_SSGI_1,          //< RGB16F
+    R3D_TARGET_SSR,             //< RGBA16F, mip chain
+    R3D_TARGET_DOF_0,           //< RGBA16F
+    R3D_TARGET_DOF_1,           //< RGBA16F
+    R3D_TARGET_BLOOM,           //< RGB16F, mip chain
+    R3D_TARGET_LUMINANCE,       //< R16F, mip chain
+
+    // 1x1
+    R3D_TARGET_EXPOSURE_0,      //< RG16F
+    R3D_TARGET_EXPOSURE_1,      //< RG16F
+
+    R3D_TARGET_COUNT
+} r3d_target_t;
+
+/*
+ * Attachment of a viewport target, the clear value comes from the target description.
+ */
+typedef struct {
+    r3d_target_t target;        //< R3D_TARGET_NONE ends the color list
+    int level;
+    r3d_load_op_t load;
+} r3d_target_attachment_t;
+
+#define R3D_ATTACH_LOAD(target, level)  {(target), (level), R3D_LOAD_OP_LOAD}
+#define R3D_ATTACH_CLEAR(target, level) {(target), (level), R3D_LOAD_OP_CLEAR}
+
+/*
+ * Viewport targets to render into, the render area is the rendered
+ * region of the first attachment (color first, depth otherwise).
+ */
+typedef struct {
+    r3d_target_attachment_t color[R3D_FRAMEBUFFER_MAX_COLORS];
+    r3d_target_attachment_t depth;
+    r3d_load_op_t stencilLoad;
+} r3d_target_pass_t;
+
+// ========================================
+// VIEWPORT
+// ========================================
+
+struct R3D_Viewport {
+    R3D_ViewportSettings settings;      //< Presentation settings
+    GLuint targets[R3D_TARGET_COUNT];   //< Target textures, 0 until first use
+    uint8_t readBase[R3D_TARGET_COUNT]; //< First sampled level of each target
+    uint8_t readMax[R3D_TARGET_COUNT];  //< Last sampled level of each target
+    int capacityWidth, capacityHeight;  //< Allocated size of the full resolution targets
+    int renderWidth, renderHeight;      //< Render size of the current frame
+    double lastRenderTime;              //< Time of the last R3D_End(), 0 if never rendered
+    int frameIndex;                     //< Number of frames rendered
+    bool exposureSwap;                  //< Auto exposure history ping-pong state
+    bool clampWarned;                   //< Render size clamp already reported
+    R3D_Viewport* next;                 //< Next viewport in the list of loaded viewports
+};
+
+// ========================================
+// MODULE STATE
+// ========================================
+
+extern struct r3d_viewport {
+    R3D_Viewport* defaultViewport;      //< Viewport used when NULL is given
+    R3D_Viewport* list;                 //< All loaded viewports, including the default one
+} R3D_MOD_VIEWPORT;
+
+// ========================================
+// MODULE FUNCTIONS
+// ========================================
+
+/* Initialize module and create the default viewport (called once during R3D_Init) */
+bool r3d_viewport_init(void);
+
+/* Deinitialize module and destroy all viewports (called once during R3D_Close) */
+void r3d_viewport_quit(void);
+
+/* Creates a viewport, the capacity is rounded up to a multiple of 16 */
+R3D_Viewport* r3d_viewport_create(int capacityWidth, int capacityHeight);
+
+/* Destroys a viewport and its targets */
+void r3d_viewport_destroy(R3D_Viewport* viewport);
+
+// ========================================
+// TARGET FUNCTIONS
+// ========================================
+
+/* Returns the texture of a target, allocated on first use */
+GLuint r3d_viewport_target(R3D_Viewport* viewport, r3d_target_t target);
+
+/* Returns the texture of a target, 0 if never used */
+GLuint r3d_viewport_target_if_exists(const R3D_Viewport* viewport, r3d_target_t target);
+
+/* Size of the rendered region of a target level (whole size for targets always rendered entirely) */
+void r3d_viewport_target_size(const R3D_Viewport* viewport, r3d_target_t target, int level, int* w, int* h);
+
+/* Size of a texel of a target level, in texture coordinates */
+Vector2 r3d_viewport_target_texel(const R3D_Viewport* viewport, r3d_target_t target, int level);
+
+/* Number of levels of a target covered by the rendered region */
+int r3d_viewport_target_levels(const R3D_Viewport* viewport, r3d_target_t target);
+
+/* Restricts the sampling of a target to one level, required to read a level while writing the next one */
+void r3d_viewport_target_read_level(R3D_Viewport* viewport, r3d_target_t target, int level);
+
+/* Restores the sampling of all the levels of a target */
+void r3d_viewport_target_read_all(R3D_Viewport* viewport, r3d_target_t target);
+
+/* Generates the mipmaps of a target from its level 0 */
+void r3d_viewport_target_gen_mipmaps(R3D_Viewport* viewport, r3d_target_t target);
+
+/* Binds viewport targets as framebuffer */
+void r3d_viewport_bind_targets(R3D_Viewport* viewport, const r3d_target_pass_t* pass);
+
+#endif // R3D_MODULE_VIEWPORT_H

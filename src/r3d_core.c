@@ -14,13 +14,15 @@
 
 #include "./common/r3d_helper.h"
 
+#include "./modules/r3d_framebuffer.h"
+#include "./modules/r3d_viewport.h"
+#include "./modules/r3d_pipeline.h"
 #include "./modules/r3d_texture.h"
-#include "./modules/r3d_target.h"
 #include "./modules/r3d_shader.h"
-#include "./modules/r3d_driver.h"
 #include "./modules/r3d_render.h"
 #include "./modules/r3d_light.h"
 #include "./modules/r3d_env.h"
+
 #include "./r3d_core_state.h"
 
 // ========================================
@@ -49,57 +51,6 @@ static const int R3D_HINT_DEFAULTS[R3D_HINT_COUNT] = {
 // ========================================
 
 struct r3d_core_state R3D = {0};
-
-// ========================================
-// INTERNAL FUNCTIONS
-// ========================================
-
-/*
- * Size of the largest monitor in framebuffer pixels, never smaller than the current framebuffer.
- * Monitor sizes are in screen coordinates, hence the DPI scale (HiDPI / Retina).
- */
-static void get_default_viewport_capacity(int* width, int* height)
-{
-    Vector2 dpi = GetWindowScaleDPI();
-    int w = GetRenderWidth();
-    int h = GetRenderHeight();
-
-    for (int i = 0; i < GetMonitorCount(); i++)
-    {
-        w = R3D_MAX(w, (int)(GetMonitorWidth(i) * dpi.x + 0.5f));
-        h = R3D_MAX(h, (int)(GetMonitorHeight(i) * dpi.y + 0.5f));
-    }
-
-    if (w <= 0 || h <= 0)
-    {
-        w = 1920;
-        h = 1080;
-    }
-
-    if (R3D_HINT(R3D_HINT_DEFAULT_VIEWPORT_WIDTH) > 0) w = R3D_HINT(R3D_HINT_DEFAULT_VIEWPORT_WIDTH);
-    if (R3D_HINT(R3D_HINT_DEFAULT_VIEWPORT_HEIGHT) > 0) h = R3D_HINT(R3D_HINT_DEFAULT_VIEWPORT_HEIGHT);
-
-    *width = w;
-    *height = h;
-}
-
-/*
- * Destroys every loaded viewport, including the default one.
- */
-static void unload_all_viewports(void)
-{
-    R3D_Viewport* viewport = R3D.viewports;
-    while (viewport != NULL)
-    {
-        R3D_Viewport* next = viewport->next;
-        r3d_target_destroy_set(viewport->targets);
-        r3d_free(viewport);
-        viewport = next;
-    }
-
-    R3D.viewports = NULL;
-    R3D.defaultViewport = NULL;
-}
 
 // ========================================
 // PUBLIC API
@@ -230,9 +181,9 @@ bool R3D_Init(void)
         return false;
     }
 
-    if (!r3d_target_init())
+    if (!r3d_framebuffer_init())
     {
-        R3D_TRACELOG(LOG_ERROR, "Failed to init target module");
+        R3D_TRACELOG(LOG_ERROR, "Failed to init framebuffer module");
         return false;
     }
 
@@ -242,9 +193,9 @@ bool R3D_Init(void)
         return false;
     }
 
-    if (!r3d_driver_init())
+    if (!r3d_pipeline_init())
     {
-        R3D_TRACELOG(LOG_ERROR, "Failed to init driver module");
+        R3D_TRACELOG(LOG_ERROR, "Failed to init pipeline module");
         return false;
     }
 
@@ -266,18 +217,15 @@ bool R3D_Init(void)
         return false;
     }
 
-    int capW = 0, capH = 0;
-    get_default_viewport_capacity(&capW, &capH);
-
-    R3D.defaultViewport = R3D_LoadViewport(capW, capH);
-    if (R3D.defaultViewport == NULL)
+    if (!r3d_viewport_init())
     {
-        R3D_TRACELOG(LOG_ERROR, "Failed to create default viewport");
+        R3D_TRACELOG(LOG_ERROR, "Failed to init viewport module");
         return false;
     }
 
     R3D.initialized = true;
 
+    int capW = 0, capH = 0;
     R3D_GetViewportCapacity(NULL, &capW, &capH);
     R3D_TRACELOG(LOG_INFO, "Initialized successfully (default viewport: %dx%d)", capW, capH);
 
@@ -286,12 +234,12 @@ bool R3D_Init(void)
 
 void R3D_Close(void)
 {
-    unload_all_viewports();
+    r3d_viewport_quit();
     r3d_stack_destroy(R3D.stack);
     r3d_texture_quit();
-    r3d_target_quit();
+    r3d_framebuffer_quit();
     r3d_shader_quit();
-    r3d_driver_quit();
+    r3d_pipeline_quit();
     r3d_render_quit();
     r3d_light_quit();
     r3d_env_quit();

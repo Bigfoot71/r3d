@@ -53,7 +53,6 @@ typedef struct {
 } r3d_env_cubemap_layer_state_t;
 
 typedef struct {
-    GLuint      framebuffer;
     GLuint      texture;        // GL_TEXTURE_CUBE_MAP_ARRAY handle, 0 until first expand
     r3d_list_t* freeList;       // list<int> of currently free layer indices
     r3d_list_t* layerStates;    // list<r3d_env_cubemap_layer_state_t> indexed by layer
@@ -63,9 +62,8 @@ typedef struct {
 } r3d_env_cubemap_array_t;
 
 typedef struct {
-    GLuint      framebuffer;
     GLuint      texture;        // GL_TEXTURE_CUBE_MAP handle
-    GLuint      depthStencil;   // depth-stencil renderbuffer used while capturing the scene
+    GLuint      depthStencil;   // depth-stencil texture used while capturing the scene
     int         size;           // cubemap face resolution
     int         mipLevels;      // 1 if not mipmapped
 } r3d_env_cubemap_t;
@@ -106,7 +104,7 @@ void r3d_env_probe_clear(void);
 /* Returns if the the probe layer is valid */
 bool r3d_env_probe_layer_is_valid(R3D_ProbeType type, int layer);
 
-/* Bind probe capture framebuffer for the given face */
+/* Binds a face of the probe capture as framebuffer, clears depth and stencil */
 void r3d_env_probe_capture_bind_fbo(R3D_ProbeType type, int face);
 
 /* Generate the mip chain of the probe capture */
@@ -127,7 +125,7 @@ int r3d_env_irradiance_acquire_layer(void);
 /* Release an irradiance map layer */
 void r3d_env_irradiance_release_layer(int layer);
 
-/* Bind irradiance framebuffer for the given layer and face */
+/* Binds a layer face of the irradiance array as framebuffer */
 void r3d_env_irradiance_bind_fbo(int layer, int face);
 
 /**/
@@ -142,7 +140,7 @@ int r3d_env_prefilter_acquire_layer(void);
 /* Release a prefilter map layer */
 void r3d_env_prefilter_release_layer(int layer);
 
-/* Bind prefilter framebuffer for the given layer, face and mip level */
+/* Binds a layer face and mip level of the prefilter array as framebuffer */
 void r3d_env_prefilter_bind_fbo(int layer, int face, int mipLevel);
 
 /**/

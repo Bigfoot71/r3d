@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "../common/r3d_helper.h"
+#include "./r3d_framebuffer.h"
 #include "../r3d_core_state.h"
 
 // ========================================
@@ -29,18 +30,6 @@
 // ========================================
 
 struct r3d_env R3D_MOD_ENV;
-
-// ========================================
-// TEXTURE FUNCTIONS
-// ========================================
-
-static bool alloc_depth_stencil_renderbuffer(GLuint renderbuffer, int size)
-{
-    glBindRenderbuffer(GL_RENDERBUFFER, renderbuffer);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, size, size);
-    glBindRenderbuffer(GL_RENDERBUFFER, 0);
-    return true;
-}
 
 // ========================================
 // CUBEMAP ARRAY FUNCTIONS
@@ -82,15 +71,16 @@ static r3d_env_cubemap_array_t cubemap_array_create(int size, bool mipmapped)
     arr.size        = size;
     arr.mipLevels   = mipmapped ? r3d_get_mip_levels_1d(size) : 1;
 
-    glGenFramebuffers(1, &arr.framebuffer);
-
     return arr;
 }
 
 static void cubemap_array_destroy(r3d_env_cubemap_array_t* arr)
 {
-    if (arr->texture != 0)     glDeleteTextures(1, &arr->texture);
-    if (arr->framebuffer != 0) glDeleteFramebuffers(1, &arr->framebuffer);
+    if (arr->texture != 0)
+    {
+        r3d_framebuffer_forget_texture(arr->texture);
+        glDeleteTextures(1, &arr->texture);
+    }
 
     R3D_LIST_DESTROY(arr->layerStates);
     R3D_LIST_DESTROY(arr->freeList);
@@ -109,31 +99,32 @@ static bool cubemap_array_expand(r3d_env_cubemap_array_t* arr, uint32_t growth)
     // Copy existing content into the new texture if any
     if (arr->layerCount > 0 && arr->texture != 0)
     {
-        glActiveTexture(GL_TEXTURE0);
+        r3d_framebuffer_save_state();
 
-        glBindFramebuffer(GL_FRAMEBUFFER, arr->framebuffer);
-        glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, newTexture);
-
+        int layerFaces = (int)arr->layerCount * 6;
         for (int level = 0; level < arr->mipLevels; level++)
         {
             int mipSize = R3D_MAX(arr->size >> level, 1);
-            for (uint32_t layer = 0; layer < arr->layerCount; layer++)
+            for (int layerFace = 0; layerFace < layerFaces; layerFace++)
             {
-                for (int face = 0; face < 6; face++)
-                {
-                    int layerFace = (int)layer * 6 + face;
-                    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, arr->texture, level, layerFace);
-                    glCopyTexSubImage3D(GL_TEXTURE_CUBE_MAP_ARRAY, level, 0, 0, layerFace, 0, 0, mipSize, mipSize);
-                }
+                r3d_framebuffer_bind(&(r3d_framebuffer_t) {
+                    .color = {{.texture = arr->texture, .target = GL_TEXTURE_CUBE_MAP_ARRAY, .level = level, .layer = layerFace}},
+                    .width = mipSize, .height = mipSize,
+                    .uncached = true,
+                });
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, newTexture);
+                glCopyTexSubImage3D(GL_TEXTURE_CUBE_MAP_ARRAY, level, 0, 0, layerFace, 0, 0, mipSize, mipSize);
             }
         }
 
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, 0);
+        r3d_framebuffer_restore_state();
     }
 
     if (arr->texture != 0)
     {
+        r3d_framebuffer_forget_texture(arr->texture);
         glDeleteTextures(1, &arr->texture);
     }
     arr->texture = newTexture;
@@ -225,35 +216,35 @@ static r3d_env_cubemap_t cubemap_create(int size, bool mipmapped)
     glGenTextures(1, &cm.texture);
     cubemap_allocate_texture(cm.texture, cm.size, cm.mipLevels);
 
-    glGenRenderbuffers(1, &cm.depthStencil);
-    alloc_depth_stencil_renderbuffer(cm.depthStencil, cm.size);
-
-    glGenFramebuffers(1, &cm.framebuffer);
-    glBindFramebuffer(GL_FRAMEBUFFER, cm.framebuffer);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, cm.depthStencil);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glGenTextures(1, &cm.depthStencil);
+    glBindTexture(GL_TEXTURE_2D, cm.depthStencil);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, cm.size, cm.size, 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, NULL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glBindTexture(GL_TEXTURE_2D, 0);
 
     return cm;
 }
 
 static void cubemap_destroy(r3d_env_cubemap_t* cm)
 {
+    r3d_framebuffer_forget_texture(cm->texture);
+    r3d_framebuffer_forget_texture(cm->depthStencil);
+
     if (cm->texture != 0)      glDeleteTextures(1, &cm->texture);
-    if (cm->depthStencil != 0) glDeleteRenderbuffers(1, &cm->depthStencil);
-    if (cm->framebuffer != 0)  glDeleteFramebuffers(1, &cm->framebuffer);
+    if (cm->depthStencil != 0) glDeleteTextures(1, &cm->depthStencil);
 
     *cm = (r3d_env_cubemap_t){0};
 }
 
 static void cubemap_bind_fbo(r3d_env_cubemap_t* cm, int face)
 {
-    glBindFramebuffer(GL_FRAMEBUFFER, cm->framebuffer);
-    glFramebufferTexture2D(
-        GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-        GL_TEXTURE_CUBE_MAP_POSITIVE_X + face,
-        cm->texture, 0
-    );
-    glViewport(0, 0, cm->size, cm->size);
+    r3d_framebuffer_bind(&(r3d_framebuffer_t) {
+        .color = {{.texture = cm->texture, .target = GL_TEXTURE_CUBE_MAP_POSITIVE_X + face}},
+        .depth = {.texture = cm->depthStencil, .load = R3D_LOAD_OP_CLEAR, .clear = {1.0f, 0.0f}},
+        .stencilLoad = R3D_LOAD_OP_CLEAR,
+        .width = cm->size, .height = cm->size,
+    });
 }
 
 static void cubemap_gen_mipmaps(r3d_env_cubemap_t* cm)
@@ -513,13 +504,11 @@ void r3d_env_irradiance_bind_fbo(int layer, int face)
     r3d_env_cubemap_layer_state_t* state = &R3D_LIST_GET(arr->layerStates, r3d_env_cubemap_layer_state_t, layer);
     state->rendered = true;
 
-    glBindFramebuffer(GL_FRAMEBUFFER, arr->framebuffer);
-    glFramebufferTextureLayer(
-        GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-        arr->texture, 0, layer * 6 + face
-    );
-
-    glViewport(0, 0, arr->size, arr->size);
+    r3d_framebuffer_bind(&(r3d_framebuffer_t) {
+        .color = {{.texture = arr->texture, .target = GL_TEXTURE_CUBE_MAP_ARRAY, .layer = layer * 6 + face}},
+        .width = arr->size, .height = arr->size,
+        .uncached = true,
+    });
 }
 
 bool r3d_env_irradiance_layer_is_valid(int layer)
@@ -562,14 +551,13 @@ void r3d_env_prefilter_bind_fbo(int layer, int face, int mipLevel)
     r3d_env_cubemap_layer_state_t* state = &R3D_LIST_GET(arr->layerStates, r3d_env_cubemap_layer_state_t, layer);
     state->rendered = true;
 
-    glBindFramebuffer(GL_FRAMEBUFFER, arr->framebuffer);
-    glFramebufferTextureLayer(
-        GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-        arr->texture, mipLevel, layer * 6 + face
-    );
+    int mipSize = R3D_MAX(arr->size >> mipLevel, 1);
 
-    int mipSize = arr->size >> mipLevel;
-    glViewport(0, 0, mipSize, mipSize);
+    r3d_framebuffer_bind(&(r3d_framebuffer_t) {
+        .color = {{.texture = arr->texture, .target = GL_TEXTURE_CUBE_MAP_ARRAY, .level = mipLevel, .layer = layer * 6 + face}},
+        .width = mipSize, .height = mipSize,
+        .uncached = true,
+    });
 }
 
 bool r3d_env_prefilter_layer_is_valid(int layer)

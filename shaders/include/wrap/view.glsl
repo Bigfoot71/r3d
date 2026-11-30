@@ -28,7 +28,7 @@ vec3 V_GetViewPosition(vec2 texCoord, float linearDepth)
 
 vec3 V_GetViewPosition(sampler2D texLinearDepth, vec2 screenCoord)
 {
-    float linearDepth = texture(texLinearDepth, F_TexCoordClamped(texLinearDepth, screenCoord)).r;
+    float linearDepth = textureLod(texLinearDepth, F_TexCoordClamped(texLinearDepth, screenCoord), 0.0).r;
     return V_GetViewPosition(screenCoord, linearDepth);
 }
 
@@ -52,7 +52,7 @@ vec3 V_GetWorldPosition(vec2 texCoord, float linearDepth)
 
 vec3 V_GetWorldPosition(sampler2D texLinearDepth, vec2 screenCoord)
 {
-    float linearDepth = texture(texLinearDepth, F_TexCoordClamped(texLinearDepth, screenCoord)).r;
+    float linearDepth = textureLod(texLinearDepth, F_TexCoordClamped(texLinearDepth, screenCoord), 0.0).r;
     return V_GetWorldPosition(screenCoord, linearDepth);
 }
 
@@ -76,7 +76,7 @@ vec3 V_GetViewNormal(vec2 encWorldNormal)
 
 vec3 V_GetViewNormal(sampler2D texNormal, vec2 screenCoord)
 {
-    vec2 encWorldNormal = texture(texNormal, F_TexCoordClamped(texNormal, screenCoord)).rg;
+    vec2 encWorldNormal = textureLod(texNormal, F_TexCoordClamped(texNormal, screenCoord), 0.0).rg;
     return V_GetViewNormal(encWorldNormal);
 }
 
@@ -88,7 +88,7 @@ vec3 V_GetViewNormal(sampler2D texNormal, ivec2 pixCoord)
 
 vec3 V_GetWorldNormal(sampler2D texNormal, vec2 screenCoord)
 {
-    vec2 encWorldNormal = texture(texNormal, F_TexCoordClamped(texNormal, screenCoord)).rg;
+    vec2 encWorldNormal = textureLod(texNormal, F_TexCoordClamped(texNormal, screenCoord), 0.0).rg;
     return M_DecodeOctahedral(encWorldNormal);
 }
 

@@ -9,7 +9,7 @@
 #include <r3d/r3d_utils.h>
 
 #include "./modules/r3d_texture.h"
-#include "./modules/r3d_target.h"
+#include "./modules/r3d_viewport.h"
 #include "./r3d_core_state.h"
 
 // ========================================
@@ -51,12 +51,12 @@ Texture2D R3D_GetNormalTexture(void)
 
 Texture2D R3D_GetBufferNormal(const R3D_Viewport* viewport)
 {
-    const r3d_target_set_t* set = R3D_VIEWPORT(viewport)->targets;
+    viewport = R3D_VIEWPORT(viewport);
 
     Texture2D texture = {0};
-    texture.id = r3d_target_get_from_set(set, R3D_TARGET_NORMAL);
-    texture.width = set->capW;
-    texture.height = set->capH;
+    texture.id = r3d_viewport_target_if_exists(viewport, R3D_TARGET_NORMAL);
+    texture.width = viewport->capacityWidth;
+    texture.height = viewport->capacityHeight;
     texture.mipmaps = 1;
     texture.format = PIXELFORMAT_UNCOMPRESSED_R32;
     return texture;
@@ -64,12 +64,12 @@ Texture2D R3D_GetBufferNormal(const R3D_Viewport* viewport)
 
 Texture2D R3D_GetBufferDepth(const R3D_Viewport* viewport)
 {
-    const r3d_target_set_t* set = R3D_VIEWPORT(viewport)->targets;
+    viewport = R3D_VIEWPORT(viewport);
 
     Texture2D texture = {0};
-    texture.id = r3d_target_get_from_set(set, R3D_TARGET_DEPTH);
-    texture.width = set->capW;
-    texture.height = set->capH;
+    texture.id = r3d_viewport_target_if_exists(viewport, R3D_TARGET_DEPTH);
+    texture.width = viewport->capacityWidth;
+    texture.height = viewport->capacityHeight;
     texture.mipmaps = 1;
     texture.format = PIXELFORMAT_UNCOMPRESSED_R16;
     return texture;

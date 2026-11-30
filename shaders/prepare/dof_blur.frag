@@ -34,7 +34,7 @@ void main()
     vec2 texCoord = F_TexCoord(uSceneTex, vTexCoord);
 
     vec4 centerScene = texture(uSceneTex, texCoord);
-    float centerDepth = texture(uDepthTex, texCoord).r;
+    float centerDepth = textureLod(uDepthTex, texCoord, 0.0).r;
     float centerSize = abs(centerScene.a) * uDof.maxBlurSize;
 
     vec3 color = centerScene.rgb;
@@ -46,7 +46,7 @@ void main()
         vec2 uv = F_ClampTexCoord(uSceneTex, texCoord + vec2(cos(ang), sin(ang)) * texelSize * radius);
 
         vec4 sampleScene = texture(uSceneTex, uv);
-        float sampleDepth = texture(uDepthTex, uv).r;
+        float sampleDepth = textureLod(uDepthTex, uv, 0.0).r;
         float sampleSize = abs(sampleScene.a) * uDof.maxBlurSize;
 
         if (sampleDepth > centerDepth)

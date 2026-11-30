@@ -44,6 +44,7 @@ layout(location = 1) out vec4 FragSpecular;
 uniform sampler2D uAlbedoTex;
 uniform sampler2D uNormalTex;
 uniform sampler2D uDepthTex;
+uniform sampler2D uDepthHalfTex;
 uniform sampler2D uSsaoTex;
 uniform sampler2D uSsgiTex;
 uniform sampler2D uSsilTex;
@@ -86,7 +87,7 @@ void main()
         const float kMinNdotV = 0.05;
         const float kDepthEdgeToleranceMeters = 0.05;
         float depthSharpness = max(NoV, kMinNdotV) / kDepthEdgeToleranceMeters;
-        S_UpsampleWeights uw = S_ComputeUpsampleWeights(uDepthTex, vTexCoord, depth, depthSharpness);
+        S_UpsampleWeights uw = S_ComputeUpsampleWeights(uDepthHalfTex, vTexCoord, depth, depthSharpness);
 
         if (uSsil.enabled)
         {

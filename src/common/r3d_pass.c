@@ -15,7 +15,7 @@
 
 #include "../common/r3d_helper.h"
 
-#include "../modules/r3d_driver.h"
+#include "../modules/r3d_pipeline.h"
 #include "../modules/r3d_shader.h"
 #include "../modules/r3d_render.h"
 #include "../modules/r3d_env.h"
@@ -29,8 +29,7 @@ void r3d_pass_prepare_irradiance(int layerMap, GLuint srcCubemap)
     Matrix matProj = MatrixPerspective(90.0 * DEG2RAD, 1.0, 0.1, 10.0);
 
     R3D_SHADER_USE(prepare.cubemapIrradiance);
-    r3d_driver_disable(GL_DEPTH_TEST);
-    r3d_driver_disable(GL_CULL_FACE);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {0});
 
     R3D_SHADER_BIND_SAMPLER(prepare.cubemapIrradiance, uSourceTex, srcCubemap);
     R3D_SHADER_SET_MAT4(prepare.cubemapIrradiance, uMatProj, matProj);
@@ -41,9 +40,6 @@ void r3d_pass_prepare_irradiance(int layerMap, GLuint srcCubemap)
         R3D_SHADER_SET_MAT4(prepare.cubemapIrradiance, uMatView, R3D.matCubeViews[i]);
         R3D_RENDER_CUBE();
     }
-
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    r3d_driver_enable(GL_CULL_FACE);
 }
 
 void r3d_pass_prepare_prefilter(int layerMap, GLuint srcCubemap, int srcSize)
@@ -52,8 +48,7 @@ void r3d_pass_prepare_prefilter(int layerMap, GLuint srcCubemap, int srcSize)
     int srcNumLevels = r3d_get_mip_levels_1d(srcSize);
 
     R3D_SHADER_USE(prepare.cubemapPrefilter);
-    r3d_driver_disable(GL_DEPTH_TEST);
-    r3d_driver_disable(GL_CULL_FACE);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {0});
 
     R3D_SHADER_BIND_SAMPLER(prepare.cubemapPrefilter, uSourceTex, srcCubemap);
 
@@ -75,7 +70,4 @@ void r3d_pass_prepare_prefilter(int layerMap, GLuint srcCubemap, int srcSize)
             R3D_RENDER_CUBE();
         }
     }
-
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    r3d_driver_enable(GL_CULL_FACE);
 }

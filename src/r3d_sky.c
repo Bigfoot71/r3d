@@ -12,7 +12,8 @@
 #include <stddef.h>
 #include <glad.h>
 
-#include "./modules/r3d_driver.h"
+#include "./modules/r3d_framebuffer.h"
+#include "./modules/r3d_pipeline.h"
 #include "./modules/r3d_shader.h"
 #include "./modules/r3d_render.h"
 #include "./r3d_core_state.h"
@@ -23,6 +24,7 @@
 
 R3D_Cubemap r3d_cubemap_allocate(int size);
 void r3d_cubemap_gen_mipmap(const R3D_Cubemap* cubemap);
+void r3d_cubemap_bind_face(const R3D_Cubemap* cubemap, int face);
 
 // ========================================
 // PUBLIC API
@@ -44,16 +46,13 @@ R3D_Cubemap R3D_GenCustomSky(int size, R3D_SkyShader* shader)
 
 void R3D_UpdateProceduralSky(R3D_Cubemap* cubemap, R3D_ProceduralSky params)
 {
-    r3d_driver_invalidate_cache();
-    r3d_driver_store_viewport();
+    r3d_pipeline_invalidate();
+    r3d_framebuffer_save_state();
 
     Matrix matProj = MatrixPerspective(90.0 * DEG2RAD, 1.0, 0.1, 10.0);
 
-    glBindFramebuffer(GL_FRAMEBUFFER, cubemap->fbo);
-    glViewport(0, 0, cubemap->size, cubemap->size);
-
     R3D_SHADER_USE(prepare.cubemapProceduralSky);
-    r3d_driver_disable(GL_CULL_FACE);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {0});
     r3d_render_prepare_drawing();
 
     R3D_SHADER_SET_MAT4(prepare.cubemapProceduralSky, uMatProj, matProj);
@@ -73,18 +72,17 @@ void R3D_UpdateProceduralSky(R3D_Cubemap* cubemap, R3D_ProceduralSky params)
 
     for (int i = 0; i < 6; i++)
     {
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, cubemap->texture, 0);
+        r3d_cubemap_bind_face(cubemap, i);
         R3D_SHADER_SET_MAT4(prepare.cubemapProceduralSky, uMatView, R3D.matCubeViews[i]);
         R3D_RENDER_CUBE();
     }
 
     r3d_cubemap_gen_mipmap(cubemap);
 
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glBindVertexArray(0);
 
-    r3d_driver_enable(GL_CULL_FACE);
-    r3d_driver_restore_viewport();
+    r3d_framebuffer_restore_state();
+    r3d_pipeline_reset();
 }
 
 void R3D_UpdateCustomSky(R3D_Cubemap* cubemap, R3D_SkyShader* shader)
@@ -95,32 +93,28 @@ void R3D_UpdateCustomSky(R3D_Cubemap* cubemap, R3D_SkyShader* shader)
         return;
     }
 
-    r3d_driver_invalidate_cache();
-    r3d_driver_store_viewport();
+    r3d_pipeline_invalidate();
+    r3d_framebuffer_save_state();
 
     Matrix matProj = MatrixPerspective(90.0 * DEG2RAD, 1.0, 0.1, 10.0);
 
-    glBindFramebuffer(GL_FRAMEBUFFER, cubemap->fbo);
-    glViewport(0, 0, cubemap->size, cubemap->size);
-
     R3D_SHADER_USE_CUSTOM(shader, prepare.cubemapCustomSky);
-    r3d_driver_disable(GL_CULL_FACE);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {0});
     r3d_render_prepare_drawing();
 
     R3D_SHADER_SET_MAT4_CUSTOM(shader, prepare.cubemapCustomSky, uMatProj, matProj);
 
     for (int i = 0; i < 6; i++)
     {
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, cubemap->texture, 0);
+        r3d_cubemap_bind_face(cubemap, i);
         R3D_SHADER_SET_MAT4_CUSTOM(shader, prepare.cubemapCustomSky, uMatView, R3D.matCubeViews[i]);
         R3D_RENDER_CUBE();
     }
 
     r3d_cubemap_gen_mipmap(cubemap);
 
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glBindVertexArray(0);
 
-    r3d_driver_enable(GL_CULL_FACE);
-    r3d_driver_restore_viewport();
+    r3d_framebuffer_restore_state();
+    r3d_pipeline_reset();
 }

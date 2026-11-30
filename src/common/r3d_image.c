@@ -15,8 +15,8 @@
 #include <rlgl.h>
 #include <glad.h>
 
-#include "../modules/r3d_driver.h"
 #include "../common/r3d_helper.h"
+#include "./r3d_gl.h"
 
 // ========================================
 // INTERNAL DECLARATIONS
@@ -512,7 +512,7 @@ void set_texture_filter(TextureFilter filter)
         if (m->aniso > 0)
         {
             float maxAniso = 1.0f;
-            if (r3d_driver_has_anisotropy(&maxAniso))
+            if (r3d_gl_has_anisotropy(&maxAniso))
             {
                 glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, fminf(m->aniso, maxAniso));
             }
