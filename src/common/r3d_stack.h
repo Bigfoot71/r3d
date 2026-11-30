@@ -54,10 +54,10 @@
  * enclosing loop/switch. Only call it directly inside the
  * R3D_STACK_SCOPE body.
  */
-#define R3D_STACK_SCOPE_EXIT(stack) do {    \
+#define R3D_STACK_SCOPE_EXIT(stack) {       \
     r3d_stack_pop(stack);                   \
     break;                                  \
-} while (0)
+}
 
 // ========================================
 // STACK STRUCT
