@@ -37,12 +37,12 @@ jobs:
           - { os: windows-2022,  c_compiler: gcc,   cpp_compiler: g++,     cache_tool: ccache  }
           - { os: ubuntu-latest,  c_compiler: gcc,   cpp_compiler: g++,     cache_tool: ccache  }
           - { os: ubuntu-latest,  c_compiler: clang, cpp_compiler: clang++, cache_tool: ccache  }
-          - { os: macos-latest,   c_compiler: gcc,   cpp_compiler: g++,     cache_tool: ccache  }
           - { os: macos-latest,   c_compiler: clang, cpp_compiler: clang++, cache_tool: ccache  }
         exclude:
           - { os: windows-2022,   c_compiler: clang }
           - { os: ubuntu-latest,  c_compiler: cl    }
           - { os: macos-latest,   c_compiler: cl    }
+          - { os: macos-latest,   c_compiler: gcc   } # /usr/bin/gcc is Apple Clang
 
     steps:
       - name: Checkout
