@@ -75,6 +75,7 @@ typedef struct {
 typedef struct {
     Matrix viewProj;            // stored for projection (dir/spot)
     float  far;                 // stored for projection (omni)
+    float  tanHalfFov;          // stored for projection (spot), used to scale the PCF radius
     bool   acquired;            // true from acquire until release; drives handle validity checks
     bool   rendered;            // true once shadow content has been rendered at least once since (re)acquired
 } r3d_light_shadow_cache_t;

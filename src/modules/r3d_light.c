@@ -218,17 +218,27 @@ static Matrix light_dir_view_proj(Vector3 dir, float range, R3D_Camera camera, d
     return MatrixMultiply(view, proj);
 }
 
-static Matrix light_spot_view_proj(Vector3 pos, Vector3 dir, float range)
+static Matrix light_spot_view_proj(Vector3 pos, Vector3 dir, float range, float outerDeg, float softness, int size, float* outTanHalf)
 {
+    const float MIN_HALF_ANGLE = 1.0f;
+    const float MAX_HALF_ANGLE = 80.0f;
+
     float near = 0.05f;
     float far  = range;
+
+    float halfAngle = Clamp(outerDeg, MIN_HALF_ANGLE, MAX_HALF_ANGLE) * DEG2RAD;
+    float fsize = (float)R3D_MAX(size, 4); // avoids a null denominator for tiny maps (yeah)
+    float s = R3D_MAX(softness, 0.0f) / fsize;
+    float tanHalf = (tanf(halfAngle) + 2.0f * s) / (1.0f - 2.0f / fsize);
 
     Vector3 up  = {0, 1, 0};
     float upDot = fabsf(Vector3DotProduct(dir, up));
     if (upDot > 0.99f) up = (Vector3){1, 0, 0};
 
     Matrix view = MatrixLookAt(pos, Vector3Add(pos, dir), up);
-    Matrix proj = MatrixPerspective(90 * DEG2RAD, 1.0, near, far);
+    Matrix proj = MatrixPerspective(2.0f * atanf(tanHalf), 1.0, near, far);
+
+    *outTanHalf = tanHalf;
 
     return MatrixMultiply(view, proj);
 }
@@ -436,7 +446,11 @@ static void light_spot_push(const R3D_Light* light, const R3D_ShadowMap* map, co
 
     if (mustRenderShadow)
     {
-        cache->viewProj = light_spot_view_proj(position, direction, range);
+        cache->viewProj = light_spot_view_proj(
+            position, direction, range, light->outerCutOff,
+            map->softness, R3D_HINT(R3D_HINT_SHADOW_SPOT_SIZE),
+            &cache->tanHalfFov
+        );
         cache->rendered = true; // Assume it will be rendered in advance
 
         r3d_light_shadow_job_t job = {
@@ -476,7 +490,7 @@ static void light_spot_push(const R3D_Light* light, const R3D_ShadowMap* map, co
             if (map)
             {
                 data.viewProj        = cache->viewProj;
-                data.shadowSoftness  = map->softness / (float)R3D_HINT(R3D_HINT_SHADOW_SPOT_SIZE);
+                data.shadowSoftness  = map->softness / cache->tanHalfFov / (float)R3D_HINT(R3D_HINT_SHADOW_SPOT_SIZE);
                 data.shadowOpacity   = map->opacity;
                 data.shadowDepthBias = map->depthBias;
                 data.shadowSlopeBias = map->slopeBias;
