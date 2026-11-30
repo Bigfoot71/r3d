@@ -1,4 +1,4 @@
-/* lighting.frag -- Fragment shader for applying direct lighting for deferred shading
+/* lighting.frag -- Fragment shader accumulating direct lighting of all lights
  *
  * Copyright (c) 2025-2026 Le Juez Victor
  *
@@ -62,89 +62,28 @@ void main()
 {
     ivec2 pixCoord = ivec2(gl_FragCoord.xy);
 
-    /* Get position and normal in world space */
+    /* Reconstruct the surface */
 
     float depth = texelFetch(uDepthTex, pixCoord, 0).r;
-    vec3 N = V_GetWorldNormal(uNormalTex, pixCoord);
-    vec3 P = V_GetWorldPosition(vTexCoord, depth);
-
-    /* Compute light direction and the dot product of the normal and light direction */
-
-    vec3 Ldelta = uLight.position - P;
-    float Ldist = length(Ldelta);
-
-    vec3 L = (uLight.type == LIGHT_DIR) ? -uLight.direction : Ldelta / max(Ldist, 1e-4);
-    float NoL = dot(N, L);
-
-    if (NoL <= 0.0)
-    {
-        FragRadiance = vec4(0.0);
-        FragSpecular = vec4(0.0);
-        return;
-    }
-
-    /* Sample albedo and ORM buffers */
-
     vec3 albedo = texelFetch(uAlbedoTex, pixCoord, 0).rgb;
     vec4 orm = texelFetch(uOrmTex, pixCoord, 0);
 
-    /* Compute view direction and the dot product of the normal and view direction */
+    LightSurface surface;
+    surface.P = V_GetWorldPosition(vTexCoord, depth);
+    surface.depth = depth;
+    surface.N = V_GetWorldNormal(uNormalTex, pixCoord);
+    surface.V = normalize(uView.position - surface.P);
+    surface.NoV = max(dot(surface.N, surface.V), 1e-4);
+    surface.F0 = PBR_F0(orm.b, orm.w, albedo);
+    surface.roughness = orm.g;
 
-    vec3 V = normalize(uView.position - P);
-    float NoV = max(dot(N, V), 1e-4);
+    /* Accumulate all the lights */
 
-    /* Compute the halfway vector between the view and light directions */
+    vec3 diff = vec3(0.0);
+    vec3 spec = vec3(0.0);
 
-    vec3 H = normalize(V + L);
+    L_ComputeDirect(surface, vTexCoord, diff, spec);
 
-    float LoH = max(dot(L, H), 0.0);
-    float NoH = max(dot(N, H), 0.0);
-
-    /* Compute light color energy */
-
-    vec3 lightColE = uLight.color * uLight.energy;
-
-    /* Compute diffuse lighting */
-
-    vec3 diff = L_Diffuse(orm.g, NoV, NoL, LoH);
-    diff *= albedo * lightColE * (1.0 - orm.b);
-
-    /* Compute specular lighting */
-
-    vec3 F0 = PBR_F0(orm.b, orm.w, albedo);
-    vec3 spec = L_Specular(F0, orm.g, NoV, NoL, NoH, LoH);
-    spec *= lightColE * uLight.specular;
-
-    /* Compute shadow factor */
-
-    float shadow = 1.0;
-
-    if (uLight.type != LIGHT_DIR)
-    {
-        float atten = pow(1.0 - clamp(Ldist / uLight.range, 0.0, 1.0), uLight.falloff);
-        shadow *= atten;
-    }
-
-    if (uLight.type == LIGHT_SPOT)
-    {
-        float theta = dot(L, -uLight.direction);
-        float epsilon = (uLight.innerCutOff - uLight.outerCutOff);
-        shadow *= smoothstep(0.0, 1.0, (theta - uLight.outerCutOff) / epsilon);
-    }
-
-    if (uLight.shadowLayer >= 0 && uLight.shadowOpacity != 0.0 && shadow > 1e-4)
-    {
-        mat2 diskRot = L_ShadowDebandingMatrix(gl_FragCoord.xy);
-        switch (uLight.type)
-        {
-        case LIGHT_DIR:  shadow *= L_SampleShadowDir(uLight, P, depth, NoL, diskRot); break;
-        case LIGHT_SPOT: shadow *= L_SampleShadowSpot(uLight, P, NoL, diskRot); break;
-        case LIGHT_OMNI: shadow *= L_SampleShadowOmni(uLight, P, NoL, diskRot); break;
-        }
-    }
-
-    /* Compute final lighting contribution */
-
-    FragRadiance = vec4(diff * shadow, 1.0);
-    FragSpecular = vec4(spec * shadow, 1.0);
+    FragRadiance = vec4(diff * albedo * (1.0 - orm.b), 1.0);
+    FragSpecular = vec4(spec, 1.0);
 }

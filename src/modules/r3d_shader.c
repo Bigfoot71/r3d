@@ -281,7 +281,6 @@ static void bind_uniform_blocks(GLuint program)
         {"EnvBlock",        R3D_SHADER_BLOCK_SLOT_ENV},
         {"FxBlock",         R3D_SHADER_BLOCK_SLOT_FX},
         {"LightBlock",      R3D_SHADER_BLOCK_SLOT_LIGHT},
-        {"LightArrayBlock", R3D_SHADER_BLOCK_SLOT_LIGHT_ARRAY},
         {"UserBlock",       R3D_SHADER_BLOCK_SLOT_USER},
     };
 
@@ -289,6 +288,26 @@ static void bind_uniform_blocks(GLuint program)
     {
         GLuint idx = glGetUniformBlockIndex(program, BLOCKS[i].name);
         if (idx != GL_INVALID_INDEX) glUniformBlockBinding(program, idx, BLOCKS[i].slot);
+    }
+}
+
+/*
+ * Binds the samplers shared by every program to their slot.
+ */
+static void bind_shared_samplers(GLuint program)
+{
+    static const struct { const char* name; int slot; } SAMPLERS[] = {
+        {"uLightDataTex",       R3D_SHADER_SAMPLER_LIGHT_DATA},
+        {"uLightClusterTex",    R3D_SHADER_SAMPLER_LIGHT_CLUSTERS},
+        {"uLightIndexTex",      R3D_SHADER_SAMPLER_LIGHT_INDICES},
+    };
+
+    glUseProgram(program);
+
+    for (int i = 0; i < (int)R3D_ARRAY_SIZE(SAMPLERS); i++)
+    {
+        GLint loc = glGetUniformLocation(program, SAMPLERS[i].name);
+        if (loc >= 0) glUniform1i(loc, SAMPLERS[i].slot);
     }
 }
 
@@ -309,7 +328,11 @@ static GLuint load_shader(const char* vsCode, const char* fsCode)
     glDeleteShader(vs);
     glDeleteShader(fs);
 
-    if (program != 0) bind_uniform_blocks(program);
+    if (program != 0)
+    {
+        bind_uniform_blocks(program);
+        bind_shared_samplers(program);
+    }
 
     return program;
 }
@@ -910,14 +933,12 @@ bool r3d_shader_load_scene_forward(r3d_shader_custom_t* custom)
 {
     char defNumIlluminationProbes[32] = {0};
     char defNumReflectionProbes[32]   = {0};
-    char defNumLights[32]             = {0};
 
     r3d_string_format(defNumIlluminationProbes, sizeof(defNumIlluminationProbes), "MAX_ILLUMINATION_PROBES %i", R3D_SHADER_PROBE_ILLUMINATION_UBO_CAP);
     r3d_string_format(defNumReflectionProbes, sizeof(defNumReflectionProbes), "MAX_REFLECTION_PROBES %i", R3D_SHADER_PROBE_REFLECTION_UBO_CAP);
-    r3d_string_format(defNumLights, sizeof(defNumLights), "MAX_LIGHTS_FORWARD %i", R3D_SHADER_LIGHT_FORWARD_UBO_CAP);
 
-    const char* VS_DEFINES[] = {"STAGE_VERT", "FORWARD", defNumLights};
-    const char* FS_DEFINES[] = {"STAGE_FRAG", "FORWARD", defNumLights, defNumIlluminationProbes, defNumReflectionProbes};
+    const char* VS_DEFINES[] = {"STAGE_VERT", "FORWARD"};
+    const char* FS_DEFINES[] = {"STAGE_FRAG", "FORWARD", defNumIlluminationProbes, defNumReflectionProbes};
 
     const char* userCode = custom ? custom->program->userCode : NULL;
 
@@ -934,7 +955,6 @@ bool r3d_shader_load_scene_forward(r3d_shader_custom_t* custom)
     DECL_SHADER_SELECT(r3d_shader_scene_forward_t, scene, forward, custom);
     LOAD_SHADER_EX(forward, desc);
 
-    SET_UNIFORM_BUFFER(forward, LightArrayBlock, R3D_SHADER_BLOCK_SLOT_LIGHT_ARRAY);
     SET_UNIFORM_BUFFER(forward, FrameBlock, R3D_SHADER_BLOCK_SLOT_FRAME);
     SET_UNIFORM_BUFFER(forward, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
     SET_UNIFORM_BUFFER(forward, EnvBlock, R3D_SHADER_BLOCK_SLOT_ENV);
@@ -1178,14 +1198,12 @@ bool r3d_shader_load_scene_probe_forward(r3d_shader_custom_t* custom)
 {
     char defNumIlluminationProbes[32] = {0};
     char defNumReflectionProbes[32]   = {0};
-    char defNumLights[32]             = {0};
 
     r3d_string_format(defNumIlluminationProbes, sizeof(defNumIlluminationProbes), "MAX_ILLUMINATION_PROBES %i", R3D_SHADER_PROBE_ILLUMINATION_UBO_CAP);
     r3d_string_format(defNumReflectionProbes, sizeof(defNumReflectionProbes), "MAX_REFLECTION_PROBES %i", R3D_SHADER_PROBE_REFLECTION_UBO_CAP);
-    r3d_string_format(defNumLights, sizeof(defNumLights), "MAX_LIGHTS_FORWARD %i", R3D_SHADER_LIGHT_FORWARD_UBO_CAP);
 
-    const char* VS_DEFINES[] = {"STAGE_VERT", "PROBE", "PROBE_FORWARD", defNumLights};
-    const char* FS_DEFINES[] = {"STAGE_FRAG", "PROBE", "PROBE_FORWARD", defNumLights, defNumIlluminationProbes, defNumReflectionProbes};
+    const char* VS_DEFINES[] = {"STAGE_VERT", "PROBE", "PROBE_FORWARD"};
+    const char* FS_DEFINES[] = {"STAGE_FRAG", "PROBE", "PROBE_FORWARD", defNumIlluminationProbes, defNumReflectionProbes};
 
     const char* userCode = custom ? custom->program->userCode : NULL;
 
@@ -1202,7 +1220,6 @@ bool r3d_shader_load_scene_probe_forward(r3d_shader_custom_t* custom)
     DECL_SHADER_SELECT(r3d_shader_scene_probe_forward_t, scene, probeForward, custom);
     LOAD_SHADER_EX(probeForward, desc);
 
-    SET_UNIFORM_BUFFER(probeForward, LightArrayBlock, R3D_SHADER_BLOCK_SLOT_LIGHT_ARRAY);
     SET_UNIFORM_BUFFER(probeForward, FrameBlock, R3D_SHADER_BLOCK_SLOT_FRAME);
     SET_UNIFORM_BUFFER(probeForward, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
     SET_UNIFORM_BUFFER(probeForward, EnvBlock, R3D_SHADER_BLOCK_SLOT_ENV);

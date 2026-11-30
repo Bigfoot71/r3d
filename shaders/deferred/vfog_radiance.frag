@@ -64,34 +64,23 @@ float PhaseFunction_Schlick(vec3 w0, vec3 w1)
     return nom / denom;
 }
 
-// Computes the march range [tEnter, tExit] along rayDir (from rayOrigin),
-// clamped to uVFog.dist and to the light's range sphere when applicable.
-// tEnter/tExit are both 0.0 when the ray never enters the light's range
-void VFog_GetMarchRange(vec3 rayOrigin, vec3 rayDir, float maxDist, out float tEnter, out float tExit)
+// Unshadowed in-scattered light of one light at a march position, without the scattering terms
+vec3 VFog_LightScattering(Light light, bool directional, vec3 P, vec3 toCamera)
 {
-    if (uLight.type == LIGHT_DIR)
+    vec3 L = -light.direction;
+    float atten = 1.0;
+
+    if (!directional)
     {
-        tEnter = 0.0;
-        tExit = maxDist;
-        return;
+        vec3 Ldelta = light.position - P;
+        float Ldist = length(Ldelta);
+        if (Ldist >= light.range) return vec3(0.0);
+
+        L = Ldelta / max(Ldist, 1e-4);
+        atten = L_Attenuation(light, L, Ldist);
     }
 
-    vec3 toLight = uLight.position - rayOrigin;
-    float tCenter = dot(toLight, rayDir);
-    float distToRaySq = dot(toLight, toLight) - tCenter * tCenter;
-    float rangeSq = uLight.range * uLight.range;
-
-    if (distToRaySq >= rangeSq)
-    {
-        tEnter = 0.0;
-        tExit = 0.0;
-        return;
-    }
-
-    float halfChord = sqrt(rangeSq - distToRaySq);
-
-    tEnter = max(tCenter - halfChord, 0.0);
-    tExit = min(tCenter + halfChord, maxDist);
+    return light.color * light.fogEnergy * atten * PhaseFunction_Schlick(L, toCamera);
 }
 
 // ================================
@@ -108,89 +97,84 @@ void main()
     vec3 toFrag = P - uView.position;
     float fragDist = length(toFrag);
     vec3 rayDir = toFrag / max(fragDist, 1e-6);
+    vec3 toCamera = -rayDir;
 
-    float tEnter, tExit;
-    VFog_GetMarchRange(uView.position, rayDir, uVFog.dist, tEnter, tExit);
+    float rayDist = min(fragDist, uVFog.dist);
+    mat2 diskRot = L_ShadowDebandingMatrix(gl_FragCoord.xy);
 
-    tExit = min(fragDist, tExit);
-    float rayDist = tExit - tEnter;
-
-    // Early-out: this light's range sphere doesn't intersect the view ray
-    if (rayDist <= 0.0)
-    {
-        FragRadiance = vec3(0.0);
-        return;
-    }
-
-    vec3 marchPos = uView.position + rayDir * tEnter;
-    vec3 deltaStep = rayDir * uVFog.stepSize;
-    vec3 fragToCameraNorm = -rayDir; // view direction along the ray
-
-    // Jitter starting position to break up banding, adjust ray length to avoid overshooting
+    // Samples are at '(jitter + n) * stepSize' along the ray, jittered to break up banding
+    float step = uVFog.stepSize;
     float jitter = M_HashIGN(gl_FragCoord.xy);
-    marchPos += deltaStep * jitter;
-    rayDist -= uVFog.stepSize * jitter;
+
+    // Homogeneous medium, the transmittance at a distance 't' is 'exp(-sigmaT * t)'
+    float sigmaT = uVFog.scatteringDensity + uVFog.absortionDensity;
+    float transmittanceStep = exp(-sigmaT * step);
 
     vec3 radiance = vec3(0.0);
-    float transmittance = 1.0;
 
-    // Extinction coefficient and per-step transmittance factor (constant along the ray)
-    float sigmaT = uVFog.scatteringDensity + uVFog.absortionDensity;
-    float transmittanceStep = exp(-sigmaT * uVFog.stepSize);
+    /* --- Directional lights, along the whole ray --- */
 
-    // Precalculate constant terms
-    vec3 lightColor = uLight.color * uLight.energy * uLight.fogEnergy;
-    mat2 diskRot = L_ShadowDebandingMatrix(gl_FragCoord.xy);
-    bool hasShadow = uLight.shadowLayer >= 0 && uLight.shadowOpacity != 0.0;
+    int dirEnd = uLightDir.x + uLightDir.y;
 
-    // Precompute inverses used inside the loop
-    float invRange = 1.0 / max(uLight.range, 1e-4);
-    float invEpsilon = 1.0 / max(uLight.innerCutOff - uLight.outerCutOff, 1e-4);
-
-    for (float l = 0; l < rayDist; l += uVFog.stepSize)
+    for (int i = 0; i < dirEnd; i++)
     {
-        // Compute light direction and distance at each march step
-        vec3 Ldelta = uLight.position - marchPos;
-        float Ldist = length(Ldelta);
-        float invLdist = 1.0 / max(Ldist, 1e-4);
-        vec3 L = (uLight.type == LIGHT_DIR) ? -uLight.direction : Ldelta * invLdist;
+        Light light = L_GetLight(i);
+        if (light.fogEnergy == 0.0) continue;
 
-        // Shadow visibility at current march position
-        float visibility = 1.0;
-        if (hasShadow)
+        bool shadowed = (i >= uLightDir.x);
+        Shadow shadow;
+        if (shadowed) shadow = L_GetShadow(light.shadow);
+
+        float t = jitter * step;
+        float transmittance = exp(-sigmaT * t);
+
+        for (; t < rayDist; t += step)
         {
-            switch (uLight.type)
-            {
-            case LIGHT_DIR:  visibility *= L_SampleShadowDir(uLight, marchPos, depth, 1.0, diskRot); break;
-            case LIGHT_SPOT: visibility *= L_SampleShadowSpot(uLight, marchPos, 1.0, diskRot); break;
-            case LIGHT_OMNI: visibility *= L_SampleShadowOmni(uLight, marchPos, 1.0, diskRot); break;
-            }
+            vec3 marchPos = uView.position + rayDir * t;
+            vec3 Ls = VFog_LightScattering(light, true, marchPos, toCamera);
+            if (shadowed) Ls *= L_SampleShadowDir(shadow, light.range, marchPos, depth, 1.0, diskRot);
+            radiance += Ls * transmittance;
+            transmittance *= transmittanceStep;
         }
-
-        // Range attenuation (omni and spot only)
-        if (uLight.type != LIGHT_DIR)
-        {
-            float atten = pow(1.0 - clamp(Ldist * invRange, 0.0, 1.0), uLight.falloff);
-            visibility *= atten;
-        }
-
-        // Angular attenuation (spot only)
-        if (uLight.type == LIGHT_SPOT)
-        {
-            float theta = dot(L, -uLight.direction);
-            visibility *= smoothstep(0.0, 1.0, (theta - uLight.outerCutOff) * invEpsilon);
-        }
-
-        // In-scattering: phase function * scattering coefficient * incident radiance
-        float phase = PhaseFunction_Schlick(L, fragToCameraNorm);
-        vec3 Li = uVFog.scatteringDensity * uVFog.scatteringColor.rgb * phase * lightColor * visibility;
-
-        // Accumulate transmittance then integrate radiance (order matters)
-        transmittance *= transmittanceStep;
-        radiance += Li * transmittance * uVFog.stepSize;
-
-        marchPos += deltaStep;
     }
+
+    /* --- Local lights of the tile, over their chord --- */
+
+    ivec3 local = L_GetColumnLights(vTexCoord);
+    int localEnd = local.x + local.y;
+    int shadowedEnd = localEnd + local.z;
+
+    for (int i = local.x; i < shadowedEnd; i++)
+    {
+        Light light = L_GetLight(L_GetListLight(i));
+        if (light.fogEnergy == 0.0) continue;
+
+        // Chord of the light sphere along the ray
+        vec3 toLight = light.position - uView.position;
+        float tCenter = dot(toLight, rayDir);
+        float halfChord2 = light.range * light.range - (dot(toLight, toLight) - tCenter * tCenter);
+        if (halfChord2 <= 0.0) continue;
+
+        float halfChord = sqrt(halfChord2);
+        float tEnter = max(tCenter - halfChord, 0.0);
+        float tExit = min(tCenter + halfChord, rayDist);
+
+        // First sample of the jittered grid in the chord
+        float t = (ceil(tEnter / step - jitter) + jitter) * step;
+        float transmittance = exp(-sigmaT * t);
+        bool shadowed = (i >= localEnd);
+
+        for (; t < tExit; t += step)
+        {
+            vec3 marchPos = uView.position + rayDir * t;
+            vec3 Ls = VFog_LightScattering(light, false, marchPos, toCamera);
+            if (shadowed && Ls != vec3(0.0)) Ls *= L_SampleShadowLocal(light, marchPos, 1.0, diskRot);
+            radiance += Ls * transmittance;
+            transmittance *= transmittanceStep;
+        }
+    }
+
+    radiance *= uVFog.scatteringDensity * uVFog.scatteringColor.rgb * step;
 
     // Attenuate contribution on sky pixels
     FragRadiance = (depth >= uView.far) ? radiance * uVFog.skyAffect : radiance;

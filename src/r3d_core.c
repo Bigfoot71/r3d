@@ -13,11 +13,13 @@
 #include <glad.h>
 
 #include "./common/r3d_helper.h"
+#include "./common/r3d_math.h"
 
 #include "./modules/r3d_framebuffer.h"
 #include "./modules/r3d_viewport.h"
 #include "./modules/r3d_pipeline.h"
 #include "./modules/r3d_texture.h"
+#include "./modules/r3d_cluster.h"
 #include "./modules/r3d_shader.h"
 #include "./modules/r3d_render.h"
 #include "./modules/r3d_light.h"
@@ -34,7 +36,6 @@ static const int R3D_HINT_DEFAULTS[R3D_HINT_COUNT] = {
     [R3D_HINT_MESH_INDEX_BUFFER_CAPACITY]    = 131072,
     [R3D_HINT_MESH_STREAMING_CAPACITY]       = 128,
     [R3D_HINT_DRAW_CALL_CAPACITY]            = 1024,
-    [R3D_HINT_FORWARD_LIGHT_PER_MESH]        = 16,
     [R3D_HINT_PROBE_ILLUMINATION_MAX_ACTIVE] = 32,
     [R3D_HINT_PROBE_REFLECTION_MAX_ACTIVE]   = 8,
     [R3D_HINT_SHADOW_DIR_SIZE]               = 4096,
@@ -87,9 +88,6 @@ void R3D_SetHint(R3D_Hint hint, int value)
         break;
     case R3D_HINT_DRAW_CALL_CAPACITY:
         value = R3D_MAX(value, MIN_DRAW_CALLS);
-        break;
-    case R3D_HINT_FORWARD_LIGHT_PER_MESH:
-        value = R3D_CLAMP(value, 1, R3D_SHADER_LIGHT_FORWARD_UBO_CAP);
         break;
     case R3D_HINT_PROBE_ILLUMINATION_MAX_ACTIVE:
         value = R3D_CLAMP(value, 1, R3D_SHADER_PROBE_ILLUMINATION_UBO_CAP);
@@ -211,6 +209,12 @@ bool R3D_Init(void)
         return false;
     }
 
+    if (!r3d_cluster_init())
+    {
+        R3D_TRACELOG(LOG_ERROR, "Failed to init cluster module");
+        return false;
+    }
+
     if (!r3d_env_init())
     {
         R3D_TRACELOG(LOG_ERROR, "Failed to init env module");
@@ -242,6 +246,7 @@ void R3D_Close(void)
     r3d_pipeline_quit();
     r3d_render_quit();
     r3d_light_quit();
+    r3d_cluster_quit();
     r3d_env_quit();
 
     memset(&R3D, 0, sizeof(R3D));
