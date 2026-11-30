@@ -12,7 +12,7 @@ int main(void)
     SetTargetFPS(60);
 
     // Initialize R3D
-    R3D_Init(GetScreenWidth(), GetScreenHeight());
+    R3D_Init();
 
     // Create sphere mesh
     R3D_Mesh sphere = R3D_GenMeshSphere(0.5f, 32, 64);

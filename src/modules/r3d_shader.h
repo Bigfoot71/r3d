@@ -9,7 +9,7 @@
 #ifndef R3D_MODULE_SHADER_H
 #define R3D_MODULE_SHADER_H
 
-#include <r3d/r3d_core.h>
+#include <r3d/r3d_viewport.h>
 #include <r3d_config.h>
 #include <stdalign.h>
 #include <raylib.h>
@@ -437,9 +437,11 @@ typedef enum {
 typedef struct {
     alignas(8) Vector2 screenSize;
     alignas(8) Vector2 texelSize;
+    alignas(8) Vector2 targetSize;
+    alignas(8) Vector2 uvScale;
     alignas(4) float time;
     alignas(4) int32_t index;
-    alignas(4) int32_t pad0;
+    uint8_t _pad[8];
 } r3d_shader_block_frame_t;
 
 typedef struct {

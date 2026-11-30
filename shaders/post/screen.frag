@@ -50,7 +50,7 @@ uniform sampler2D uDepthTex;
 #define FAR_PLANE               uView.far
 #define RESOLUTION              uFrame.screenSize
 #define TEXEL_SIZE              uFrame.texelSize
-#define ASPECT                  uFrame.aspect
+#define ASPECT                  uView.aspect
 
 // ================================
 // Built-In: Input Variables
@@ -78,7 +78,7 @@ vec4 FetchColor(ivec2 pixCoord)
 
 vec4 SampleColor(vec2 texCoord)
 {
-    return textureLod(uSceneTex, texCoord, 0.0);
+    return textureLod(uSceneTex, F_TexCoordClamped(uSceneTex, texCoord), 0.0);
 }
 
 float FetchDepth(ivec2 pixCoord)
@@ -88,7 +88,7 @@ float FetchDepth(ivec2 pixCoord)
 
 float SampleDepth(vec2 texCoord)
 {
-    return textureLod(uDepthTex, texCoord, 0.0).r;
+    return textureLod(uDepthTex, F_TexCoordClamped(uDepthTex, texCoord), 0.0).r;
 }
 
 float FetchDepth01(ivec2 pixCoord)
@@ -99,7 +99,7 @@ float FetchDepth01(ivec2 pixCoord)
 
 float SampleDepth01(vec2 texCoord)
 {
-    float z = textureLod(uDepthTex, texCoord, 0.0).r;
+    float z = textureLod(uDepthTex, F_TexCoordClamped(uDepthTex, texCoord), 0.0).r;
     return clamp((z - uView.near) / (uView.far - uView.near), 0.0, 1.0);
 }
 

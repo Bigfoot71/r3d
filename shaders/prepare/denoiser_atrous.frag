@@ -70,7 +70,7 @@ const float WEIGHTS[8] = float[8](
 
 void main()
 {
-    ivec2 resolution = textureSize(uSourceTex, 0);
+    ivec2 resolution = ivec2(F_RegionSize(uSourceTex));
     ivec2 pixCoord = ivec2(gl_FragCoord.xy);
 
     vec3 cp = V_GetViewPosition(uDepthTex, pixCoord);

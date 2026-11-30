@@ -78,7 +78,7 @@ vec2 TapLocation(int i, float numSpiralTurns, float spin, out float rNorm)
 
 void main()
 {
-    ivec2 depthTexSize = textureSize(uDepthTex, 0);
+    ivec2 depthTexSize = ivec2(F_RegionSize(uDepthTex));
     vec2 depthTexInv = 1.0 / vec2(depthTexSize);
 
     ivec2 pixelCoord = ivec2(gl_FragCoord.xy);

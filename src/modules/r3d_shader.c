@@ -151,7 +151,7 @@ do {                                                                            
 #define SET_UNIFORM_BUFFER(shader_name, uniform, slot)                          \
 do {                                                                            \
     GLuint idx = glGetUniformBlockIndex(shader_name->id, #uniform);             \
-    glUniformBlockBinding(shader_name->id, idx, slot);                          \
+    if (idx != GL_INVALID_INDEX) glUniformBlockBinding(shader_name->id, idx, slot); \
 } while(0)                                                                      \
 
 #define UNLOAD_SHADER(shader_name)                                              \
@@ -270,6 +270,28 @@ static GLuint link_shader(GLuint vertShader, GLuint fragShader)
     return program;
 }
 
+/*
+ * Binds every built-in uniform block used by the program to its slot.
+ */
+static void bind_uniform_blocks(GLuint program)
+{
+    static const struct { const char* name; int slot; } BLOCKS[] = {
+        {"FrameBlock",      R3D_SHADER_BLOCK_SLOT_FRAME},
+        {"ViewBlock",       R3D_SHADER_BLOCK_SLOT_VIEW},
+        {"EnvBlock",        R3D_SHADER_BLOCK_SLOT_ENV},
+        {"FxBlock",         R3D_SHADER_BLOCK_SLOT_FX},
+        {"LightBlock",      R3D_SHADER_BLOCK_SLOT_LIGHT},
+        {"LightArrayBlock", R3D_SHADER_BLOCK_SLOT_LIGHT_ARRAY},
+        {"UserBlock",       R3D_SHADER_BLOCK_SLOT_USER},
+    };
+
+    for (int i = 0; i < (int)R3D_ARRAY_SIZE(BLOCKS); i++)
+    {
+        GLuint idx = glGetUniformBlockIndex(program, BLOCKS[i].name);
+        if (idx != GL_INVALID_INDEX) glUniformBlockBinding(program, idx, BLOCKS[i].slot);
+    }
+}
+
 static GLuint load_shader(const char* vsCode, const char* fsCode)
 {
     GLuint vs = compile_shader(vsCode, GL_VERTEX_SHADER);
@@ -286,6 +308,8 @@ static GLuint load_shader(const char* vsCode, const char* fsCode)
 
     glDeleteShader(vs);
     glDeleteShader(fs);
+
+    if (program != 0) bind_uniform_blocks(program);
 
     return program;
 }

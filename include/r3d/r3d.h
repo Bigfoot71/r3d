@@ -46,5 +46,6 @@
 #include "r3d_sky.h"
 #include "r3d_surface_shader.h"
 #include "r3d_utils.h"
+#include "r3d_viewport.h"
 
 #endif // R3D_H

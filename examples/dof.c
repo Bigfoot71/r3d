@@ -14,8 +14,8 @@ int main(void)
     SetTargetFPS(60);
 
     // Initialize R3D with FXAA
-    R3D_Init(GetScreenWidth(), GetScreenHeight());
-    R3D_SetAntiAliasingMode(R3D_ANTI_ALIASING_MODE_FXAA);
+    R3D_Init();
+    R3D_SetAntiAliasingMode(NULL, R3D_ANTI_ALIASING_MODE_FXAA);
 
     // Configure depth of field and background
     R3D_ENVIRONMENT_SET(background.color, BLACK);
@@ -83,7 +83,7 @@ int main(void)
         }
 
         if (IsKeyPressed(KEY_F1)) {
-            R3D_SetOutputMode(R3D_GetOutputMode() == R3D_OUTPUT_SCENE ? R3D_OUTPUT_DOF : R3D_OUTPUT_SCENE);
+            R3D_SetOutputMode(NULL, R3D_GetOutputMode(NULL) == R3D_OUTPUT_SCENE ? R3D_OUTPUT_DOF : R3D_OUTPUT_SCENE);
         }
 
         BeginDrawing();
@@ -99,7 +99,7 @@ int main(void)
             char dofText[128];
             snprintf(dofText, sizeof(dofText), "Focus Point: %.2f\nFocus Scale: %.2f\nMax Blur Size: %.2f\nDebug Mode: %d",
                 R3D_ENVIRONMENT_GET(dof.focusPoint), R3D_ENVIRONMENT_GET(dof.focusScale),
-                R3D_ENVIRONMENT_GET(dof.maxBlurSize), (R3D_GetOutputMode() == R3D_OUTPUT_SCENE));
+                R3D_ENVIRONMENT_GET(dof.maxBlurSize), (R3D_GetOutputMode(NULL) == R3D_OUTPUT_SCENE));
 
             DrawText(dofText, 10, 30, 20, (Color) {255, 255, 255, 127});
 

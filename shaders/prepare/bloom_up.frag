@@ -12,6 +12,8 @@
 
 #version 330 core
 
+#include <ubo/frame.glsl>
+
 // ================================
 // In - Varyings
 // ================================
@@ -35,8 +37,12 @@ uniform vec2 uFilterRadius;
 // Main Function
 // ================================
 
+#define TAP(uv) texture(uTexture, F_ClampTexCoord(uTexture, (uv)))
+
 void main()
 {
+    vec2 texCoord = F_TexCoord(uTexture, vTexCoord);
+
     // The filter kernel is applied with a radius, specified in texture
     // coordinates, so that the radius will vary across mip resolutions.
     float x = uFilterRadius.x;
@@ -47,17 +53,17 @@ void main()
     // d - e - f
     // g - h - i
 
-    vec3 a = texture(uTexture, vec2(vTexCoord.x - x, vTexCoord.y + y)).rgb;
-    vec3 b = texture(uTexture, vec2(vTexCoord.x,     vTexCoord.y + y)).rgb;
-    vec3 c = texture(uTexture, vec2(vTexCoord.x + x, vTexCoord.y + y)).rgb;
+    vec3 a = TAP(vec2(texCoord.x - x, texCoord.y + y)).rgb;
+    vec3 b = TAP(vec2(texCoord.x,     texCoord.y + y)).rgb;
+    vec3 c = TAP(vec2(texCoord.x + x, texCoord.y + y)).rgb;
 
-    vec3 d = texture(uTexture, vec2(vTexCoord.x - x, vTexCoord.y)).rgb;
-    vec3 e = texture(uTexture, vec2(vTexCoord.x,     vTexCoord.y)).rgb;
-    vec3 f = texture(uTexture, vec2(vTexCoord.x + x, vTexCoord.y)).rgb;
+    vec3 d = TAP(vec2(texCoord.x - x, texCoord.y)).rgb;
+    vec3 e = TAP(vec2(texCoord.x,     texCoord.y)).rgb;
+    vec3 f = TAP(vec2(texCoord.x + x, texCoord.y)).rgb;
 
-    vec3 g = texture(uTexture, vec2(vTexCoord.x - x, vTexCoord.y - y)).rgb;
-    vec3 h = texture(uTexture, vec2(vTexCoord.x,     vTexCoord.y - y)).rgb;
-    vec3 i = texture(uTexture, vec2(vTexCoord.x + x, vTexCoord.y - y)).rgb;
+    vec3 g = TAP(vec2(texCoord.x - x, texCoord.y - y)).rgb;
+    vec3 h = TAP(vec2(texCoord.x,     texCoord.y - y)).rgb;
+    vec3 i = TAP(vec2(texCoord.x + x, texCoord.y - y)).rgb;
 
     // Apply weighted distribution, by using a 3x3 tent filter:
     //  1   | 1 2 1 |

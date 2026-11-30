@@ -13,7 +13,7 @@ int main(void)
     SetTargetFPS(60);
 
     // Initialize R3D
-    R3D_Init(GetScreenWidth(), GetScreenHeight());
+    R3D_Init();
 
     // Create sphere mesh and materials
     R3D_Mesh sphere = R3D_GenMeshSphere(0.5f, 64, 64);
@@ -35,7 +35,10 @@ int main(void)
         .fovy     = 60
     };
 
-    // Current blit state
+    // Current presentation state
+    const float scales[] = {1.0f, 0.5f, 0.25f};
+    int scaleIndex = 0;
+    bool fixedSize = false;
     R3D_AspectMode aspect = R3D_ASPECT_EXPAND;
     R3D_UpscaleMode upscale = R3D_UPSCALE_NEAREST;
 
@@ -44,18 +47,32 @@ int main(void)
     {
         UpdateCamera(&camera, CAMERA_ORBITAL);
 
-        // Toggle aspect keep
+        // Cycle render scale
+        if (IsKeyPressed(KEY_S))
+        {
+            scaleIndex = (scaleIndex + 1) % 3;
+            R3D_SetRenderScale(NULL, scales[scaleIndex]);
+        }
+
+        // Toggle fixed render size
+        if (IsKeyPressed(KEY_T))
+        {
+            fixedSize = !fixedSize;
+            R3D_SetRenderSize(NULL, fixedSize ? 320 : 0, fixedSize ? 180 : 0);
+        }
+
+        // Toggle aspect keep (fixed render size only)
         if (IsKeyPressed(KEY_R))
         {
             aspect = (aspect + 1) % 2;
-            R3D_SetAspectMode(aspect);
+            R3D_SetAspectMode(NULL, aspect);
         }
 
-        // Toggle linear filtering
+        // Cycle upscale filter
         if (IsKeyPressed(KEY_F))
         {
             upscale = (upscale + 1) % 4;
-            R3D_SetUpscaleMode(upscale);
+            R3D_SetUpscaleMode(NULL, upscale);
         }
 
         BeginDrawing();
@@ -71,8 +88,16 @@ int main(void)
             R3D_End();
 
             // Draw info
-            DrawText(TextFormat("Resize mode: %s", GetAspectModeName(aspect)), 10, 10, 20, RAYWHITE);
-            DrawText(TextFormat("Filter mode: %s", GetUpscaleModeName(upscale)), 10, 40, 20, RAYWHITE);
+            if (fixedSize)
+            {
+                DrawText("[T] Render size: fixed 320x180", 10, 10, 20, RAYWHITE);
+                DrawText(TextFormat("[R] Aspect mode: %s", GetAspectModeName(aspect)), 10, 40, 20, RAYWHITE);
+            }
+            else
+            {
+                DrawText(TextFormat("[T][S] Render scale: %.2f", scales[scaleIndex]), 10, 10, 20, RAYWHITE);
+            }
+            DrawText(TextFormat("[F] Upscale filter: %s", GetUpscaleModeName(upscale)), 10, 70, 20, RAYWHITE);
 
         EndDrawing();
     }

@@ -11,6 +11,8 @@
 
 #version 330 core
 
+#include <ubo/frame.glsl>
+
 noperspective in vec2 vTexCoord;
 
 uniform sampler2D uSourceTex;
@@ -40,23 +42,24 @@ vec4 SampleBicubic(sampler2D tex, vec2 uv)
     vec2 tc12 = (tc + w2 / w12) * texel;
 
     vec4 c = vec4(0.0);
-    c += textureLod(tex, vec2(tc0.x,  tc0.y),  0.0) * w0.x  * w0.y;
-    c += textureLod(tex, vec2(tc12.x, tc0.y),  0.0) * w12.x * w0.y;
-    c += textureLod(tex, vec2(tc3.x,  tc0.y),  0.0) * w3.x  * w0.y;
+    c += textureLod(tex, F_ClampTexCoord(tex, vec2(tc0.x,  tc0.y)), 0.0) * w0.x  * w0.y;
+    c += textureLod(tex, F_ClampTexCoord(tex, vec2(tc12.x, tc0.y)), 0.0) * w12.x * w0.y;
+    c += textureLod(tex, F_ClampTexCoord(tex, vec2(tc3.x,  tc0.y)), 0.0) * w3.x  * w0.y;
 
-    c += textureLod(tex, vec2(tc0.x,  tc12.y), 0.0) * w0.x  * w12.y;
-    c += textureLod(tex, vec2(tc12.x, tc12.y), 0.0) * w12.x * w12.y;
-    c += textureLod(tex, vec2(tc3.x,  tc12.y), 0.0) * w3.x  * w12.y;
+    c += textureLod(tex, F_ClampTexCoord(tex, vec2(tc0.x,  tc12.y)), 0.0) * w0.x  * w12.y;
+    c += textureLod(tex, F_ClampTexCoord(tex, vec2(tc12.x, tc12.y)), 0.0) * w12.x * w12.y;
+    c += textureLod(tex, F_ClampTexCoord(tex, vec2(tc3.x,  tc12.y)), 0.0) * w3.x  * w12.y;
 
-    c += textureLod(tex, vec2(tc0.x,  tc3.y),  0.0) * w0.x  * w3.y;
-    c += textureLod(tex, vec2(tc12.x, tc3.y),  0.0) * w12.x * w3.y;
-    c += textureLod(tex, vec2(tc3.x,  tc3.y),  0.0) * w3.x  * w3.y;
+    c += textureLod(tex, F_ClampTexCoord(tex, vec2(tc0.x,  tc3.y)), 0.0) * w0.x  * w3.y;
+    c += textureLod(tex, F_ClampTexCoord(tex, vec2(tc12.x, tc3.y)), 0.0) * w12.x * w3.y;
+    c += textureLod(tex, F_ClampTexCoord(tex, vec2(tc3.x,  tc3.y)), 0.0) * w3.x  * w3.y;
 
     return c;
 }
 
 void main()
 {
-    FragColor = SampleBicubic(uSourceTex, vTexCoord);
-    gl_FragDepth = texture(uDepthTex, vTexCoord).r;
+    FragColor = SampleBicubic(uSourceTex, F_TexCoord(uSourceTex, vTexCoord));
+    ivec2 pixCoord = clamp(ivec2(vTexCoord * uFrame.screenSize), ivec2(0), ivec2(uFrame.screenSize) - 1);
+    gl_FragDepth = texelFetch(uDepthTex, pixCoord, 0).r;
 }

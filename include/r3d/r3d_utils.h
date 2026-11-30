@@ -10,6 +10,7 @@
 #define R3D_UTILS_H
 
 #include "./r3d_platform.h"
+#include "./r3d_viewport.h"
 #include <raylib.h>
 
 /**
@@ -63,10 +64,13 @@ R3DAPI Texture2D R3D_GetNormalTexture(void);
  * This texture stores octahedral-compressed normals using two 16-bit per-channel RG components.
  *
  * @note You can find the decoding functions in 'shaders/include/math.glsl'.
+ * @note The texture has the size of the viewport capacity, only the part
+ *       matching the last render size is valid.
  *
+ * @param viewport Viewport to get the buffer from, NULL for the default one.
  * @return The normal buffer texture.
  */
-R3DAPI Texture2D R3D_GetBufferNormal(void);
+R3DAPI Texture2D R3D_GetBufferNormal(const R3D_Viewport* viewport);
 
 /**
  * @brief Retrieves the final depth buffer.
@@ -77,9 +81,13 @@ R3DAPI Texture2D R3D_GetBufferNormal(void);
  * The texture is intended for post-processing effects outside of R3D
  * that require access to linear depth information.
  *
+ * @note The texture has the size of the viewport capacity, only the part
+ *       matching the last render size is valid.
+ *
+ * @param viewport Viewport to get the buffer from, NULL for the default one.
  * @return The final depth buffer texture (R16, linear depth).
  */
-R3DAPI Texture2D R3D_GetBufferDepth(void);
+R3DAPI Texture2D R3D_GetBufferDepth(const R3D_Viewport* viewport);
 
 // ----------------------------------------
 // UTILS: Camera Matrices Retrieval Functions

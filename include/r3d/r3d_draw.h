@@ -13,6 +13,7 @@
 #include "./r3d_instance.h"
 #include "./r3d_platform.h"
 #include "./r3d_lighting.h"
+#include "./r3d_viewport.h"
 #include "./r3d_camera.h"
 #include "./r3d_model.h"
 #include "./r3d_decal.h"
@@ -23,27 +24,6 @@
  * @defgroup Draw
  * @{
  */
-
-// ========================================
-// STRUCT TYPES
-// ========================================
-
-/**
- * @brief Describes an R3D rendering view.
- *
- * A view defines the camera and output area used for a single rendering
- * session. It combines an R3D camera, an optional render target and an optional
- * viewport inside that target.
- *
- * If `target` is zero-initialized, rendering is directed to the default
- * framebuffer. If `viewport.width` or `viewport.height` is less than or equal
- * to zero, the full target size is used.
- */
-typedef struct R3D_View {
-    R3D_Camera camera;      ///< Camera used for this view.
-    RenderTexture target;   ///< Render target. Zero-initialized means screen/backbuffer.
-    Rectangle viewport;     ///< Viewport inside the target. If width or height <= 0, the full target is used.
-} R3D_View;
 
 // ========================================
 // PUBLIC API
@@ -79,23 +59,21 @@ R3DAPI void R3D_Begin(Camera3D camera);
 R3DAPI void R3D_BeginEx(R3D_Camera camera);
 
 /**
- * @brief Begins a rendering session using a complete R3D view descriptor.
+ * @brief Begins a rendering session with full control over the output.
  *
- * This is the advanced entry point. It allows the caller to specify the camera,
- * render target and viewport used for the rendering session.
+ * The camera is used as-is, including its near/far clipping planes and layer mask.
  *
- * The view camera is used as-is, including its near/far clipping planes and
- * layer mask. If the camera was created from a raylib Camera3D using
- * `R3D_CameraFromRL()`, its near/far planes come from the current rlgl culling
- * distances because raylib cameras do not store those values directly.
+ * The scene is rendered into the given viewport, at a render size derived from
+ * the output rectangle and the viewport settings, then presented into
+ * `outputRect` of `target` during R3D_End().
  *
- * Use this function for render-to-texture workflows, custom viewports,
- * multipass rendering, editor views, minimaps, probes or any case where the
- * default framebuffer is not enough.
- *
- * @param view View descriptor used to render the scene.
+ * @param viewport Viewport to render with, NULL for the default one.
+ * @param camera Camera used to render the scene.
+ * @param target Render target, zero-initialized for the default framebuffer.
+ * @param outputRect Area of the target to present into (top-left origin),
+ *                   zero width or height for the whole target.
  */
-R3DAPI void R3D_BeginPro(R3D_View view);
+R3DAPI void R3D_BeginPro(R3D_Viewport* viewport, R3D_Camera camera, RenderTexture target, Rectangle outputRect);
 
 /**
  * @brief Ends the current rendering session.

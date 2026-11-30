@@ -56,7 +56,7 @@
 // INTERNAL FUNCTIONS
 // ========================================
 
-static void update_view_state(R3D_View view);
+static void update_view_state(R3D_Camera camera, Rectangle outputRect);
 static void upload_light_array_block_for_mesh(const r3d_render_call_t* call, bool shadow);
 static void upload_frame_block(void);
 static void upload_view_block(void);
@@ -118,20 +118,24 @@ void R3D_Begin(Camera3D camera)
 
 void R3D_BeginEx(R3D_Camera camera)
 {
-    R3D_View view = {
-        .camera = camera,
-        .viewport = {0},
-        .target = {0},
-    };
-
-    R3D_BeginPro(view);
+    R3D_BeginPro(NULL, camera, (RenderTexture) {0}, (Rectangle) {0});
 }
 
-void R3D_BeginPro(R3D_View view)
+void R3D_BeginPro(R3D_Viewport* viewport, R3D_Camera camera, RenderTexture target, Rectangle outputRect)
 {
+    if (R3D.viewport != NULL)
+    {
+        R3D_TRACELOG(LOG_WARNING, "R3D_Begin*() called while already rendering, call R3D_End() first");
+        return;
+    }
+
     rlDrawRenderBatchActive();
-    update_view_state(view);
-    R3D.screen = view.target;
+
+    R3D.viewport = R3D_VIEWPORT(viewport);
+    R3D.screen = target;
+
+    update_view_state(camera, outputRect);
+
     r3d_env_probe_clear();
     r3d_render_clear();
     r3d_light_clear();
@@ -139,6 +143,15 @@ void R3D_BeginPro(R3D_View view)
 
 void R3D_End(void)
 {
+    if (R3D.viewport == NULL)
+    {
+        R3D_TRACELOG(LOG_WARNING, "R3D_End() called without R3D_Begin*()");
+        return;
+    }
+
+    const R3D_ViewportSettings* settings = &R3D.viewport->settings;
+    r3d_target_use_set(R3D.viewport->targets, R3D.renderWidth, R3D.renderHeight);
+
     r3d_render_prepare_drawing(); // bind global VAO
 
     /* --- Invalidates OpenGL cache and save some infos --- */
@@ -287,7 +300,7 @@ void R3D_End(void)
 
     sceneTarget = pass_post_screen(R3D_SCREEN_SHADER_STAGE_OUTPUT, sceneTarget);
 
-    switch (R3D.aaMode)
+    switch (settings->antiAliasingMode)
     {
     case R3D_ANTI_ALIASING_MODE_FXAA:
         sceneTarget = pass_post_fxaa(sceneTarget);
@@ -301,7 +314,7 @@ void R3D_End(void)
 
     sceneTarget = pass_post_screen(R3D_SCREEN_SHADER_STAGE_FINAL, sceneTarget);
 
-    switch (R3D.outputMode)
+    switch (settings->outputMode)
     {
     case R3D_OUTPUT_SCENE:    blit_to_screen(r3d_target_swap_scene(sceneTarget)); break;
     case R3D_OUTPUT_ALBEDO:   visualize_to_screen(R3D_TARGET_ALBEDO); break;
@@ -321,6 +334,10 @@ void R3D_End(void)
 
     r3d_stack_reset(R3D.stack);
     cleanup_after_render();
+
+    R3D.viewport->lastRenderTime = GetTime();
+    R3D.viewport->frameIndex++;
+    R3D.viewport = NULL;
 }
 
 void R3D_BeginCluster(BoundingBox aabb)
@@ -629,63 +646,29 @@ void R3D_DrawDecalInstancedPro(R3D_Decal decal, R3D_InstanceBuffer instances, in
 // INTERNAL FUNCTIONS
 // ========================================
 
-static inline bool view_has_target(RenderTexture target)
+static Rectangle resolve_output_rect(RenderTexture target, Rectangle rect)
 {
-    return target.id != 0 && target.texture.id != 0;
+    if (rect.width > 0.0f && rect.height > 0.0f) return rect;
+
+    bool hasTarget = (target.id != 0 && target.texture.id != 0);
+    int w = hasTarget ? target.texture.width : GetRenderWidth();
+    int h = hasTarget ? target.texture.height : GetRenderHeight();
+
+    return (Rectangle) {0.0f, 0.0f, (float)R3D_MAX(w, 1), (float)R3D_MAX(h, 1)};
 }
 
-static void view_get_target_size(RenderTexture target, int* width, int* height)
+static Rectangle fit_aspect(Rectangle rect, double aspect)
 {
-    if (view_has_target(target))
-    {
-        *width  = target.texture.width;
-        *height = target.texture.height;
-    }
-    else
-    {
-        *width  = GetRenderWidth();
-        *height = GetRenderHeight();
-    }
-
-    if (*width  <= 0) *width  = 1;
-    if (*height <= 0) *height = 1;
-}
-
-static Rectangle view_resolve_viewport(R3D_View view)
-{
-    int targetW = 1;
-    int targetH = 1;
-
-    view_get_target_size(view.target, &targetW, &targetH);
-
-    if (view.viewport.width <= 0.0f || view.viewport.height <= 0.0f)
-    {
-        return (Rectangle) {
-            0.0f,
-            0.0f,
-            (float)targetW,
-            (float)targetH
-        };
-    }
-
-    return view.viewport;
-}
-
-static Rectangle view_fit_aspect(Rectangle rect, double aspect)
-{
-    if (rect.width <= 0.0f || rect.height <= 0.0f || aspect <= 0.0)
-    {
-        return rect;
-    }
-
     double rectAspect = (double)rect.width / (double)rect.height;
 
-    if (aspect > rectAspect) {
+    if (aspect > rectAspect)
+    {
         float newH = (float)((double)rect.width / aspect);
         rect.y += (rect.height - newH) * 0.5f;
         rect.height = newH;
     }
-    else {
+    else
+    {
         float newW = (float)((double)rect.height * aspect);
         rect.x += (rect.width - newW) * 0.5f;
         rect.width = newW;
@@ -694,48 +677,72 @@ static Rectangle view_fit_aspect(Rectangle rect, double aspect)
     return rect;
 }
 
-static Rectangle view_resolve_present_rect(R3D_View view)
+/*
+ * Resolves the render size, the presented area and the projection aspect from the viewport settings.
+ * The render size is limited to the capacity, keeping its aspect.
+ */
+static void resolve_render_size(Rectangle output, int* outW, int* outH, Rectangle* outPresent, double* outAspect)
 {
-    Rectangle viewport = view_resolve_viewport(view);
+    R3D_Viewport* viewport = R3D.viewport;
+    const R3D_ViewportSettings* settings = &viewport->settings;
 
-    switch (R3D.aspectMode)
+    double outputAspect = (double)output.width / (double)output.height;
+    float w = 0.0f, h = 0.0f;
+
+    if (settings->renderWidth > 0 && settings->renderHeight > 0)
     {
-    case R3D_ASPECT_KEEP:
+        w = (float)settings->renderWidth;
+        h = (float)settings->renderHeight;
+
+        bool keep = (settings->aspectMode == R3D_ASPECT_KEEP);
+        *outAspect = keep ? (double)w / (double)h : outputAspect;
+        *outPresent = keep ? fit_aspect(output, *outAspect) : output;
+    }
+    else
     {
-        int srcW = 1;
-        int srcH = 1;
+        float scale = (settings->renderScale > 0.0f) ? settings->renderScale : 1.0f;
+        w = output.width * scale;
+        h = output.height * scale;
 
-        r3d_target_get_resolution(&srcW, &srcH, 0);
-
-        if (srcW <= 0) srcW = 1;
-        if (srcH <= 0) srcH = 1;
-
-        double srcAspect = (double)srcW / (double)srcH;
-        return view_fit_aspect(viewport, srcAspect);
+        *outAspect = outputAspect;
+        *outPresent = output;
     }
 
-    case R3D_ASPECT_EXPAND:
-    default:
-        return viewport;
+    int capW = viewport->targets->capW;
+    int capH = viewport->targets->capH;
+
+    if (w > capW || h > capH)
+    {
+        float f = fminf(capW / w, capH / h);
+        w *= f;
+        h *= f;
+
+        if (!viewport->clampWarned)
+        {
+            R3D_TRACELOG(LOG_WARNING, "Render size exceeds the viewport capacity (%dx%d), it will be reduced", capW, capH);
+            viewport->clampWarned = true;
+        }
     }
+
+    *outW = R3D_CLAMP((int)(w + 0.5f), 1, capW);
+    *outH = R3D_CLAMP((int)(h + 0.5f), 1, capH);
 }
 
-void update_view_state(R3D_View view)
+void update_view_state(R3D_Camera camera, Rectangle outputRect)
 {
-    Rectangle viewport = view_resolve_present_rect(view);
+    Rectangle output = resolve_output_rect(R3D.screen, outputRect);
 
+    Rectangle present = {0};
     double aspect = 1.0;
-    if (viewport.height > 0.0f)
-    {
-        aspect = (double)viewport.width / (double)viewport.height;
-    }
 
-    Matrix matView = R3D_GetCameraView(view.camera);
-    Matrix matProj = R3D_GetCameraProjection(view.camera, aspect);
+    resolve_render_size(output, &R3D.renderWidth, &R3D.renderHeight, &present, &aspect);
+
+    Matrix matView = R3D_GetCameraView(camera);
+    Matrix matProj = R3D_GetCameraProjection(camera, aspect);
     Matrix matViewProj = MatrixMultiply(matView, matProj);
 
-    R3D.viewState.camera = view.camera;
-    R3D.viewState.viewport = viewport;
+    R3D.viewState.camera = camera;
+    R3D.viewState.outputRect = present;
     R3D.viewState.frustum = R3D_ComputeFrustum(matViewProj);
     R3D.viewState.view = matView;
     R3D.viewState.proj = matProj;
@@ -805,13 +812,19 @@ void upload_light_array_block_for_mesh(const r3d_render_call_t* call, bool shado
 
 void upload_frame_block(void)
 {
-    static int frameIndex = 0;
+    int capW = 0, capH = 0;
+    r3d_target_get_capacity(&capW, &capH, 0);
+
+    float renderW = (float)R3D_TARGET_RENDER_W;
+    float renderH = (float)R3D_TARGET_RENDER_H;
 
     r3d_shader_block_frame_t frame = {
-        .screenSize = (Vector2) {(float)R3D_TARGET_SIZE_W, (float)R3D_TARGET_SIZE_H},
-        .texelSize = (Vector2) {R3D_TARGET_TEXEL_W, R3D_TARGET_TEXEL_H},
-        .time = (float)GetTime(),
-        .index = frameIndex++,
+        .screenSize = (Vector2) {renderW, renderH},
+        .texelSize  = (Vector2) {1.0f / renderW, 1.0f / renderH},
+        .targetSize = (Vector2) {(float)capW, (float)capH},
+        .uvScale    = (Vector2) {renderW / capW, renderH / capH},
+        .time       = (float)GetTime(),
+        .index      = R3D.viewport->frameIndex,
     };
 
     r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_FRAME, &frame, false);
@@ -821,15 +834,15 @@ void upload_view_block(void)
 {
     r3d_shader_block_view_t view = {
         .position = R3D.viewState.camera.position,
-        .view = MatrixTranspose(R3D.viewState.view),
-        .invView = MatrixTranspose(R3D.viewState.invView),
-        .proj = MatrixTranspose(R3D.viewState.proj),
-        .invProj = MatrixTranspose(R3D.viewState.invProj),
+        .view     = MatrixTranspose(R3D.viewState.view),
+        .invView  = MatrixTranspose(R3D.viewState.invView),
+        .proj     = MatrixTranspose(R3D.viewState.proj),
+        .invProj  = MatrixTranspose(R3D.viewState.invProj),
         .viewProj = MatrixTranspose(R3D.viewState.viewProj),
         .projMode = R3D.viewState.camera.projection,
-        .aspect = (float)R3D.viewState.aspect,
-        .near = (float)R3D.viewState.camera.nearPlane,
-        .far = (float)R3D.viewState.camera.farPlane,
+        .aspect   = (float)R3D.viewState.aspect,
+        .near     = (float)R3D.viewState.camera.nearPlane,
+        .far      = (float)R3D.viewState.camera.farPlane,
     };
 
     r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_VIEW, &view, false);
@@ -927,7 +940,7 @@ void upload_fx_block(void)
 
     if (env->ssr.enabled)
     {
-        block.uSsr.maxLevel      = r3d_target_get_num_levels(R3D_TARGET_SSR) - 1;
+        block.uSsr.maxLevel      = r3d_target_get_region_max_level(R3D_TARGET_SSR) - r3d_target_get_min_level(R3D_TARGET_SSR);
         block.uSsr.maxIterations = env->ssr.maxIterations;
         block.uSsr.thickness     = env->ssr.thickness;
         block.uSsr.edgeFade      = env->ssr.edgeFade;
@@ -1835,7 +1848,7 @@ void pass_prepare_pyramid(void)
 
     R3D_SHADER_USE(prepare.pyramid);
 
-    int maxLevel = r3d_target_get_max_level(R3D_TARGET_DEPTH);
+    int maxLevel = r3d_target_get_region_max_level(R3D_TARGET_DEPTH);
 
     for (int iDst = 1; iDst <= maxLevel; iDst++)
     {
@@ -2067,7 +2080,7 @@ r3d_target_t pass_prepare_ssr(void)
     r3d_driver_set_depth_func(GL_GREATER);
 
     int minLevel = r3d_target_get_min_level(R3D_TARGET_SSR);
-    int maxLevel = r3d_target_get_max_level(R3D_TARGET_SSR);
+    int maxLevel = r3d_target_get_region_max_level(R3D_TARGET_SSR);
 
     /* --- Calculate SSR --- */
 
@@ -2147,7 +2160,7 @@ void pass_deferred_lights(void)
     R3D_LIGHT_FOR_EACH_VISIBLE(light)
     {
         // Set scissors rect
-        r3d_rect_t dst = r3d_light_screen_rect(light, R3D_TARGET_SIZE_W, R3D_TARGET_SIZE_H);
+        r3d_rect_t dst = r3d_light_screen_rect(light, R3D_TARGET_RENDER_W, R3D_TARGET_RENDER_H);
         r3d_driver_set_scissor(dst.x, dst.y, dst.w, dst.h);
 
         // Send light data to the GPU
@@ -2179,7 +2192,7 @@ void pass_deferred_lights(void)
 
     /* --- Reset undesired states --- */
 
-    r3d_driver_set_scissor(0, 0, R3D_TARGET_SIZE_W, R3D_TARGET_SIZE_H);
+    r3d_driver_set_scissor(0, 0, R3D_TARGET_RENDER_W, R3D_TARGET_RENDER_H);
     r3d_driver_disable(GL_SCISSOR_TEST);
 }
 
@@ -2235,7 +2248,8 @@ void pass_deferred_compose(r3d_target_t sceneTarget, r3d_target_t ssrSource)
     R3D_SHADER_BIND_SAMPLER(deferred.compose, uOrmTex, r3d_target_get_level(R3D_TARGET_ORM, 0));
     R3D_SHADER_BIND_SAMPLER(deferred.compose, uSsrTex, R3D_TEXTURE_SELECT(r3d_target_get_or_null(ssrSource), BLANK));
 
-    R3D_SHADER_SET_FLOAT(deferred.compose, uSsrNumLevels, (float)r3d_target_get_num_levels(R3D_TARGET_SSR));
+    int ssrNumLevels = r3d_target_get_region_max_level(R3D_TARGET_SSR) - r3d_target_get_min_level(R3D_TARGET_SSR) + 1;
+    R3D_SHADER_SET_FLOAT(deferred.compose, uSsrNumLevels, (float)ssrNumLevels);
 
     R3D_RENDER_SCREEN();
 }
@@ -2290,7 +2304,9 @@ void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
     {
         if (light->fogEnergy == 0.0f) continue;
 
-        r3d_rect_t dst = r3d_light_screen_rect(light, R3D_TARGET_SIZE_W / 2, R3D_TARGET_SIZE_H / 2);
+        int halfW = 0, halfH = 0;
+        r3d_target_get_resolution(&halfW, &halfH, 1);
+        r3d_rect_t dst = r3d_light_screen_rect(light, halfW, halfH);
         r3d_driver_set_scissor(dst.x, dst.y, dst.w, dst.h);
 
         r3d_shader_block_light_t data = {
@@ -2318,7 +2334,7 @@ void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
         R3D_RENDER_SCREEN();
     }
 
-    r3d_driver_set_scissor(0, 0, R3D_TARGET_SIZE_W, R3D_TARGET_SIZE_H);
+    r3d_driver_set_scissor(0, 0, R3D_TARGET_RENDER_W, R3D_TARGET_RENDER_H);
     r3d_driver_disable(GL_SCISSOR_TEST);
 
     /* --- Compose radiance to the scene --- */
@@ -2481,7 +2497,7 @@ r3d_target_t pass_post_bloom(r3d_target_t sceneTarget)
     /* --- Compute mip count to sample --- */
 
     int minLevel = r3d_target_get_min_level(R3D_TARGET_BLOOM);
-    int maxLevel = r3d_target_get_max_level(R3D_TARGET_BLOOM);
+    int maxLevel = r3d_target_get_region_max_level(R3D_TARGET_BLOOM);
 
     maxLevel = (int)(Lerp((float)(minLevel + 1), (float)(maxLevel), R3D.environment.bloom.levels) + 0.5f);
 
@@ -2555,6 +2571,7 @@ r3d_target_t pass_post_auto_exposure(r3d_target_t sceneTarget)
     /* --- Build log-luminance pyramid --- */
 
     R3D_TARGET_BIND_CLEAR(1, false, R3D_TARGET_LUMINANCE);
+    r3d_target_set_viewport_full(1); // the scene region is stretched over the whole texture for glGenerateMipmap
 
     R3D_SHADER_USE(prepare.luminance);
     R3D_SHADER_BIND_SAMPLER(prepare.luminance, uSourceTex, sceneSourceID);
@@ -2577,13 +2594,18 @@ r3d_target_t pass_post_auto_exposure(r3d_target_t sceneTarget)
 
     float exposureCompLog = autoExposure->exposureCompensation * R3D_LOG2;
 
-    static r3d_target_t EXPOSURE_DST = R3D_TARGET_EXPOSURE_0;
-    static r3d_target_t EXPOSURE_SRC = R3D_TARGET_EXPOSURE_1;
+    R3D_Viewport* viewport = R3D.viewport;
+
+    r3d_target_t EXPOSURE_DST = viewport->exposureSwap ? R3D_TARGET_EXPOSURE_1 : R3D_TARGET_EXPOSURE_0;
+    r3d_target_t EXPOSURE_SRC = viewport->exposureSwap ? R3D_TARGET_EXPOSURE_0 : R3D_TARGET_EXPOSURE_1;
 
     if (!r3d_target_exists(EXPOSURE_SRC))
     {
         R3D_TARGET_BIND_CLEAR(r3d_target_get_max_level(EXPOSURE_SRC), false, EXPOSURE_SRC);
     }
+
+    // Elapsed time since the last rendering of this viewport, not of the frame
+    float deltaTime = (viewport->lastRenderTime > 0.0) ? (float)(GetTime() - viewport->lastRenderTime) : 0.0f;
 
     R3D_TARGET_BIND_CLEAR(r3d_target_get_max_level(EXPOSURE_DST), false, EXPOSURE_DST);
     R3D_SHADER_USE(prepare.exposureAdapt);
@@ -2591,7 +2613,7 @@ r3d_target_t pass_post_auto_exposure(r3d_target_t sceneTarget)
     R3D_SHADER_BIND_SAMPLER(prepare.exposureAdapt, uMeasuredLogLumTex, r3d_target_get_level(R3D_TARGET_LUMINANCE, r3d_target_get_max_level(R3D_TARGET_LUMINANCE)));
     R3D_SHADER_BIND_SAMPLER(prepare.exposureAdapt, uPrevAutoExposureTex, r3d_target_get(EXPOSURE_SRC));
 
-    R3D_SHADER_SET_FLOAT(prepare.exposureAdapt, uDeltaTime, GetFrameTime());
+    R3D_SHADER_SET_FLOAT(prepare.exposureAdapt, uDeltaTime, deltaTime);
     R3D_SHADER_SET_FLOAT(prepare.exposureAdapt, uMinLogLum, minLogLum);
     R3D_SHADER_SET_FLOAT(prepare.exposureAdapt, uMaxLogLum, maxLogLum);
     R3D_SHADER_SET_FLOAT(prepare.exposureAdapt, uSpeedUp, speedUp);
@@ -2601,6 +2623,7 @@ r3d_target_t pass_post_auto_exposure(r3d_target_t sceneTarget)
     R3D_RENDER_SCREEN();
 
     R3D_SWAP(r3d_target_t, EXPOSURE_DST, EXPOSURE_SRC);
+    viewport->exposureSwap = !viewport->exposureSwap;
 
     /* --- Apply exposure --- */
 
@@ -2647,10 +2670,12 @@ r3d_target_t pass_post_output(r3d_target_t sceneTarget)
 
 r3d_target_t pass_post_fxaa(r3d_target_t sceneTarget)
 {
-    R3D_TARGET_BIND_AND_SWAP_SCENE(sceneTarget);
-    R3D_SHADER_USE(post.fxaa[R3D.aaPreset]);
+    R3D_AntiAliasingPreset preset = R3D.viewport->settings.antiAliasingPreset;
 
-    R3D_SHADER_BIND_SAMPLER(post.fxaa[R3D.aaPreset], uSceneTex, r3d_target_get(sceneTarget));
+    R3D_TARGET_BIND_AND_SWAP_SCENE(sceneTarget);
+    R3D_SHADER_USE(post.fxaa[preset]);
+
+    R3D_SHADER_BIND_SAMPLER(post.fxaa[preset], uSceneTex, r3d_target_get(sceneTarget));
     R3D_RENDER_SCREEN();
 
     return sceneTarget;
@@ -2658,6 +2683,8 @@ r3d_target_t pass_post_fxaa(r3d_target_t sceneTarget)
 
 r3d_target_t pass_post_smaa(r3d_target_t sceneTarget)
 {
+    R3D_AntiAliasingPreset preset = R3D.viewport->settings.antiAliasingPreset;
+
     r3d_target_t sceneSource = r3d_target_swap_scene(sceneTarget);
 
     /* --- Clear previous content --- */
@@ -2681,9 +2708,9 @@ r3d_target_t pass_post_smaa(r3d_target_t sceneTarget)
     r3d_driver_set_stencil_op(GL_KEEP, GL_KEEP, GL_REPLACE);
 
     R3D_TARGET_BIND_LOAD(0, true, R3D_TARGET_SMAA_EDGES);
-    R3D_SHADER_USE(prepare.smaaEdgeDetection[R3D.aaPreset]);
+    R3D_SHADER_USE(prepare.smaaEdgeDetection[preset]);
 
-    R3D_SHADER_BIND_SAMPLER(prepare.smaaEdgeDetection[R3D.aaPreset], uSceneTex, r3d_target_get(sceneSource));
+    R3D_SHADER_BIND_SAMPLER(prepare.smaaEdgeDetection[preset], uSceneTex, r3d_target_get(sceneSource));
 
     R3D_RENDER_SCREEN();
 
@@ -2693,11 +2720,11 @@ r3d_target_t pass_post_smaa(r3d_target_t sceneTarget)
     r3d_driver_set_stencil_op(GL_KEEP, GL_KEEP, GL_KEEP);
 
     R3D_TARGET_BIND_LOAD(0, true, R3D_TARGET_SMAA_BLEND);
-    R3D_SHADER_USE(prepare.smaaBlendingWeights[R3D.aaPreset]);
+    R3D_SHADER_USE(prepare.smaaBlendingWeights[preset]);
 
-    R3D_SHADER_BIND_SAMPLER(prepare.smaaBlendingWeights[R3D.aaPreset], uEdgesTex, r3d_target_get(R3D_TARGET_SMAA_EDGES));
-    R3D_SHADER_BIND_SAMPLER(prepare.smaaBlendingWeights[R3D.aaPreset], uAreaTex, r3d_texture_get(R3D_TEXTURE_SMAA_AREA));
-    R3D_SHADER_BIND_SAMPLER(prepare.smaaBlendingWeights[R3D.aaPreset], uSearchTex, r3d_texture_get(R3D_TEXTURE_SMAA_SEARCH));
+    R3D_SHADER_BIND_SAMPLER(prepare.smaaBlendingWeights[preset], uEdgesTex, r3d_target_get(R3D_TARGET_SMAA_EDGES));
+    R3D_SHADER_BIND_SAMPLER(prepare.smaaBlendingWeights[preset], uAreaTex, r3d_texture_get(R3D_TEXTURE_SMAA_AREA));
+    R3D_SHADER_BIND_SAMPLER(prepare.smaaBlendingWeights[preset], uSearchTex, r3d_texture_get(R3D_TEXTURE_SMAA_SEARCH));
 
     R3D_RENDER_SCREEN();
 
@@ -2706,63 +2733,46 @@ r3d_target_t pass_post_smaa(r3d_target_t sceneTarget)
     r3d_driver_disable(GL_STENCIL_TEST);
 
     R3D_TARGET_BIND_AND_SWAP_SCENE(sceneTarget);
-    R3D_SHADER_USE(post.smaa[R3D.aaPreset]);
+    R3D_SHADER_USE(post.smaa[preset]);
 
-    R3D_SHADER_BIND_SAMPLER(post.smaa[R3D.aaPreset], uSceneTex, r3d_target_get(sceneTarget));
-    R3D_SHADER_BIND_SAMPLER(post.smaa[R3D.aaPreset], uBlendTex, r3d_target_get(R3D_TARGET_SMAA_BLEND));
+    R3D_SHADER_BIND_SAMPLER(post.smaa[preset], uSceneTex, r3d_target_get(sceneTarget));
+    R3D_SHADER_BIND_SAMPLER(post.smaa[preset], uBlendTex, r3d_target_get(R3D_TARGET_SMAA_BLEND));
 
     R3D_RENDER_SCREEN();
 
     return sceneTarget;
 }
 
+/*
+ * Presented area in GL window coordinates (bottom-left origin).
+ */
+static void get_present_rect(int* x, int* y, int* w, int* h)
+{
+    int targetH = R3D.screen.id ? R3D.screen.texture.height : GetRenderHeight();
+    Rectangle rect = R3D.viewState.outputRect;
+
+    *x = (int)(rect.x + 0.5f);
+    *w = (int)(rect.width + 0.5f);
+    *h = (int)(rect.height + 0.5f);
+    *y = targetH - (int)(rect.y + 0.5f) - *h;
+}
+
 void blit_to_screen(r3d_target_t source)
 {
-    if (!r3d_target_exists(source))
-    {
-        // TODO: Put a log
-        return;
-    }
+    if (!r3d_target_exists(source)) return;
 
-    GLuint dstId = R3D.screen.id;
+    const R3D_ViewportSettings* settings = &R3D.viewport->settings;
 
-    int targetW = dstId ? R3D.screen.texture.width  : GetRenderWidth();
-    int targetH = dstId ? R3D.screen.texture.height : GetRenderHeight();
-
-    if (targetW <= 0) targetW = 1;
-    if (targetH <= 0) targetH = 1;
-
-    Rectangle viewport = R3D.viewState.viewport;
-
-    int dstX = (int)(viewport.x + 0.5f);
-    int dstY = (int)(viewport.y + 0.5f);
-    int dstW = (int)(viewport.width + 0.5f);
-    int dstH = (int)(viewport.height + 0.5f);
-
-    if (dstW <= 0 || dstH <= 0)
-    {
-        // TODO: Put a log
-        return;
-    }
-
-    int glDstY = targetH - dstY - dstH;
-    int srcW = 0;
-    int srcH = 0;
-
-    r3d_target_get_resolution(&srcW, &srcH, 0);
-
-    if (srcW <= 0 || srcH <= 0)
-    {
-        // TODO: Put a log
-        return;
-    }
+    int dstX = 0, dstY = 0, dstW = 0, dstH = 0;
+    get_present_rect(&dstX, &dstY, &dstW, &dstH);
+    if (dstW <= 0 || dstH <= 0) return;
 
     int dstSq = dstW * dstH;
-    int srcSq = srcW * srcH;
+    int srcSq = R3D_TARGET_RENDER_W * R3D_TARGET_RENDER_H;
     int sign = (dstSq > srcSq) - (dstSq < srcSq);
 
-    glBindFramebuffer(GL_FRAMEBUFFER, dstId);
-    glViewport(dstX, glDstY, dstW, dstH);
+    glBindFramebuffer(GL_FRAMEBUFFER, R3D.screen.id);
+    glViewport(dstX, dstY, dstW, dstH);
 
     r3d_driver_enable(GL_DEPTH_TEST);
     r3d_driver_disable(GL_BLEND);
@@ -2772,7 +2782,7 @@ void blit_to_screen(r3d_target_t source)
 
     if (sign > 0)
     {
-        switch (R3D.upscaleMode)
+        switch (settings->upscaleMode)
         {
         case R3D_UPSCALE_NEAREST:
             R3D_SHADER_USE(blit.commonNearest);
@@ -2804,7 +2814,7 @@ void blit_to_screen(r3d_target_t source)
     }
     else if (sign < 0)
     {
-        switch (R3D.downscaleMode)
+        switch (settings->downscaleMode)
         {
         case R3D_DOWNSCALE_NEAREST:
             R3D_SHADER_USE(blit.commonNearest);
@@ -2822,12 +2832,14 @@ void blit_to_screen(r3d_target_t source)
             R3D_SHADER_USE(blit.downRgss);
             R3D_SHADER_SET_VEC2(blit.downRgss, uDestTexel, (Vector2) {1.0f / dstW, 1.0f / dstH});
             R3D_SHADER_BIND_SAMPLER(blit.downRgss, uSourceTex, r3d_target_get(source));
+            R3D_SHADER_BIND_SAMPLER(blit.downRgss, uDepthTex, r3d_target_get_depth_buffer());
             R3D_RENDER_SCREEN();
             break;
         case R3D_DOWNSCALE_PDSS:
             R3D_SHADER_USE(blit.downPdss);
             R3D_SHADER_SET_VEC2(blit.downPdss, uDestTexel, (Vector2) {1.0f / dstW, 1.0f / dstH});
             R3D_SHADER_BIND_SAMPLER(blit.downPdss, uSourceTex, r3d_target_get(source));
+            R3D_SHADER_BIND_SAMPLER(blit.downPdss, uDepthTex, r3d_target_get_depth_buffer());
             R3D_RENDER_SCREEN();
             break;
         default:
@@ -2845,45 +2857,23 @@ void blit_to_screen(r3d_target_t source)
 
 void visualize_to_screen(r3d_target_t source)
 {
-    if (!r3d_target_exists(source))
-    {
-        // TODO: Put a log
-        return;
-    }
+    if (!r3d_target_exists(source)) return;
+
+    int dstX = 0, dstY = 0, dstW = 0, dstH = 0;
+    get_present_rect(&dstX, &dstY, &dstW, &dstH);
+    if (dstW <= 0 || dstH <= 0) return;
 
     GLuint dstId = R3D.screen.id;
-    int dstW = dstId ? R3D.screen.texture.width  : GetRenderWidth();
-    int dstH = dstId ? R3D.screen.texture.height : GetRenderHeight();
-
-    int dstX = 0, dstY = 0;
-    if (R3D.aspectMode == R3D_ASPECT_KEEP)
-    {
-        float srcRatio = (float)R3D_TARGET_SIZE_W / R3D_TARGET_SIZE_H;
-        float dstRatio = (float)dstW / dstH;
-        if (srcRatio > dstRatio)
-        {
-            int newH = (int)(dstW / srcRatio + 0.5f);
-            dstY = (dstH - newH) / 2;
-            dstH = newH;
-        }
-        else
-        {
-            int newW = (int)(dstH * srcRatio + 0.5f);
-            dstX = (dstW - newW) / 2;
-            dstW = newW;
-        }
-    }
-
     glBindFramebuffer(GL_FRAMEBUFFER, dstId);
     glViewport(dstX, dstY, dstW, dstH);
 
     R3D_SHADER_USE(post.visualizer);
-    R3D_SHADER_SET_INT(post.visualizer, uOutputMode, R3D.outputMode);
+    R3D_SHADER_SET_INT(post.visualizer, uOutputMode, R3D.viewport->settings.outputMode);
     R3D_SHADER_BIND_SAMPLER(post.visualizer, uSourceTex, r3d_target_get(source));
 
     R3D_RENDER_SCREEN();
 
-    r3d_target_blit(-1, true, dstId, dstX, dstY, dstW, dstH, false);
+    r3d_target_blit(R3D_TARGET_INVALID, true, dstId, dstX, dstY, dstW, dstH, false);
 }
 
 void cleanup_after_render(void)

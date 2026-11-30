@@ -69,9 +69,9 @@ const vec2 DISK[8] = vec2[8](
 
 void main()
 {
-    ivec2 resolution = textureSize(uSourceTex, 0);
+    ivec2 resolution = ivec2(F_RegionSize(uSourceTex));
     ivec2 pixCoord = ivec2(gl_FragCoord.xy);
-    vec2 invRes = 1.0 / vec2(resolution);
+    vec2 invTexSize = 1.0 / vec2(textureSize(uSourceTex, 0));
 
     vec3 cp = V_GetViewPosition(uDepthTex, pixCoord); 
     vec3 cn = V_GetViewNormal(uNormalTex, pixCoord);
@@ -86,11 +86,11 @@ void main()
         ivec2 iSampleCoord = ivec2(gl_FragCoord.xy + offset);
 
         if (OFFSCREEN(iSampleCoord, resolution)) continue;
-        vec2 fSampleCoord = (gl_FragCoord.xy + offset) * invRes;
+        vec2 fSampleCoord = (gl_FragCoord.xy + offset) * invTexSize;
 
         vec3 sp = V_GetViewPosition(uDepthTex, iSampleCoord);
         vec3 sn = V_GetViewNormal(uNormalTex, iSampleCoord);
-        vec4 sc = textureLod(uSourceTex, fSampleCoord, 0);
+        vec4 sc = textureLod(uSourceTex, F_ClampTexCoord(uSourceTex, fSampleCoord), 0);
 
         float planeDist = dot(sp - cp, cn);
         float normalDiff = 1.0 - dot(cn, sn);

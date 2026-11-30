@@ -12,6 +12,8 @@
 
 #version 330 core
 
+#include <ubo/frame.glsl>
+
 // ================================
 // Includes
 // ================================
@@ -64,8 +66,12 @@ vec3 Prefilter(vec3 col)
 // Main Function
 // ================================
 
+#define TAP(uv) texture(uTexture, F_ClampTexCoord(uTexture, (uv)))
+
 void main()
 {
+    vec2 texCoord = F_TexCoord(uTexture, vTexCoord);
+
     float x = uTexelSize.x;
     float y = uTexelSize.y;
 
@@ -76,22 +82,22 @@ void main()
     // - l - m -
     // g - h - i
 
-    vec3 a = texture(uTexture, vec2(vTexCoord.x - 2*x, vTexCoord.y + 2*y)).rgb;
-    vec3 b = texture(uTexture, vec2(vTexCoord.x,       vTexCoord.y + 2*y)).rgb;
-    vec3 c = texture(uTexture, vec2(vTexCoord.x + 2*x, vTexCoord.y + 2*y)).rgb;
+    vec3 a = TAP(vec2(texCoord.x - 2*x, texCoord.y + 2*y)).rgb;
+    vec3 b = TAP(vec2(texCoord.x,       texCoord.y + 2*y)).rgb;
+    vec3 c = TAP(vec2(texCoord.x + 2*x, texCoord.y + 2*y)).rgb;
 
-    vec3 d = texture(uTexture, vec2(vTexCoord.x - 2*x, vTexCoord.y)).rgb;
-    vec3 e = texture(uTexture, vec2(vTexCoord.x,       vTexCoord.y)).rgb;
-    vec3 f = texture(uTexture, vec2(vTexCoord.x + 2*x, vTexCoord.y)).rgb;
+    vec3 d = TAP(vec2(texCoord.x - 2*x, texCoord.y)).rgb;
+    vec3 e = TAP(vec2(texCoord.x,       texCoord.y)).rgb;
+    vec3 f = TAP(vec2(texCoord.x + 2*x, texCoord.y)).rgb;
 
-    vec3 g = texture(uTexture, vec2(vTexCoord.x - 2*x, vTexCoord.y - 2*y)).rgb;
-    vec3 h = texture(uTexture, vec2(vTexCoord.x,       vTexCoord.y - 2*y)).rgb;
-    vec3 i = texture(uTexture, vec2(vTexCoord.x + 2*x, vTexCoord.y - 2*y)).rgb;
+    vec3 g = TAP(vec2(texCoord.x - 2*x, texCoord.y - 2*y)).rgb;
+    vec3 h = TAP(vec2(texCoord.x,       texCoord.y - 2*y)).rgb;
+    vec3 i = TAP(vec2(texCoord.x + 2*x, texCoord.y - 2*y)).rgb;
 
-    vec3 j = texture(uTexture, vec2(vTexCoord.x - x, vTexCoord.y + y)).rgb;
-    vec3 k = texture(uTexture, vec2(vTexCoord.x + x, vTexCoord.y + y)).rgb;
-    vec3 l = texture(uTexture, vec2(vTexCoord.x - x, vTexCoord.y - y)).rgb;
-    vec3 m = texture(uTexture, vec2(vTexCoord.x + x, vTexCoord.y - y)).rgb;
+    vec3 j = TAP(vec2(texCoord.x - x, texCoord.y + y)).rgb;
+    vec3 k = TAP(vec2(texCoord.x + x, texCoord.y + y)).rgb;
+    vec3 l = TAP(vec2(texCoord.x - x, texCoord.y - y)).rgb;
+    vec3 m = TAP(vec2(texCoord.x + x, texCoord.y - y)).rgb;
 
     if (uFirstPass)
     {

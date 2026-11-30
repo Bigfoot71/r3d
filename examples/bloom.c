@@ -13,7 +13,7 @@ int main(void)
     SetTargetFPS(60);
 
     // Initialize R3D
-    R3D_Init(GetScreenWidth(), GetScreenHeight());
+    R3D_Init();
 
     // Setup bloom and tonemapping
     R3D_ENVIRONMENT_SET(tonemap.mode, R3D_TONEMAP_ACES);

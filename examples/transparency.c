@@ -8,7 +8,7 @@ int main(void)
     SetTargetFPS(60);
 
     // Initialize R3D
-    R3D_Init(GetScreenWidth(), GetScreenHeight());
+    R3D_Init();
 
     // Create cube model
     R3D_Mesh cube = R3D_GenMeshCube(1, 1, 1);

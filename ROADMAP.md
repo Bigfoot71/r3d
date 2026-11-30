@@ -21,7 +21,7 @@
 * [ ] **Work on a more efficient method for illumination probes**
   This could use spherical harmonics, or simply the same approach with fewer iterations. It will depend on what proves feasible.
 
-* [ ] **Adding an optional scene context system**
+* [X] **Adding an optional scene context system**
   See this discussion for more details: https://github.com/Bigfoot71/r3d/discussions/288
 
 *Note: This version will mainly focus on preparatory work for the official R3D release.*

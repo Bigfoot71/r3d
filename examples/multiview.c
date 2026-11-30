@@ -8,7 +8,12 @@ int main(void)
     SetTargetFPS(60);
 
     // Initialize R3D
-    R3D_Init(GetScreenWidth(), GetScreenHeight());
+    R3D_Init();
+
+    // Second viewport for the right view, so each view keeps its own history
+    int capW = 0, capH = 0;
+    R3D_GetViewportCapacity(NULL, &capW, &capH);
+    R3D_Viewport* viewport = R3D_LoadViewport(capW, capH);
 
     // Create meshes
     R3D_Mesh plane = R3D_GenMeshPlane(1000, 1000, 1, 1);
@@ -46,19 +51,16 @@ int main(void)
         float hw = (float)GetScreenWidth()/2;
         float h = (float)GetScreenHeight();
 
-        R3D_View view0 = {.camera = cam0, .viewport = {0,  0, hw, h}};
-        R3D_View view1 = {.camera = cam1, .viewport = {hw, 0, hw, h}};
-
         BeginDrawing();
             ClearBackground(RAYWHITE);
 
-            R3D_BeginPro(view0);
+            R3D_BeginPro(NULL, cam0, (RenderTexture) {0}, (Rectangle) {0, 0, hw, h});
                 R3D_PushLightEx(light, shadow, false);
                 R3D_DrawMesh(plane, material, (Vector3) {0, -0.5f, 0}, 1.0f);
                 R3D_DrawMesh(sphere, material, Vector3Zero(), 1.0f);
             R3D_End();
 
-            R3D_BeginPro(view1);
+            R3D_BeginPro(viewport, cam1, (RenderTexture) {0}, (Rectangle) {hw, 0, hw, h});
                 R3D_PushLightEx(light, shadow, false);
                 R3D_DrawMesh(plane, material, (Vector3) {0, -0.5f, 0}, 1.0f);
                 R3D_DrawMesh(sphere, material, Vector3Zero(), 1.0f);
@@ -70,6 +72,7 @@ int main(void)
     // Cleanup
     R3D_UnloadMesh(sphere);
     R3D_UnloadMesh(plane);
+    R3D_UnloadViewport(viewport);
     R3D_Close();
 
     CloseWindow();

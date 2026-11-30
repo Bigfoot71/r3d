@@ -44,7 +44,7 @@ uniform sampler2D uDepthTex;
 
 vec2 CellCount(int level)
 {
-    return vec2(textureSize(uDepthTex, level));
+    return F_RegionSize(uDepthTex, level);
 }
 
 float FetchCellK(ivec2 cellIndex, int level)
@@ -181,7 +181,7 @@ void main()
         return;
     }
 
-    ivec2 hitPixCoord = ivec2(result.uv * vec2(textureSize(uDepthTex, 0)));
+    ivec2 hitPixCoord = ivec2(result.uv * F_RegionSize(uDepthTex));
     float hitLinearDepth = texelFetch(uDepthTex, hitPixCoord, 0).r;
     if (hitLinearDepth >= uView.far)
     {

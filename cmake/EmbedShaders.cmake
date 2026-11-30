@@ -1,5 +1,11 @@
 find_program(PYTHON_EXECUTABLE python3 REQUIRED)
 
+# Includes are resolved by the processor, any change must regenerate the shaders using them
+file(GLOB_RECURSE R3D_SHADER_INCLUDES CONFIGURE_DEPENDS
+    "${R3D_ROOT_PATH}/shaders/include/*"
+    "${R3D_ROOT_PATH}/shaders/external/*"
+)
+
 function(process_shader shader_file output_file_var generated_dir)
     get_filename_component(shader_name "${shader_file}" NAME)
     set(output_file "${generated_dir}/shaders/${shader_name}.h")
@@ -15,7 +21,7 @@ function(process_shader shader_file output_file_var generated_dir)
                 --file "${CMAKE_CURRENT_BINARY_DIR}/shader_${shader_name}.tmp" 
                 --name "${shader_name}" --mode text "${output_file}"
         COMMAND ${CMAKE_COMMAND} -E remove "${CMAKE_CURRENT_BINARY_DIR}/shader_${shader_name}.tmp"
-        DEPENDS "${shader_file}"
+        DEPENDS "${shader_file}" ${R3D_SHADER_INCLUDES} "${R3D_ROOT_PATH}/scripts/glsl_processor.py"
         COMMENT "Processing shader: ${shader_file}"
         VERBATIM
     )

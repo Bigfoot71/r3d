@@ -8,6 +8,8 @@
 
 #version 330 core
 
+#include <ubo/frame.glsl>
+
 noperspective in vec2 vTexCoord;
 
 uniform sampler2D uSceneTex;
@@ -22,7 +24,7 @@ void main()
     // One way to completely eliminate this bleeding is to use texelFetch but this creates a blocky pixelated look.
 
     vec4 sharp = texelFetch(uSceneTex, ivec2(gl_FragCoord), 0);
-    vec4 blur = texture(uBlurTex, vTexCoord);
+    vec4 blur = texture(uBlurTex, F_TexCoordClamped(uBlurTex, vTexCoord));
 
     FragColor = vec4(mix(blur.rgb, sharp.rgb, blur.a), sharp.a);
 }

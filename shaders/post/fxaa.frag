@@ -47,13 +47,30 @@
 #   define FXAA_SUBPIX               1.00
 #endif
 
-#include "../external/Fxaa3_11.h"
-
 // ================================
 // Includes
 // ================================
 
 #include <ubo/frame.glsl>
+
+// FXAA samples through textureLod/textureLodOffset, they are redirected to
+// clamped versions so that its edge searches stay inside the rendered region
+
+vec4 FxaaClampedLod(sampler2D tex, vec2 p, float lod)
+{
+    return textureLod(tex, F_ClampTexCoord(tex, p), lod);
+}
+
+vec4 FxaaClampedLodOffset(sampler2D tex, vec2 p, float lod, ivec2 offset)
+{
+    return textureLod(tex, F_ClampTexCoord(tex, p + vec2(offset) / vec2(textureSize(tex, 0))), lod);
+}
+
+#define textureLod FxaaClampedLod
+#define textureLodOffset FxaaClampedLodOffset
+#include "../external/Fxaa3_11.h"
+#undef textureLod
+#undef textureLodOffset
 
 // ================================
 // In - Varyings
@@ -79,20 +96,24 @@ uniform sampler2D uSceneTex;
 
 void main()
 {
+    // FXAA works in texture space
+    vec2 texCoord = F_TexCoord(uSceneTex, vTexCoord);
+    vec2 texelSize = 1.0 / uFrame.targetSize;
+
     vec4 fxaaConsolePosPos = FxaaFloat4(
-        vTexCoord - (0.5 * uFrame.texelSize),
-        vTexCoord + (0.5 * uFrame.texelSize)
+        texCoord - (0.5 * texelSize),
+        texCoord + (0.5 * texelSize)
     );
 
     vec4 dummy = vec4(0.0);
 
     vec4 aa = FxaaPixelShader(
-        vTexCoord,                  // pos
+        texCoord,                   // pos
         fxaaConsolePosPos,          // fxaaConsolePosPos
         uSceneTex,                  // tex
         uSceneTex,                  // fxaaConsole360TexExpBiasNegOne
         uSceneTex,                  // fxaaConsole360TexExpBiasNegTwo
-        uFrame.texelSize,           // fxaaQualityRcpFrame
+        texelSize,                  // fxaaQualityRcpFrame
         vec4(0.0),                  // fxaaConsoleRcpFrameOpt
         vec4(0.0),                  // fxaaConsoleRcpFrameOpt2
         vec4(0.0),                  // fxaaConsole360RcpFrameOpt2

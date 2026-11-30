@@ -14,7 +14,7 @@ int main(void)
     SetTargetFPS(60);
 
     // Initialize R3D
-    R3D_Init(GetScreenWidth(), GetScreenHeight());
+    R3D_Init();
     R3D_SetTextureFilter(TEXTURE_FILTER_POINT);
     R3D_SetTextureWrap(TEXTURE_WRAP_REPEAT);
 

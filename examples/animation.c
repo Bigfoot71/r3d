@@ -12,8 +12,8 @@ int main(void)
     SetTargetFPS(60);
 
     // Initialize R3D with FXAA
-    R3D_Init(GetScreenWidth(), GetScreenHeight());
-    R3D_SetAntiAliasingMode(R3D_ANTI_ALIASING_MODE_FXAA);
+    R3D_Init();
+    R3D_SetAntiAliasingMode(NULL, R3D_ANTI_ALIASING_MODE_FXAA);
 
     // Setup environment sky
     R3D_Cubemap cubemap = R3D_LoadCubemap(RESOURCES_PATH "panorama/indoor.hdr", R3D_CUBEMAP_LAYOUT_AUTO_DETECT);
