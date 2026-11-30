@@ -28,6 +28,7 @@
 // Includes
 // ================================
 
+#include <ubo/frame.glsl>
 #include <lib/math.glsl>
 
 // ================================
@@ -55,7 +56,7 @@ uniform int uOutputMode;
 
 void main()
 {
-    FragColor = texture(uSourceTex, vTexCoord);
+    FragColor = texture(uSourceTex, F_TexCoordClamped(uSourceTex, vTexCoord));
 
     switch (uOutputMode)
     {

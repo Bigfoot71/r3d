@@ -12,7 +12,7 @@ int main(void)
     SetTargetFPS(60);
 
     // Initialize R3D
-    R3D_Init(GetScreenWidth(), GetScreenHeight());
+    R3D_Init();
 
     // Setup environment
     R3D_ENVIRONMENT_SET(ambient.color, (Color){40, 40, 40, 255});

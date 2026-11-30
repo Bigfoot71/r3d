@@ -12,7 +12,7 @@ int main(void)
     SetTargetFPS(60);
 
     // Initialize R3D
-    R3D_Init(GetScreenWidth(), GetScreenHeight());
+    R3D_Init();
 
     // Post-processing setup
     R3D_ENVIRONMENT_SET(bloom.mode, R3D_BLOOM_MIX);
@@ -86,15 +86,15 @@ int main(void)
         // Swtich anti aliasing mode
         if (IsKeyPressed(KEY_F))
         {
-            R3D_AntiAliasingMode aaMode = R3D_GetAntiAliasingMode();
-            R3D_SetAntiAliasingMode((aaMode + 1) % 3);
+            R3D_AntiAliasingMode aaMode = R3D_GetAntiAliasingMode(NULL);
+            R3D_SetAntiAliasingMode(NULL, (aaMode + 1) % 3);
         }
 
         // Swtich anti aliasing preset
         if (IsKeyPressed(KEY_G))
         {
-            R3D_AntiAliasingPreset aaPreset = R3D_GetAntiAliasingPreset();
-            R3D_SetAntiAliasingPreset((aaPreset + 1) % R3D_ANTI_ALIASING_PRESET_COUNT);
+            R3D_AntiAliasingPreset aaPreset = R3D_GetAntiAliasingPreset(NULL);
+            R3D_SetAntiAliasingPreset(NULL, (aaPreset + 1) % R3D_ANTI_ALIASING_PRESET_COUNT);
         }
 
         // Swtich tonemapping
@@ -140,7 +140,7 @@ int main(void)
             DrawText(tonemapText, GetScreenWidth() - MeasureText(tonemapText, 20) - 10, 10, 20, LIME);
 
             // Display anti aliasing mode
-            R3D_AntiAliasingMode aaMode = R3D_GetAntiAliasingMode();
+            R3D_AntiAliasingMode aaMode = R3D_GetAntiAliasingMode(NULL);
             const char* aaModeText = "";
             switch (aaMode)
             {
@@ -152,7 +152,7 @@ int main(void)
             DrawText(aaModeText, 10, GetScreenHeight() - 30, 20, LIME);
 
             // Display anti aliasing preset
-            R3D_AntiAliasingPreset aaPreset = R3D_GetAntiAliasingPreset();
+            R3D_AntiAliasingPreset aaPreset = R3D_GetAntiAliasingPreset(NULL);
             const char* aaPresetText = "";
             switch (aaPreset)
             {

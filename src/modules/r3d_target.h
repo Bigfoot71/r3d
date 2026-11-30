@@ -76,10 +76,8 @@ typedef enum {
 // HELPER MACROS
 // ========================================
 
-#define R3D_TARGET_SIZE_W   R3D_MOD_TARGET.resW
-#define R3D_TARGET_SIZE_H   R3D_MOD_TARGET.resH
-#define R3D_TARGET_TEXEL_W  R3D_MOD_TARGET.txlW
-#define R3D_TARGET_TEXEL_H  R3D_MOD_TARGET.txlH
+#define R3D_TARGET_RENDER_W R3D_MOD_TARGET.renderW
+#define R3D_TARGET_RENDER_H R3D_MOD_TARGET.renderH
 
 #define R3D_TARGET_BIND_CLEAR(level, depth, ...)                        \
     r3d_target_bind_clear(                                              \
@@ -130,23 +128,33 @@ typedef struct {
 } r3d_target_state_t;
 
 // ========================================
+// TARGET SET STRUCTURE
+// ========================================
+
+/*
+ * Complete set of targets owned by a viewport.
+ * Every target is allocated at the set capacity, only the rendered region is used.
+ */
+typedef struct {
+    r3d_target_fbo_t fbo[R3D_TARGET_MAX_FRAMEBUFFERS];  //< FBO combination cache, generated as needed during bind
+    int fboCount;                                       //< Number of FBOs created
+
+    r3d_target_state_t targetStates[R3D_TARGET_COUNT];  //< Sampling levels of each target
+    GLuint targetTextures[R3D_TARGET_COUNT];            //< Texture of each target
+    bool targetLoaded[R3D_TARGET_COUNT];                //< Whether each target is allocated
+
+    GLuint depthTexture;    //< Internal HW depth buffer
+    int capW, capH;         //< Allocated size of level 0
+} r3d_target_set_t;
+
+// ========================================
 // MODULE STATE
 // ========================================
 
 extern struct r3d_mod_target {
-
-    r3d_target_fbo_t fbo[R3D_TARGET_MAX_FRAMEBUFFERS];  //< FBO combination cache. FBOs are automatically generated as needed during bind
-    int currentFbo;                                     //< Cache index of currently bound FBO, -1 if none bound. Reset via `r3d_target_invalidate_cache()`
-    int fboCount;                                       //< Number of FBOs created
-
-    r3d_target_state_t targetStates[R3D_TARGET_COUNT];  //< Array of target states
-    GLuint targetTextures[R3D_TARGET_COUNT];            //< Array of target IDs (textures)
-    bool targetLoaded[R3D_TARGET_COUNT];                //< Indicates whether the targets have been allocated
-
-    GLuint depthTexture;        //< Internal HW depth buffer
-    uint32_t resW, resH;        //< Full internal resolution
-    float txlW, txlH;           //< Size of a texel for full resolution
-
+    r3d_target_set_t* set;  //< Currently used set
+    int currentFbo;         //< Index of the bound FBO in the current set, -1 if none
+    int renderW, renderH;   //< Rendered region of level 0
 } R3D_MOD_TARGET;
 
 // ========================================
@@ -157,7 +165,7 @@ extern struct r3d_mod_target {
  * Module initialization function.
  * Called once during `R3D_Init()`
  */
-bool r3d_target_init(int resW, int resH);
+bool r3d_target_init(void);
 
 /*
  * Module deinitialization function.
@@ -166,11 +174,26 @@ bool r3d_target_init(int resW, int resH);
 void r3d_target_quit(void);
 
 /*
- * Resizes the internal resolution.
- * Performs a reallocation of all targets already allocated.
- * Ignore the operation if the new resolution is identical to the one already defined.
+ * Creates a target set with the given capacity (rounded up to a multiple of 16).
+ * Targets are allocated on first use.
  */
-void r3d_target_resize(uint32_t resW, uint32_t resH);
+r3d_target_set_t* r3d_target_create_set(int capW, int capH);
+
+/*
+ * Destroys a target set and all its targets.
+ */
+void r3d_target_destroy_set(r3d_target_set_t* set);
+
+/*
+ * Makes the set current and defines the rendered region of level 0.
+ * The region must fit in the set capacity.
+ */
+void r3d_target_use_set(r3d_target_set_t* set, int renderW, int renderH);
+
+/*
+ * Returns the texture of a target in the given set, or 0 if not allocated.
+ */
+GLuint r3d_target_get_from_set(const r3d_target_set_t* set, r3d_target_t target);
 
 /*
  * Returns the minimum virtual mip level for the target.
@@ -191,12 +214,23 @@ int r3d_target_get_max_level(r3d_target_t target);
 int r3d_target_get_num_levels(r3d_target_t target);
 
 /*
- * Returns the internal resolution for the specified mip level.
+ * Returns the last virtual mip level covered by the rendered region.
+ * Passes walking a mip chain should stop there rather than at the allocated maximum.
+ */
+int r3d_target_get_region_max_level(r3d_target_t target);
+
+/*
+ * Returns the size of the rendered region for the specified mip level.
  */
 void r3d_target_get_resolution(int* w, int* h, int level);
 
 /*
- * Returns the texel size for the specified mip level.
+ * Returns the allocated size for the specified mip level.
+ */
+void r3d_target_get_capacity(int* w, int* h, int level);
+
+/*
+ * Returns the texel size of the allocated textures (UV space) for the specified mip level.
  */
 Vector2 r3d_target_get_texel_size(int level);
 
@@ -226,9 +260,14 @@ void r3d_target_bind_clear(const r3d_target_t* targets, int count, int level, bo
 void r3d_target_bind_load(const r3d_target_t* targets, int count, int level, bool depth);
 
 /*
- * Sets the viewport according to the specified level.
+ * Sets the viewport to the rendered region of the specified level.
  */
 void r3d_target_set_viewport(int level);
+
+/*
+ * Sets the viewport to the whole allocated texture of the specified level.
+ */
+void r3d_target_set_viewport_full(int level);
 
 /*
  * Changes the mip level of the currently bound FBO.
@@ -302,7 +341,7 @@ GLuint r3d_target_get_all_levels(r3d_target_t target);
 GLuint r3d_target_get_depth_buffer(void);
 
 /*
- * Blits the provided targets to the specified FBO.
+ * Blits the rendered region of the provided target to the specified FBO.
  * Supports blitting with only a depth target.
  */
 void r3d_target_blit(r3d_target_t target, bool depth, GLuint dstFbo, int dstX, int dstY, int dstW, int dstH, bool linear);

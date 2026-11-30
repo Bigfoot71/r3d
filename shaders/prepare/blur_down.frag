@@ -11,19 +11,25 @@
 
 #version 330 core
 
+#include <ubo/frame.glsl>
+
 noperspective in vec2 vTexCoord;
 uniform sampler2D uSourceTex;       //< Up level
 out vec4 FragColor;
 
+#define TAP(uv) texture(uSourceTex, F_ClampTexCoord(uSourceTex, (uv)))
+
 void main()
 {
+    vec2 texCoord = F_TexCoord(uSourceTex, vTexCoord);
+
     vec2 halfPixel = 0.5 / vec2(textureSize(uSourceTex, 0));
 
-    vec4 sum = texture(uSourceTex, vTexCoord) * 4.0;
-    sum += texture(uSourceTex, vTexCoord - halfPixel.xy);
-    sum += texture(uSourceTex, vTexCoord + halfPixel.xy);
-    sum += texture(uSourceTex, vTexCoord + vec2(halfPixel.x, -halfPixel.y));
-    sum += texture(uSourceTex, vTexCoord - vec2(halfPixel.x, -halfPixel.y));
+    vec4 sum = TAP(texCoord) * 4.0;
+    sum += TAP(texCoord - halfPixel.xy);
+    sum += TAP(texCoord + halfPixel.xy);
+    sum += TAP(texCoord + vec2(halfPixel.x, -halfPixel.y));
+    sum += TAP(texCoord - vec2(halfPixel.x, -halfPixel.y));
 
     FragColor = sum / 8.0;
 }

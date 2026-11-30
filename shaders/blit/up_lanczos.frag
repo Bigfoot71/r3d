@@ -11,6 +11,8 @@
 
 #version 330 core
 
+#include <ubo/frame.glsl>
+
 #define M_PI  3.1415926535897931
 #define M_HPI 1.5707963267948966
 
@@ -48,18 +50,18 @@ vec4 SampleLanczos(sampler2D tex, vec2 texCoord)
     dy *= texel;
     tc *= texel;
 
-    vec3 c10 = textureLod(tex, tc - dy, 0.0).rgb;
-    vec3 c20 = textureLod(tex, tc + dx - dy, 0.0).rgb;
-    vec3 c01 = textureLod(tex, tc - dx, 0.0).rgb;
-    vec3 c11 = textureLod(tex, tc, 0.0).rgb;
-    vec3 c21 = textureLod(tex, tc + dx, 0.0).rgb;
-    vec3 c31 = textureLod(tex, tc + 2.0 * dx, 0.0).rgb;
-    vec3 c02 = textureLod(tex, tc - dx + dy, 0.0).rgb;
-    vec3 c12 = textureLod(tex, tc + dy, 0.0).rgb;
-    vec3 c22 = textureLod(tex, tc + dx + dy, 0.0).rgb;
-    vec3 c32 = textureLod(tex, tc + 2.0 * dx + dy, 0.0).rgb;
-    vec3 c13 = textureLod(tex, tc + 2.0 * dy, 0.0).rgb;
-    vec3 c23 = textureLod(tex, tc + dx + 2.0 * dy, 0.0).rgb;
+    vec3 c10 = textureLod(tex, F_ClampTexCoord(tex, tc - dy), 0.0).rgb;
+    vec3 c20 = textureLod(tex, F_ClampTexCoord(tex, tc + dx - dy), 0.0).rgb;
+    vec3 c01 = textureLod(tex, F_ClampTexCoord(tex, tc - dx), 0.0).rgb;
+    vec3 c11 = textureLod(tex, F_ClampTexCoord(tex, tc), 0.0).rgb;
+    vec3 c21 = textureLod(tex, F_ClampTexCoord(tex, tc + dx), 0.0).rgb;
+    vec3 c31 = textureLod(tex, F_ClampTexCoord(tex, tc + 2.0 * dx), 0.0).rgb;
+    vec3 c02 = textureLod(tex, F_ClampTexCoord(tex, tc - dx + dy), 0.0).rgb;
+    vec3 c12 = textureLod(tex, F_ClampTexCoord(tex, tc + dy), 0.0).rgb;
+    vec3 c22 = textureLod(tex, F_ClampTexCoord(tex, tc + dx + dy), 0.0).rgb;
+    vec3 c32 = textureLod(tex, F_ClampTexCoord(tex, tc + 2.0 * dx + dy), 0.0).rgb;
+    vec3 c13 = textureLod(tex, F_ClampTexCoord(tex, tc + 2.0 * dy), 0.0).rgb;
+    vec3 c23 = textureLod(tex, F_ClampTexCoord(tex, tc + dx + 2.0 * dy), 0.0).rgb;
 
     vec3 color =
         w[0][1] * c10 + w[0][2] * c20 +
@@ -77,6 +79,7 @@ vec4 SampleLanczos(sampler2D tex, vec2 texCoord)
 
 void main()
 {
-    FragColor = SampleLanczos(uSourceTex, vTexCoord);
-    gl_FragDepth = texture(uDepthTex, vTexCoord).r;
+    FragColor = SampleLanczos(uSourceTex, F_TexCoord(uSourceTex, vTexCoord));
+    ivec2 pixCoord = clamp(ivec2(vTexCoord * uFrame.screenSize), ivec2(0), ivec2(uFrame.screenSize) - 1);
+    gl_FragDepth = texelFetch(uDepthTex, pixCoord, 0).r;
 }

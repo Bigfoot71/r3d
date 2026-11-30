@@ -12,6 +12,7 @@
 // Includes
 // ================================
 
+#include <ubo/frame.glsl>
 #include <ubo/fx.glsl>
 
 // ================================
@@ -39,8 +40,8 @@ uniform sampler2D uBloomTex;
 
 void main()
 {
-    vec4 scene = texture(uSceneTex, vTexCoord);
-    vec3 bloom = texture(uBloomTex, vTexCoord).rgb;
+    vec4 scene = texelFetch(uSceneTex, ivec2(gl_FragCoord.xy), 0);
+    vec3 bloom = texture(uBloomTex, F_TexCoordClamped(uBloomTex, vTexCoord)).rgb;
 
     vec3 color = scene.rgb;
 

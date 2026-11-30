@@ -12,7 +12,7 @@ int main(void)
     SetTargetFPS(60);
 
     // Initialize R3D
-    R3D_Init(GetScreenWidth(), GetScreenHeight());
+    R3D_Init();
 
     // Create meshes
     R3D_Mesh plane = R3D_GenMeshPlane(5.0f, 5.0f, 1, 1);

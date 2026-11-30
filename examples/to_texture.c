@@ -8,7 +8,7 @@ int main(void)
     SetTargetFPS(60);
 
     // Initialize R3D
-    R3D_Init(GetScreenWidth(), GetScreenHeight());
+    R3D_Init();
 
     // Create meshes
     R3D_Mesh plane = R3D_GenMeshPlane(1000, 1000, 1, 1);
@@ -51,12 +51,7 @@ int main(void)
         BeginDrawing();
             ClearBackground(DARKGRAY);
 
-            R3D_View view = {
-                .camera = R3D_CameraFromRL(r3dCamera),
-                .target = target,
-            };
-
-            R3D_BeginPro(view);
+            R3D_BeginPro(NULL, R3D_CameraFromRL(r3dCamera), target, (Rectangle) {0});
                 R3D_PushLightEx(light, shadow, false);
                 R3D_DrawMesh(plane, material, (Vector3) {0, -0.5f, 0}, 1.0f);
                 R3D_DrawMesh(sphere, material, Vector3Zero(), 1.0f);

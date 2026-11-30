@@ -18,7 +18,7 @@ int main(void)
     InitWindow(1152, 648, "[r3d] - Kinematics Example");
     SetTargetFPS(60);
 
-    R3D_Init(GetScreenWidth(), GetScreenHeight());
+    R3D_Init();
     R3D_SetTextureFilter(TEXTURE_FILTER_ANISOTROPIC_8X);
     R3D_SetTextureWrap(TEXTURE_WRAP_REPEAT);
 

@@ -106,10 +106,18 @@ static const target_config_t TARGET_CONFIG[] = {
     [R3D_TARGET_SMAA_BLEND]  = { FORMAT_RGBA8,      1, GL_LINEAR,                 GL_LINEAR,  1, {0} },
 };
 
+#define SET R3D_MOD_TARGET.set
+
+static int level_size(int size, int level)
+{
+    int s = size >> level;
+    return (s > 0) ? s : 1;
+}
+
 static void alloc_target_texture(r3d_target_t target)
 {
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, R3D_MOD_TARGET.targetTextures[target]);
+    glBindTexture(GL_TEXTURE_2D, SET->targetTextures[target]);
 
     const target_config_t* config = &TARGET_CONFIG[target];
     const target_format_t* format = &TARGET_FORMAT[config->format];
@@ -120,7 +128,7 @@ static void alloc_target_texture(r3d_target_t target)
     for (int i = 0; i < numLevels; i++)
     {
         int wLevel = 0, hLevel = 0;
-        r3d_target_get_resolution(&wLevel, &hLevel, minLevel + i);
+        r3d_target_get_capacity(&wLevel, &hLevel, minLevel + i);
         glTexImage2D(GL_TEXTURE_2D, i, format->internal, wLevel, hLevel, 0, format->format, format->type, NULL);
     }
 
@@ -134,21 +142,21 @@ static void alloc_target_texture(r3d_target_t target)
 
     glBindTexture(GL_TEXTURE_2D, 0);
 
-    R3D_MOD_TARGET.targetStates[target] = (r3d_target_state_t) {0};
-    R3D_MOD_TARGET.targetLoaded[target] = true;
+    SET->targetStates[target] = (r3d_target_state_t) {0};
+    SET->targetLoaded[target] = true;
 }
 
 static void alloc_depth_stencil_texture(void)
 {
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, R3D_MOD_TARGET.depthTexture);
+    glBindTexture(GL_TEXTURE_2D, SET->depthTexture);
 
     int maxLevel = r3d_target_get_max_level(R3D_TARGET_DEPTH);
 
     for (int level = 0; level <= maxLevel; level++)
     {
         int w = 0, h = 0;
-        r3d_target_get_resolution(&w, &h, level);
+        r3d_target_get_capacity(&w, &h, level);
         glTexImage2D(
             GL_TEXTURE_2D, level, GL_DEPTH24_STENCIL8,
             w, h, 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, NULL
@@ -169,14 +177,15 @@ static void alloc_depth_stencil_texture(void)
  */
 static int get_or_create_fbo(const r3d_target_t* targets, int count, bool depth)
 {
+    R3D_ASSERT(SET != NULL);
     R3D_ASSERT(targets || (!targets && count == 0));
     R3D_ASSERT(count <= R3D_TARGET_MAX_ATTACHMENTS);
     R3D_ASSERT(count > 0 || (count == 0 && depth));
 
     // Search if the combination is already cached
-    for (int i = 0; i < R3D_MOD_TARGET.fboCount; i++)
+    for (int i = 0; i < SET->fboCount; i++)
     {
-        const r3d_target_fbo_t* fbo = &R3D_MOD_TARGET.fbo[i];
+        const r3d_target_fbo_t* fbo = &SET->fbo[i];
         if (fbo->targetCount == count && fbo->hasDepth == depth)
         {
             if (count == 0 || memcmp(fbo->targets, targets, count * sizeof(*targets)) == 0)
@@ -187,10 +196,10 @@ static int get_or_create_fbo(const r3d_target_t* targets, int count, bool depth)
     }
 
     // Otherwise create the FBO and cache it
-    R3D_ASSERT(R3D_MOD_TARGET.fboCount < R3D_TARGET_MAX_FRAMEBUFFERS);
+    R3D_ASSERT(SET->fboCount < R3D_TARGET_MAX_FRAMEBUFFERS);
 
-    int newIndex = R3D_MOD_TARGET.fboCount++;
-    r3d_target_fbo_t* fbo = &R3D_MOD_TARGET.fbo[newIndex];
+    int newIndex = SET->fboCount++;
+    r3d_target_fbo_t* fbo = &SET->fbo[newIndex];
 
     glGenFramebuffers(1, &fbo->id);
     glBindFramebuffer(GL_FRAMEBUFFER, fbo->id);
@@ -200,12 +209,12 @@ static int get_or_create_fbo(const r3d_target_t* targets, int count, bool depth)
 
     for (int i = 0; i < count; i++)
     {
-        if (!R3D_MOD_TARGET.targetLoaded[targets[i]])
+        if (!SET->targetLoaded[targets[i]])
         {
             alloc_target_texture(targets[i]);
         }
 
-        GLuint texture = R3D_MOD_TARGET.targetTextures[targets[i]];
+        GLuint texture = SET->targetTextures[targets[i]];
         fbo->targets[i] = targets[i];
 
         // Temporary binding at native level 0, solely to validate completeness
@@ -219,7 +228,7 @@ static int get_or_create_fbo(const r3d_target_t* targets, int count, bool depth)
     {
         glFramebufferTexture2D(
             GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
-            GL_TEXTURE_2D, R3D_MOD_TARGET.depthTexture, 0
+            GL_TEXTURE_2D, SET->depthTexture, 0
         );
     }
 
@@ -250,60 +259,79 @@ static int get_or_create_fbo(const r3d_target_t* targets, int count, bool depth)
 // MODULE FUNCTIONS
 // ========================================
 
-bool r3d_target_init(int resW, int resH)
+bool r3d_target_init(void)
 {
     memset(&R3D_MOD_TARGET, 0, sizeof(R3D_MOD_TARGET));
-
-    glGenTextures(R3D_TARGET_COUNT, R3D_MOD_TARGET.targetTextures);
-    glGenTextures(1, &R3D_MOD_TARGET.depthTexture);
-
     R3D_MOD_TARGET.currentFbo = -1;
-
-    R3D_MOD_TARGET.resW = resW;
-    R3D_MOD_TARGET.resH = resH;
-    R3D_MOD_TARGET.txlW = 1.0f / resW;
-    R3D_MOD_TARGET.txlH = 1.0f / resH;
-
-    alloc_depth_stencil_texture();
-
     return true;
 }
 
 void r3d_target_quit(void)
 {
-    glDeleteTextures(R3D_TARGET_COUNT, R3D_MOD_TARGET.targetTextures);
-    glDeleteTextures(1, &R3D_MOD_TARGET.depthTexture);
-
-    for (int i = 0; i < R3D_MOD_TARGET.fboCount; i++)
-    {
-        if (R3D_MOD_TARGET.fbo[i].id != 0)
-        {
-            glDeleteFramebuffers(1, &R3D_MOD_TARGET.fbo[i].id);
-        }
-    }
+    // Sets are owned and destroyed by the viewports
+    memset(&R3D_MOD_TARGET, 0, sizeof(R3D_MOD_TARGET));
 }
 
-void r3d_target_resize(uint32_t resW, uint32_t resH)
+r3d_target_set_t* r3d_target_create_set(int capW, int capH)
 {
-    if (R3D_MOD_TARGET.resW == resW && R3D_MOD_TARGET.resH == resH)
-    {
-        return;
-    }
+    r3d_target_set_t* set = r3d_zalloc(sizeof(*set));
 
-    R3D_MOD_TARGET.resW = resW;
-    R3D_MOD_TARGET.resH = resH;
-    R3D_MOD_TARGET.txlW = 1.0f / (float)resW;
-    R3D_MOD_TARGET.txlH = 1.0f / (float)resH;
+    // Multiples of 16 keep the region/texture ratio exact over the first mip levels
+    set->capW = (R3D_MAX(capW, 1) + 15) & ~15;
+    set->capH = (R3D_MAX(capH, 1) + 15) & ~15;
 
+    glGenTextures(R3D_TARGET_COUNT, set->targetTextures);
+    glGenTextures(1, &set->depthTexture);
+
+    r3d_target_set_t* prevSet = SET;
+    SET = set;
     alloc_depth_stencil_texture();
+    SET = prevSet;
 
-    for (int i = 0; i < R3D_TARGET_COUNT; i++)
+    return set;
+}
+
+void r3d_target_destroy_set(r3d_target_set_t* set)
+{
+    if (set == NULL) return;
+
+    glDeleteTextures(R3D_TARGET_COUNT, set->targetTextures);
+    glDeleteTextures(1, &set->depthTexture);
+
+    for (int i = 0; i < set->fboCount; i++)
     {
-        if (R3D_MOD_TARGET.targetLoaded[i])
-        {
-            alloc_target_texture(i);
-        }
+        glDeleteFramebuffers(1, &set->fbo[i].id);
     }
+
+    if (SET == set)
+    {
+        SET = NULL;
+        R3D_MOD_TARGET.currentFbo = -1;
+    }
+
+    r3d_free(set);
+}
+
+void r3d_target_use_set(r3d_target_set_t* set, int renderW, int renderH)
+{
+    R3D_ASSERT(set != NULL);
+    R3D_ASSERT(renderW > 0 && renderW <= set->capW);
+    R3D_ASSERT(renderH > 0 && renderH <= set->capH);
+
+    if (SET != set)
+    {
+        SET = set;
+        R3D_MOD_TARGET.currentFbo = -1;
+    }
+
+    R3D_MOD_TARGET.renderW = renderW;
+    R3D_MOD_TARGET.renderH = renderH;
+}
+
+GLuint r3d_target_get_from_set(const r3d_target_set_t* set, r3d_target_t target)
+{
+    if (set == NULL || target <= R3D_TARGET_INVALID || target >= R3D_TARGET_COUNT) return 0;
+    return set->targetLoaded[target] ? set->targetTextures[target] : 0;
 }
 
 int r3d_target_get_min_level(r3d_target_t target)
@@ -312,7 +340,7 @@ int r3d_target_get_min_level(r3d_target_t target)
 
     if (config->resolutionDiv <= 0)
     {
-        return r3d_get_mip_levels_2d(R3D_MOD_TARGET.resW, R3D_MOD_TARGET.resH) - 1;
+        return r3d_get_mip_levels_2d(SET->capW, SET->capH) - 1;
     }
 
     return r3d_log2i_fast(config->resolutionDiv);
@@ -324,7 +352,7 @@ int r3d_target_get_max_level(r3d_target_t target)
 
     if (config->numLevels <= 0)
     {
-        return r3d_get_mip_levels_2d(R3D_MOD_TARGET.resW, R3D_MOD_TARGET.resH) - 1;
+        return r3d_get_mip_levels_2d(SET->capW, SET->capH) - 1;
     }
 
     return r3d_target_get_min_level(target) + config->numLevels - 1;
@@ -345,22 +373,32 @@ int r3d_target_get_num_levels(r3d_target_t target)
     return maxLevel - minLevel + 1;
 }
 
+int r3d_target_get_region_max_level(r3d_target_t target)
+{
+    int regionMax = r3d_get_mip_levels_2d(R3D_MOD_TARGET.renderW, R3D_MOD_TARGET.renderH) - 1;
+    int maxLevel = r3d_target_get_max_level(target);
+    int minLevel = r3d_target_get_min_level(target);
+
+    return R3D_CLAMP(regionMax, minLevel, maxLevel);
+}
+
 void r3d_target_get_resolution(int* w, int* h, int level)
 {
-    int rw = (int)(R3D_MOD_TARGET.resW >> level);
-    int rh = (int)(R3D_MOD_TARGET.resH >> level);
+    if (w) *w = level_size(R3D_MOD_TARGET.renderW, level);
+    if (h) *h = level_size(R3D_MOD_TARGET.renderH, level);
+}
 
-    if (w) *w = rw > 0 ? rw : 1;
-    if (h) *h = rh > 0 ? rh : 1;
+void r3d_target_get_capacity(int* w, int* h, int level)
+{
+    if (w) *w = level_size(SET->capW, level);
+    if (h) *h = level_size(SET->capH, level);
 }
 
 Vector2 r3d_target_get_texel_size(int level)
 {
-    float scale = (float)(1 << level);
-    float tx = R3D_MOD_TARGET.txlW * scale;
-    float ty = R3D_MOD_TARGET.txlH * scale;
-
-    return (Vector2) {tx, ty};
+    int w = 0, h = 0;
+    r3d_target_get_capacity(&w, &h, level);
+    return (Vector2) {1.0f / w, 1.0f / h};
 }
 
 r3d_target_t r3d_target_swap_scene(r3d_target_t scene)
@@ -394,7 +432,7 @@ void r3d_target_bind_load(const r3d_target_t* targets, int count, int level, boo
     int fboIndex = get_or_create_fbo(targets, count, depth);
     if (fboIndex != R3D_MOD_TARGET.currentFbo)
     {
-        glBindFramebuffer(GL_FRAMEBUFFER, R3D_MOD_TARGET.fbo[fboIndex].id);
+        glBindFramebuffer(GL_FRAMEBUFFER, SET->fbo[fboIndex].id);
         R3D_MOD_TARGET.currentFbo = fboIndex;
     }
 
@@ -409,11 +447,18 @@ void r3d_target_set_viewport(int level)
     glViewport(0, 0, vpW, vpH);
 }
 
+void r3d_target_set_viewport_full(int level)
+{
+    int vpW = 0, vpH = 0;
+    r3d_target_get_capacity(&vpW, &vpH, level);
+    glViewport(0, 0, vpW, vpH);
+}
+
 void r3d_target_set_write_level(int level)
 {
     R3D_ASSERT(R3D_MOD_TARGET.currentFbo >= 0);
 
-    r3d_target_fbo_t* fbo = &R3D_MOD_TARGET.fbo[R3D_MOD_TARGET.currentFbo];
+    r3d_target_fbo_t* fbo = &SET->fbo[R3D_MOD_TARGET.currentFbo];
 
     if (level != fbo->boundLevel)
     {
@@ -430,7 +475,7 @@ void r3d_target_set_write_level(int level)
 
             glFramebufferTexture2D(
                 GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + i,
-                GL_TEXTURE_2D, R3D_MOD_TARGET.targetTextures[target], nativeLevel
+                GL_TEXTURE_2D, SET->targetTextures[target], nativeLevel
             );
         }
 
@@ -439,7 +484,7 @@ void r3d_target_set_write_level(int level)
             R3D_ASSERT(level >= 0 && level <= r3d_target_get_max_level(R3D_TARGET_DEPTH));
             glFramebufferTexture2D(
                 GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
-                GL_TEXTURE_2D, R3D_MOD_TARGET.depthTexture, level
+                GL_TEXTURE_2D, SET->depthTexture, level
             );
         }
 
@@ -454,7 +499,7 @@ void r3d_target_set_read_level(r3d_target_t target, int level)
 
 void r3d_target_set_read_levels(r3d_target_t target, int baseLevel, int maxLevel)
 {
-    R3D_ASSERT(R3D_MOD_TARGET.targetLoaded[target]);
+    R3D_ASSERT(SET->targetLoaded[target]);
 
     int minLevel = r3d_target_get_min_level(target);
     int maxValid = r3d_target_get_max_level(target);
@@ -466,12 +511,12 @@ void r3d_target_set_read_levels(r3d_target_t target, int baseLevel, int maxLevel
     int nativeBase = baseLevel - minLevel;
     int nativeMax  = maxLevel - minLevel;
 
-    r3d_target_state_t* state = &R3D_MOD_TARGET.targetStates[target];
+    r3d_target_state_t* state = &SET->targetStates[target];
 
     if (state->baseLevel != nativeBase || state->maxLevel != nativeMax)
     {
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, R3D_MOD_TARGET.targetTextures[target]);
+        glBindTexture(GL_TEXTURE_2D, SET->targetTextures[target]);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, nativeBase);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL,  nativeMax);
         glBindTexture(GL_TEXTURE_2D, 0);
@@ -499,15 +544,13 @@ bool r3d_target_exists(r3d_target_t target)
 GLuint r3d_target_get(r3d_target_t target)
 {
     R3D_ASSERT(target > R3D_TARGET_INVALID && target < R3D_TARGET_COUNT);
-    R3D_ASSERT(R3D_MOD_TARGET.targetLoaded[target]);
-    return R3D_MOD_TARGET.targetTextures[target];
+    R3D_ASSERT(SET->targetLoaded[target]);
+    return SET->targetTextures[target];
 }
 
 GLuint r3d_target_get_or_null(r3d_target_t target)
 {
-    if (target <= R3D_TARGET_INVALID || target >= R3D_TARGET_COUNT) return 0;
-    if (!R3D_MOD_TARGET.targetLoaded[target]) return 0;
-    return R3D_MOD_TARGET.targetTextures[target];
+    return r3d_target_get_from_set(SET, target);
 }
 
 GLuint r3d_target_get_level(r3d_target_t target, int level)
@@ -519,7 +562,7 @@ GLuint r3d_target_get_levels(r3d_target_t target, int baseLevel, int maxLevel)
 {
     R3D_ASSERT(target > R3D_TARGET_INVALID && target < R3D_TARGET_COUNT);
     r3d_target_set_read_levels(target, baseLevel, maxLevel);
-    return R3D_MOD_TARGET.targetTextures[target];
+    return SET->targetTextures[target];
 }
 
 GLuint r3d_target_get_all_levels(r3d_target_t target)
@@ -531,12 +574,12 @@ GLuint r3d_target_get_all_levels(r3d_target_t target)
 
     r3d_target_set_read_levels(target, minLevel, maxLevel);
 
-    return R3D_MOD_TARGET.targetTextures[target];
+    return SET->targetTextures[target];
 }
 
 GLuint r3d_target_get_depth_buffer(void)
 {
-    return R3D_MOD_TARGET.depthTexture;
+    return SET->depthTexture;
 }
 
 void r3d_target_blit(r3d_target_t target, bool depth, GLuint dstFbo, int dstX, int dstY, int dstW, int dstH, bool linear)
@@ -553,7 +596,10 @@ void r3d_target_blit(r3d_target_t target, bool depth, GLuint dstFbo, int dstX, i
         fboIndex = get_or_create_fbo(NULL, 0, true);
     }
 
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, R3D_MOD_TARGET.fbo[fboIndex].id);
+    int srcW = R3D_MOD_TARGET.renderW;
+    int srcH = R3D_MOD_TARGET.renderH;
+
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, SET->fbo[fboIndex].id);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, dstFbo);
 
     if (linear)
@@ -561,17 +607,17 @@ void r3d_target_blit(r3d_target_t target, bool depth, GLuint dstFbo, int dstX, i
         if (target > R3D_TARGET_INVALID)
         {
             glBlitFramebuffer(
-                0, 0, R3D_MOD_TARGET.resW, R3D_MOD_TARGET.resH,
-                dstX, dstY, dstX + dstW, dstY + dstH, GL_COLOR_BUFFER_BIT,
-                GL_LINEAR
+                0, 0, srcW, srcH,
+                dstX, dstY, dstX + dstW, dstY + dstH,
+                GL_COLOR_BUFFER_BIT, GL_LINEAR
             );
         }
         if (depth)
         {
             glBlitFramebuffer(
-                0, 0, R3D_MOD_TARGET.resW, R3D_MOD_TARGET.resH,
-                dstX, dstY, dstX + dstW, dstY + dstH, GL_DEPTH_BUFFER_BIT,
-                GL_NEAREST
+                0, 0, srcW, srcH,
+                dstX, dstY, dstX + dstW, dstY + dstH,
+                GL_DEPTH_BUFFER_BIT, GL_NEAREST
             );
         }
     }
@@ -581,11 +627,14 @@ void r3d_target_blit(r3d_target_t target, bool depth, GLuint dstFbo, int dstX, i
         if (target > R3D_TARGET_INVALID) mask |= GL_COLOR_BUFFER_BIT;
         if (depth) mask |= GL_DEPTH_BUFFER_BIT;
         glBlitFramebuffer(
-            0, 0, R3D_MOD_TARGET.resW, R3D_MOD_TARGET.resH,
-            dstX, dstY, dstX + dstW, dstY + dstH, mask,
-            GL_NEAREST
+            0, 0, srcW, srcH,
+            dstX, dstY, dstX + dstW, dstY + dstH,
+            mask, GL_NEAREST
         );
     }
+
+    // The bound FBO of the set is no longer known
+    R3D_MOD_TARGET.currentFbo = -1;
 }
 
 void r3d_target_invalidate_cache(void)

@@ -82,7 +82,7 @@ Screen shaders provide built-in variables for screen-space operations:
 | `PROJECTION_MODE` | `int` | Projection mode (same as raylib's projection type) (read-only) |
 | `NEAR_PLANE` | `float` | Near clipping plane distance (read-only) |
 | `FAR_PLANE` | `float` | Far clipping plane distance (read-only) |
-| `RESOLUTION` | `vec2` | Screen resolution in pixels (read-only) |
+| `RESOLUTION` | `vec2` | Render resolution in pixels (read-only) |
 | `TEXEL_SIZE` | `vec2` | Size of one texel (1.0 / RESOLUTION) (read-only) |
 | `ASPECT` | `float` | Screen aspect ratio (read-only) |
 | `TEXCOORD` | `vec2` | Normalized texture coordinates (0.0 to 1.0) |

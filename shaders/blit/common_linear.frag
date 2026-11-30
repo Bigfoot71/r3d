@@ -8,6 +8,8 @@
 
 #version 330 core
 
+#include <ubo/frame.glsl>
+
 noperspective in vec2 vTexCoord;
 
 uniform sampler2D uSourceTex;
@@ -17,6 +19,7 @@ out vec4 FragColor;
 
 void main()
 {
-    FragColor = texture(uSourceTex, vTexCoord);
-    gl_FragDepth = texture(uDepthTex, vTexCoord).r;
+    FragColor = texture(uSourceTex, F_TexCoordClamped(uSourceTex, vTexCoord));
+    ivec2 pixCoord = clamp(ivec2(vTexCoord * uFrame.screenSize), ivec2(0), ivec2(uFrame.screenSize) - 1);
+    gl_FragDepth = texelFetch(uDepthTex, pixCoord, 0).r;
 }

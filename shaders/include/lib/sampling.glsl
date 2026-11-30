@@ -6,6 +6,8 @@
  * For conditions of distribution and use, see accompanying LICENSE file.
  */
 
+#include "../ubo/frame.glsl"
+
 // ================================
 // Structures
 // ================================
@@ -20,12 +22,12 @@ struct S_UpsampleWeights {
 // Upsampling Functions
 // ================================
 
-S_UpsampleWeights S_ComputeUpsampleWeights(sampler2D depthTex, vec2 texCoord, float refDepth, float depthSharpness)
+S_UpsampleWeights S_ComputeUpsampleWeights(sampler2D depthTex, vec2 screenCoord, float refDepth, float depthSharpness)
 {
-    ivec2 depthRes = textureSize(depthTex, 1);
-    ivec2 maxCoord = depthRes - ivec2(1);
+    vec2 depthRes = F_RegionSize(depthTex, 1);
+    ivec2 maxCoord = ivec2(depthRes) - ivec2(1);
 
-    vec2 pixLow = texCoord * vec2(depthRes) - 0.5;
+    vec2 pixLow = screenCoord * depthRes - 0.5;
     vec2 base = floor(pixLow);
     vec2 f = pixLow - base;
 
@@ -71,9 +73,9 @@ vec4 S_Upsample(sampler2D source, S_UpsampleWeights uw)
     return (c00 * uw.w00 + c10 * uw.w10 + c01 * uw.w01 + c11 * uw.w11) * uw.invWSum;
 }
 
-vec4 S_Upsample(sampler2D source, sampler2D depthTex, vec2 texCoord, float refDepth, float depthSharpness)
+vec4 S_Upsample(sampler2D source, sampler2D depthTex, vec2 screenCoord, float refDepth, float depthSharpness)
 {
-    S_UpsampleWeights uw = S_ComputeUpsampleWeights(depthTex, texCoord, refDepth, depthSharpness);
+    S_UpsampleWeights uw = S_ComputeUpsampleWeights(depthTex, screenCoord, refDepth, depthSharpness);
 
     return S_Upsample(source, uw);
 }
@@ -90,9 +92,9 @@ vec4 S_UpsampleLod(sampler2D source, S_UpsampleWeights uw, float lod)
     return (c00 * uw.w00 + c10 * uw.w10 + c01 * uw.w01 + c11 * uw.w11) * uw.invWSum;
 }
 
-vec4 S_UpsampleLod(sampler2D source, sampler2D depthTex, vec2 texCoord, float refDepth, float depthSharpness, float lod)
+vec4 S_UpsampleLod(sampler2D source, sampler2D depthTex, vec2 screenCoord, float refDepth, float depthSharpness, float lod)
 {
-    S_UpsampleWeights uw = S_ComputeUpsampleWeights(depthTex, texCoord, refDepth, depthSharpness);
+    S_UpsampleWeights uw = S_ComputeUpsampleWeights(depthTex, screenCoord, refDepth, depthSharpness);
 
     return S_UpsampleLod(source, uw, lod);
 }

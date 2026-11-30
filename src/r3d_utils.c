@@ -49,23 +49,27 @@ Texture2D R3D_GetNormalTexture(void)
     return texture;
 }
 
-Texture2D R3D_GetBufferNormal(void)
+Texture2D R3D_GetBufferNormal(const R3D_Viewport* viewport)
 {
+    const r3d_target_set_t* set = R3D_VIEWPORT(viewport)->targets;
+
     Texture2D texture = {0};
-    texture.id = r3d_target_get(R3D_TARGET_NORMAL);
-    texture.width = R3D_TARGET_SIZE_W;
-    texture.height = R3D_TARGET_SIZE_H;
+    texture.id = r3d_target_get_from_set(set, R3D_TARGET_NORMAL);
+    texture.width = set->capW;
+    texture.height = set->capH;
     texture.mipmaps = 1;
     texture.format = PIXELFORMAT_UNCOMPRESSED_R32;
     return texture;
 }
 
-Texture2D R3D_GetBufferDepth(void)
+Texture2D R3D_GetBufferDepth(const R3D_Viewport* viewport)
 {
+    const r3d_target_set_t* set = R3D_VIEWPORT(viewport)->targets;
+
     Texture2D texture = {0};
-    texture.id = r3d_target_get(R3D_TARGET_DEPTH);
-    texture.width = R3D_TARGET_SIZE_W;
-    texture.height = R3D_TARGET_SIZE_H;
+    texture.id = r3d_target_get_from_set(set, R3D_TARGET_DEPTH);
+    texture.width = set->capW;
+    texture.height = set->capH;
     texture.mipmaps = 1;
     texture.format = PIXELFORMAT_UNCOMPRESSED_R16;
     return texture;

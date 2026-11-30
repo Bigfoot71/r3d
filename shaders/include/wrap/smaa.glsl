@@ -9,7 +9,8 @@
 #include "../ubo/frame.glsl"
 
 #define SMAA_GLSL_3
-#define SMAA_RT_METRICS vec4(uFrame.texelSize, uFrame.screenSize)
+// SMAA works in texture space, its vertex shaders output texture UV
+#define SMAA_RT_METRICS vec4(1.0 / uFrame.targetSize, uFrame.targetSize)
 
 #if QUALITY_PRESET == 0
 #   define SMAA_PRESET_LOW

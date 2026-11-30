@@ -37,6 +37,8 @@ static const int R3D_HINT_DEFAULTS[R3D_HINT_COUNT] = {
     [R3D_HINT_SHADOW_OMNI_SIZE]              = 2048,
     [R3D_HINT_IBL_IRRADIANCE_SIZE]           = 32,
     [R3D_HINT_IBL_PREFILTER_SIZE]            = 128,
+    [R3D_HINT_DEFAULT_VIEWPORT_WIDTH]        = 0,
+    [R3D_HINT_DEFAULT_VIEWPORT_HEIGHT]       = 0,
 };
 
 // ========================================
@@ -44,6 +46,39 @@ static const int R3D_HINT_DEFAULTS[R3D_HINT_COUNT] = {
 // ========================================
 
 struct r3d_core_state R3D = {0};
+
+// ========================================
+// INTERNAL FUNCTIONS
+// ========================================
+
+/*
+ * Size of the largest monitor in framebuffer pixels, never smaller than the current framebuffer.
+ * Monitor sizes are in screen coordinates, hence the DPI scale (HiDPI / Retina).
+ */
+static void get_default_viewport_capacity(int* width, int* height)
+{
+    Vector2 dpi = GetWindowScaleDPI();
+    int w = GetRenderWidth();
+    int h = GetRenderHeight();
+
+    for (int i = 0; i < GetMonitorCount(); i++)
+    {
+        w = R3D_MAX(w, (int)(GetMonitorWidth(i) * dpi.x + 0.5f));
+        h = R3D_MAX(h, (int)(GetMonitorHeight(i) * dpi.y + 0.5f));
+    }
+
+    if (w <= 0 || h <= 0)
+    {
+        w = 1920;
+        h = 1080;
+    }
+
+    if (R3D_HINT(R3D_HINT_DEFAULT_VIEWPORT_WIDTH) > 0) w = R3D_HINT(R3D_HINT_DEFAULT_VIEWPORT_WIDTH);
+    if (R3D_HINT(R3D_HINT_DEFAULT_VIEWPORT_HEIGHT) > 0) h = R3D_HINT(R3D_HINT_DEFAULT_VIEWPORT_HEIGHT);
+
+    *width = w;
+    *height = h;
+}
 
 // ========================================
 // PUBLIC API
@@ -105,6 +140,10 @@ void R3D_SetHint(R3D_Hint hint, int value)
     case R3D_HINT_IBL_PREFILTER_SIZE:
         value = R3D_CLAMP(value, MIN_TEXMAP_SIZE, maxTexSize);
         break;
+    case R3D_HINT_DEFAULT_VIEWPORT_WIDTH:
+    case R3D_HINT_DEFAULT_VIEWPORT_HEIGHT:
+        value = R3D_CLAMP(value, 0, maxTexSize);
+        break;
     case R3D_HINT_COUNT:
         break;
     }
@@ -126,7 +165,7 @@ int R3D_GetHint(R3D_Hint hint)
     return h.value;
 }
 
-bool R3D_Init(int resWidth, int resHeight)
+bool R3D_Init(void)
 {
     R3D.matCubeViews[0] = MatrixLookAt((Vector3) {0}, (Vector3) { 1.0f,  0.0f,  0.0f}, (Vector3) {0.0f, -1.0f,  0.0f});
     R3D.matCubeViews[1] = MatrixLookAt((Vector3) {0}, (Vector3) {-1.0f,  0.0f,  0.0f}, (Vector3) {0.0f, -1.0f,  0.0f});
@@ -145,13 +184,6 @@ bool R3D_Init(int resWidth, int resHeight)
     R3D.viewState.invProj  = R3D_MATRIX_IDENTITY;
     R3D.viewState.viewProj = R3D_MATRIX_IDENTITY;
     R3D.viewState.aspect   = 1.0;
-
-    R3D.aaMode        = R3D_ANTI_ALIASING_MODE_NONE;
-    R3D.aaPreset      = R3D_ANTI_ALIASING_PRESET_MEDIUM;
-    R3D.aspectMode    = R3D_ASPECT_EXPAND;
-    R3D.upscaleMode   = R3D_UPSCALE_NEAREST;
-    R3D.downscaleMode = R3D_DOWNSCALE_NEAREST;
-    R3D.outputMode    = R3D_OUTPUT_SCENE;
 
     R3D.textureFilter = TEXTURE_FILTER_TRILINEAR;
     R3D.textureWrap   = TEXTURE_WRAP_CLAMP;
@@ -177,7 +209,7 @@ bool R3D_Init(int resWidth, int resHeight)
         return false;
     }
 
-    if (!r3d_target_init(resWidth, resHeight))
+    if (!r3d_target_init())
     {
         R3D_TRACELOG(LOG_ERROR, "Failed to init target module");
         return false;
@@ -213,15 +245,27 @@ bool R3D_Init(int resWidth, int resHeight)
         return false;
     }
 
+    int capW = 0, capH = 0;
+    get_default_viewport_capacity(&capW, &capH);
+
+    R3D.defaultViewport = R3D_LoadViewport(capW, capH);
+    if (R3D.defaultViewport == NULL)
+    {
+        R3D_TRACELOG(LOG_ERROR, "Failed to create default viewport");
+        return false;
+    }
+
     R3D.initialized = true;
 
-    R3D_TRACELOG(LOG_INFO, "Initialized successfully (%dx%d)", resWidth, resHeight);
+    R3D_GetViewportCapacity(NULL, &capW, &capH);
+    R3D_TRACELOG(LOG_INFO, "Initialized successfully (default viewport: %dx%d)", capW, capH);
 
     return true;
 }
 
 void R3D_Close(void)
 {
+    r3d_viewport_unload_all();
     r3d_stack_destroy(R3D.stack);
     r3d_texture_quit();
     r3d_target_quit();
@@ -232,83 +276,6 @@ void R3D_Close(void)
     r3d_env_quit();
 
     memset(&R3D, 0, sizeof(R3D));
-}
-
-void R3D_GetResolution(int* width, int* height)
-{
-    if (width) *width = R3D_TARGET_SIZE_W;
-    if (height) *height = R3D_TARGET_SIZE_H;
-}
-
-void R3D_SetResolution(int width, int height)
-{
-    if (width <= 0 || height <= 0)
-    {
-        R3D_TRACELOG(LOG_ERROR, "Invalid resolution given to 'R3D_SetResolution'");
-        return;
-    }
-
-    r3d_target_resize((uint32_t)width, (uint32_t)height);
-}
-
-R3D_AntiAliasingMode R3D_GetAntiAliasingMode(void)
-{
-    return R3D.aaMode;
-}
-
-void R3D_SetAntiAliasingMode(R3D_AntiAliasingMode mode)
-{
-    R3D.aaMode = mode;
-}
-
-R3D_AntiAliasingPreset R3D_GetAntiAliasingPreset(void)
-{
-    return R3D.aaPreset;
-}
-
-void R3D_SetAntiAliasingPreset(R3D_AntiAliasingPreset preset)
-{
-    R3D.aaPreset = R3D_CLAMP(preset, 0, R3D_ANTI_ALIASING_PRESET_COUNT - 1);
-}
-
-R3D_AspectMode R3D_GetAspectMode(void)
-{
-    return R3D.aspectMode;
-}
-
-void R3D_SetAspectMode(R3D_AspectMode mode)
-{
-    R3D.aspectMode = mode;
-}
-
-R3D_UpscaleMode R3D_GetUpscaleMode(void)
-{
-    return R3D.upscaleMode;
-}
-
-void R3D_SetUpscaleMode(R3D_UpscaleMode mode)
-{
-    R3D.upscaleMode = mode;
-}
-
-R3D_DownscaleMode R3D_GetDownscaleMode(void)
-{
-    return R3D.downscaleMode;
-}
-
-void R3D_SetDownscaleMode(R3D_DownscaleMode mode)
-{
-    R3D.downscaleMode = mode;
-}
-
-R3D_OutputMode R3D_GetOutputMode(void)
-{
-    return R3D.outputMode;
-}
-
-void R3D_SetOutputMode(R3D_OutputMode mode)
-{
-    R3D.outputMode = mode;
 }
 
 void R3D_SetTextureFilter(TextureFilter filter)

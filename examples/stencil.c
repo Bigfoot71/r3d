@@ -6,8 +6,8 @@ int main(void)
     InitWindow(1152, 648, "[r3d] - Stencil Effects");
     SetTargetFPS(60);
 
-    R3D_Init(GetScreenWidth(), GetScreenHeight());
-    R3D_SetAntiAliasingMode(R3D_ANTI_ALIASING_MODE_SMAA);
+    R3D_Init();
+    R3D_SetAntiAliasingMode(NULL, R3D_ANTI_ALIASING_MODE_SMAA);
 
     // Create the meshes used in the scene
     R3D_Mesh plane = R3D_GenMeshPlane(20, 20, 1, 1);

@@ -11,22 +11,28 @@
 
 #version 330 core
 
+#include <ubo/frame.glsl>
+
 noperspective in vec2 vTexCoord;
 uniform sampler2D uSourceTex;       //< Down level
 out vec4 FragColor;
 
+#define TAP(uv) texture(uSourceTex, F_ClampTexCoord(uSourceTex, (uv)))
+
 void main()
 {
+    vec2 texCoord = F_TexCoord(uSourceTex, vTexCoord);
+
     vec2 halfPixel = 0.5 / vec2(textureSize(uSourceTex, 0));
 
-    vec4 sum = texture(uSourceTex, vTexCoord + vec2(-halfPixel.x * 2.0, 0.0));
-    sum += texture(uSourceTex, vTexCoord + vec2(-halfPixel.x, halfPixel.y)) * 2.0;
-    sum += texture(uSourceTex, vTexCoord + vec2(0.0, halfPixel.y * 2.0));
-    sum += texture(uSourceTex, vTexCoord + vec2(halfPixel.x, halfPixel.y)) * 2.0;
-    sum += texture(uSourceTex, vTexCoord + vec2(halfPixel.x * 2.0, 0.0));
-    sum += texture(uSourceTex, vTexCoord + vec2(halfPixel.x, -halfPixel.y)) * 2.0;
-    sum += texture(uSourceTex, vTexCoord + vec2(0.0, -halfPixel.y * 2.0));
-    sum += texture(uSourceTex, vTexCoord + vec2(-halfPixel.x, -halfPixel.y)) * 2.0;
+    vec4 sum = TAP(texCoord + vec2(-halfPixel.x * 2.0, 0.0));
+    sum += TAP(texCoord + vec2(-halfPixel.x, halfPixel.y)) * 2.0;
+    sum += TAP(texCoord + vec2(0.0, halfPixel.y * 2.0));
+    sum += TAP(texCoord + vec2(halfPixel.x, halfPixel.y)) * 2.0;
+    sum += TAP(texCoord + vec2(halfPixel.x * 2.0, 0.0));
+    sum += TAP(texCoord + vec2(halfPixel.x, -halfPixel.y)) * 2.0;
+    sum += TAP(texCoord + vec2(0.0, -halfPixel.y * 2.0));
+    sum += TAP(texCoord + vec2(-halfPixel.x, -halfPixel.y)) * 2.0;
 
     FragColor = sum / 12.0;
 }

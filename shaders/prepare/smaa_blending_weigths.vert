@@ -27,7 +27,7 @@ noperspective out vec4 vOffset[3];
 void main()
 {
     gl_Position = vec4(positions[gl_VertexID], 1.0, 1.0);
-    vTexCoord = (gl_Position.xy * 0.5) + 0.5;
+    vTexCoord = ((gl_Position.xy * 0.5) + 0.5) * uFrame.uvScale;
 
     SMAABlendingWeightCalculationVS(vTexCoord, vPixCoord, vOffset);
 }

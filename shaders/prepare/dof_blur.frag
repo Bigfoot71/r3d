@@ -14,6 +14,7 @@
 
 #version 330 core
 
+#include <ubo/frame.glsl>
 #include <lib/math.glsl>
 #include <ubo/fx.glsl>
 
@@ -30,8 +31,10 @@ void main()
 {
     vec2 texelSize = 1.0 / vec2(textureSize(uSceneTex, 0));
 
-    vec4 centerScene = texture(uSceneTex, vTexCoord);
-    float centerDepth = texture(uDepthTex, vTexCoord).r;
+    vec2 texCoord = F_TexCoord(uSceneTex, vTexCoord);
+
+    vec4 centerScene = texture(uSceneTex, texCoord);
+    float centerDepth = texture(uDepthTex, texCoord).r;
     float centerSize = abs(centerScene.a) * uDof.maxBlurSize;
 
     vec3 color = centerScene.rgb;
@@ -40,7 +43,7 @@ void main()
 
     for (float ang = 0.0; radius < uDof.maxBlurSize; ang += M_GOLDEN_ANGLE)
     {
-        vec2 uv = vTexCoord + vec2(cos(ang), sin(ang)) * texelSize * radius;
+        vec2 uv = F_ClampTexCoord(uSceneTex, texCoord + vec2(cos(ang), sin(ang)) * texelSize * radius);
 
         vec4 sampleScene = texture(uSceneTex, uv);
         float sampleDepth = texture(uDepthTex, uv).r;

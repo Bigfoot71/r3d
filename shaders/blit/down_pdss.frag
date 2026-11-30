@@ -8,6 +8,8 @@
 
 #version 330 core
 
+#include <ubo/frame.glsl>
+
 noperspective in vec2 vTexCoord;
 
 uniform sampler2D uSourceTex;
@@ -35,28 +37,30 @@ vec4 SampleColor(sampler2D tex, vec2 texCoord, vec2 dstTexel)
     const vec2 o14 = vec2(-0.547507,  0.778772) * 0.5;
     const vec2 o15 = vec2(-0.126487, -0.976090) * 0.5;
 
-    vec4 c  = texture(tex, texCoord + o00 * dstTexel);
-         c += texture(tex, texCoord + o01 * dstTexel);
-         c += texture(tex, texCoord + o02 * dstTexel);
-         c += texture(tex, texCoord + o03 * dstTexel);
-         c += texture(tex, texCoord + o04 * dstTexel);
-         c += texture(tex, texCoord + o05 * dstTexel);
-         c += texture(tex, texCoord + o06 * dstTexel);
-         c += texture(tex, texCoord + o07 * dstTexel);
-         c += texture(tex, texCoord + o08 * dstTexel);
-         c += texture(tex, texCoord + o09 * dstTexel);
-         c += texture(tex, texCoord + o10 * dstTexel);
-         c += texture(tex, texCoord + o11 * dstTexel);
-         c += texture(tex, texCoord + o12 * dstTexel);
-         c += texture(tex, texCoord + o13 * dstTexel);
-         c += texture(tex, texCoord + o14 * dstTexel);
-         c += texture(tex, texCoord + o15 * dstTexel);
+    vec4 c  = texture(tex, F_ClampTexCoord(tex, texCoord + o00 * dstTexel));
+         c += texture(tex, F_ClampTexCoord(tex, texCoord + o01 * dstTexel));
+         c += texture(tex, F_ClampTexCoord(tex, texCoord + o02 * dstTexel));
+         c += texture(tex, F_ClampTexCoord(tex, texCoord + o03 * dstTexel));
+         c += texture(tex, F_ClampTexCoord(tex, texCoord + o04 * dstTexel));
+         c += texture(tex, F_ClampTexCoord(tex, texCoord + o05 * dstTexel));
+         c += texture(tex, F_ClampTexCoord(tex, texCoord + o06 * dstTexel));
+         c += texture(tex, F_ClampTexCoord(tex, texCoord + o07 * dstTexel));
+         c += texture(tex, F_ClampTexCoord(tex, texCoord + o08 * dstTexel));
+         c += texture(tex, F_ClampTexCoord(tex, texCoord + o09 * dstTexel));
+         c += texture(tex, F_ClampTexCoord(tex, texCoord + o10 * dstTexel));
+         c += texture(tex, F_ClampTexCoord(tex, texCoord + o11 * dstTexel));
+         c += texture(tex, F_ClampTexCoord(tex, texCoord + o12 * dstTexel));
+         c += texture(tex, F_ClampTexCoord(tex, texCoord + o13 * dstTexel));
+         c += texture(tex, F_ClampTexCoord(tex, texCoord + o14 * dstTexel));
+         c += texture(tex, F_ClampTexCoord(tex, texCoord + o15 * dstTexel));
 
     return c * (1.0 / 16.0);
 }
 
 void main()
 {
-    FragColor = SampleColor(uSourceTex, vTexCoord, uDestTexel);
-    gl_FragDepth = texture(uDepthTex, vTexCoord).r;
+    // Destination texel converted to texture space
+    FragColor = SampleColor(uSourceTex, F_TexCoord(uSourceTex, vTexCoord), uDestTexel * uFrame.uvScale);
+    ivec2 pixCoord = clamp(ivec2(vTexCoord * uFrame.screenSize), ivec2(0), ivec2(uFrame.screenSize) - 1);
+    gl_FragDepth = texelFetch(uDepthTex, pixCoord, 0).r;
 }

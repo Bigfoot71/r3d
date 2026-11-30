@@ -58,7 +58,7 @@ float HorizonContribution(float NdotE, float NdotT, float h0, float h1)
 
 void main()
 {
-    vec2 viewport = vec2(textureSize(uRadianceTex, 0));
+    vec2 viewport = F_RegionSize(uRadianceTex);
     vec2 invViewport = 1.0 / viewport;
 
     // Receiver geometry
@@ -128,7 +128,7 @@ void main()
             // Only samples above the current horizon contribute
             if (sampleAngle < horizonAngle)
             {
-                vec3 radiance = textureLod(uRadianceTex, sampleUV, 0.0).rgb;
+                vec3 radiance = textureLod(uRadianceTex, F_TexCoordClamped(uRadianceTex, sampleUV), 0.0).rgb;
                 float contrib = max(0.0, HorizonContribution(NdotE, NdotT, sampleAngle, horizonAngle));
 
                 vec2 edge = min(sampleUV, 1.0 - sampleUV);
