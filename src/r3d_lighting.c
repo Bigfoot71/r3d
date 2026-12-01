@@ -109,8 +109,8 @@ R3D_ShadowMap R3D_LoadShadowMap(R3D_LightType type)
         break;
 
     case R3D_LIGHT_SPOT:
-        shadowMap.depthBias = 0.0001f;
-        shadowMap.slopeBias = 0.0003f;
+        shadowMap.depthBias = 0.02f;
+        shadowMap.slopeBias = 0.06f;
         break;
 
     case R3D_LIGHT_OMNI:

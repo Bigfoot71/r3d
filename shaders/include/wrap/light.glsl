@@ -78,12 +78,12 @@ float L_SampleShadowDir(Shadow shadow, float range, vec3 Pws, float Zvs, float N
     return mix(1.0, visibility, edgeFade * distFade * shadow.opacity);
 }
 
-float L_SampleShadowSpot(Shadow shadow, vec3 Pws, float NoL, mat2 diskRot)
+float L_SampleShadowSpot(Shadow shadow, vec3 lightPos, vec3 Pws, float NoL, mat2 diskRot)
 {
-    vec4 Pls = L_ShadowProject(shadow, Pws);
-    vec3 projCoords = Pls.xyz / Pls.w * 0.5 + 0.5;
     float bias = shadow.depthBias + shadow.slopeBias * (1.0 - NoL);
-    float compareDepth = projCoords.z - bias;
+    vec4 Pls = L_ShadowProject(shadow, Pws + normalize(lightPos - Pws) * bias);
+    vec3 projCoords = Pls.xyz / Pls.w * 0.5 + 0.5;
+    float compareDepth = projCoords.z;
 
     float visibility = 0.0;
     for (int i = 0; i < SHADOW_SAMPLES; ++i)
@@ -121,7 +121,7 @@ float L_SampleShadowOmni(Shadow shadow, vec3 lightPos, vec3 Pws, float NoL, mat2
 float L_SampleShadowLocal(Light light, vec3 Pws, float NoL, mat2 diskRot)
 {
     Shadow shadow = L_GetShadow(light.shadow);
-    if (shadow.type == LIGHT_SPOT) return L_SampleShadowSpot(shadow, Pws, NoL, diskRot);
+    if (shadow.type == LIGHT_SPOT) return L_SampleShadowSpot(shadow, light.position, Pws, NoL, diskRot);
     return L_SampleShadowOmni(shadow, light.position, Pws, NoL, diskRot);
 }
 

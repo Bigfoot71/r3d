@@ -63,8 +63,8 @@ typedef struct R3D_ShadowMap {
     uint32_t handle;        ///< Internal shadow map handle (don't touch)
     float softness;         ///< Softness factor for penumbra
     float opacity;          ///< Shadow opacity factor
-    float depthBias;        ///< Constant depth bias
-    float slopeBias;        ///< Slope-scaled depth bias
+    float depthBias;        ///< Constant depth bias, in world units for spot and omni lights
+    float slopeBias;        ///< Slope-scaled depth bias, in world units for spot and omni lights
     R3D_Layer cullMask;     ///< Layers considered when culling shadow casters for this map
     R3D_LightType type;     ///< Light type this shadow map was allocated for
 } R3D_ShadowMap;
