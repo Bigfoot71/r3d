@@ -15,20 +15,20 @@
 #include <stdint.h>
 #include <glad.h>
 
-#include "../common/r3d_list.h"
+#include "../common/r3d_array.h"
 
 // ========================================
 // HELPER MACROS
 // ========================================
 
 #define R3D_ENV_FOR_EACH_ILLUMINATION_PROBE(probe) \
-    R3D_LIST_FOR_EACH(R3D_MOD_ENV.listProbeIllumination, R3D_Probe, probe)
+    R3D_ARRAY_FOR_EACH(R3D_MOD_ENV.probesIllumination, R3D_Probe, probe)
 
 #define R3D_ENV_FOR_EACH_REFLECTION_PROBE(probe) \
-    R3D_LIST_FOR_EACH(R3D_MOD_ENV.listProbeReflection, R3D_Probe, probe)
+    R3D_ARRAY_FOR_EACH(R3D_MOD_ENV.probesReflection, R3D_Probe, probe)
 
 #define R3D_ENV_FOR_EACH_PROBE_JOB(job) \
-    R3D_LIST_FOR_EACH(R3D_MOD_ENV.listProbeJobs, r3d_env_probe_job_t, job)
+    R3D_ARRAY_FOR_EACH(R3D_MOD_ENV.probeJobs, r3d_env_probe_job_t, job)
 
 // ========================================
 // TYPES
@@ -52,10 +52,12 @@ typedef struct {
     bool rendered;              // true once the layer's content has been captured at least once since (re)acquired
 } r3d_env_cubemap_layer_state_t;
 
+typedef R3D_ARRAY(R3D_Probe) r3d_env_probe_array_t;
+
 typedef struct {
     GLuint      texture;        // GL_TEXTURE_CUBE_MAP_ARRAY handle, 0 until first expand
-    r3d_list_t* freeList;       // list<int> of currently free layer indices
-    r3d_list_t* layerStates;    // list<r3d_env_cubemap_layer_state_t> indexed by layer
+    R3D_ARRAY(int) freeList;    // currently free layer indices
+    R3D_ARRAY(r3d_env_cubemap_layer_state_t) layerStates; // indexed by layer
     uint32_t    layerCount;     // total number of allocated layers (GL side)
     int         size;           // cubemap face resolution
     int         mipLevels;      // 1 if not mipmapped
@@ -77,9 +79,9 @@ extern struct r3d_env {
     r3d_env_cubemap_t prefilterCapture;
     r3d_env_cubemap_array_t irradiance;
     r3d_env_cubemap_array_t prefilter;
-    r3d_list_t* listProbeIllumination;
-    r3d_list_t* listProbeReflection;
-    r3d_list_t* listProbeJobs;
+    r3d_env_probe_array_t probesIllumination;
+    r3d_env_probe_array_t probesReflection;
+    R3D_ARRAY(r3d_env_probe_job_t) probeJobs;
 } R3D_MOD_ENV;
 
 // ========================================
@@ -155,12 +157,12 @@ GLuint r3d_env_prefilter_get(void);
 
 static inline bool r3d_env_has_illumination_probes(void)
 {
-    return !R3D_LIST_EMPTY(R3D_MOD_ENV.listProbeIllumination);
+    return R3D_MOD_ENV.probesIllumination.count > 0;
 }
 
 static inline bool r3d_env_has_reflection_probes(void)
 {
-    return !R3D_LIST_EMPTY(R3D_MOD_ENV.listProbeReflection);
+    return R3D_MOD_ENV.probesReflection.count > 0;
 }
 
 static inline bool r3d_env_has_any_probes(void)
@@ -171,7 +173,7 @@ static inline bool r3d_env_has_any_probes(void)
 
 static inline bool r3d_env_has_any_probe_jobs(void)
 {
-    return !R3D_LIST_EMPTY(R3D_MOD_ENV.listProbeJobs);
+    return R3D_MOD_ENV.probeJobs.count > 0;
 }
 
 #endif // R3D_MODULE_ENV_H

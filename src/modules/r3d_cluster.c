@@ -17,7 +17,6 @@
 
 #include "../common/r3d_helper.h"
 #include "../common/r3d_array.h"
-#include "../common/r3d_list.h"
 #include "../common/r3d_math.h"
 #include "../r3d_core_state.h"
 #include "./r3d_light.h"
@@ -49,8 +48,8 @@ static struct {
     uint32_t counts[TABLE_SIZE];
     uint32_t shadowed[TABLE_SIZE];
     cluster_bounds_t bounds;
-    r3d_list_t* lights;             //< list<cluster_light_t>
-    r3d_list_t* lists;              //< list<r3d_cluster_list_t>
+    R3D_ARRAY(cluster_light_t) lights;
+    R3D_ARRAY(r3d_cluster_list_t) lists;
     R3D_ARRAY(uint32_t) pairs;      //< table entry << 16 | light index
     R3D_ARRAY(uint16_t) indices;
     r3d_cluster_slices_t slices;
@@ -157,7 +156,7 @@ static int depth_to_slice(float depth)
 /* Gathers the visible local lights, returns false if none */
 static bool gather_lights(bool ortho, float near, float far)
 {
-    R3D_LIST_CLEAR(G.lights);
+    G.lights.count = 0;
 
     const r3d_light_counts_t* counts = r3d_light_counts();
     int end = R3D_MIN(counts->dir + counts->local, UINT16_MAX + 1);
@@ -191,10 +190,10 @@ static bool gather_lights(bool ortho, float near, float far)
             .radius = radius,
         };
 
-        R3D_LIST_PUSH(G.lights, cl);
+        R3D_ARRAY_PUSH(G.lights, cl);
     }
 
-    return !R3D_LIST_EMPTY(G.lights);
+    return G.lights.count > 0;
 }
 
 /* Fits the depth slices to the depth range of the visible lights */
@@ -202,7 +201,7 @@ static void setup_slices(bool ortho)
 {
     float zMin = FLT_MAX, zMax = 0.0f;
 
-    R3D_LIST_FOR_EACH(G.lights, cluster_light_t, cl)
+    R3D_ARRAY_FOR_EACH(G.lights, cluster_light_t, cl)
     {
         zMin = R3D_MIN(zMin, cl->z0);
         zMax = R3D_MAX(zMax, cl->z1);
@@ -279,7 +278,7 @@ static void collect_pairs(void)
     const cluster_bounds_t* b = &G.bounds;
     G.pairs.count = 0;
 
-    R3D_LIST_FOR_EACH(G.lights, cluster_light_t, cl)
+    R3D_ARRAY_FOR_EACH(G.lights, cluster_light_t, cl)
     {
         int s0 = depth_to_slice(cl->z0);
         int s1 = depth_to_slice(cl->z1);
@@ -368,9 +367,6 @@ bool r3d_cluster_init(void)
 {
     memset(&G, 0, sizeof(G));
 
-    G.lights = R3D_LIST_CREATE(cluster_light_t, 256);
-    G.lists  = R3D_LIST_CREATE(r3d_cluster_list_t, 64);
-
     glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &G.maxIndices);
 
     create_buffer_texture(&G.tableBuffer, &G.tableTexture, GL_RG32UI);
@@ -381,10 +377,10 @@ bool r3d_cluster_init(void)
 
 void r3d_cluster_quit(void)
 {
-    R3D_LIST_DESTROY(G.lights);
-    R3D_LIST_DESTROY(G.lists);
-    r3d_free(G.pairs.data);
-    r3d_free(G.indices.data);
+    R3D_ARRAY_FREE(G.lights);
+    R3D_ARRAY_FREE(G.lists);
+    R3D_ARRAY_FREE(G.pairs);
+    R3D_ARRAY_FREE(G.indices);
 
     glDeleteTextures(1, &G.tableTexture);
     glDeleteTextures(1, &G.indexTexture);
@@ -395,7 +391,7 @@ void r3d_cluster_quit(void)
 void r3d_cluster_build(void)
 {
     G.indices.count = 0;
-    R3D_LIST_CLEAR(G.lists);
+    G.lists.count = 0;
 
     bool ortho = (R3D.viewState.camera.projection == R3D_PROJECTION_ORTHOGRAPHIC);
     float near = (float)R3D.viewState.camera.nearPlane;
@@ -437,13 +433,13 @@ int r3d_cluster_add_list(const R3D_Frustum* frustum)
         else list.count++;
     }
 
-    R3D_LIST_PUSH(G.lists, list);
-    return (int)R3D_LIST_LENGTH(G.lists) - 1;
+    R3D_ARRAY_PUSH(G.lists, list);
+    return (int)G.lists.count - 1;
 }
 
 r3d_cluster_list_t r3d_cluster_get_list(int id, bool shadows)
 {
-    r3d_cluster_list_t list = R3D_LIST_GET(G.lists, r3d_cluster_list_t, id);
+    r3d_cluster_list_t list = G.lists.data[id];
     if (!shadows)
     {
         list.count += list.shadowed;

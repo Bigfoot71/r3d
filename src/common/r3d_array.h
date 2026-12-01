@@ -22,9 +22,21 @@
 #define R3D_ARRAY_RESERVE(a, extra) \
     r3d_array_reserve((void**)&(a).data, &(a).capacity, (a).count + (size_t)(extra), sizeof(*(a).data))
 
+/* Sets the element count, new elements are zeroed */
+#define R3D_ARRAY_RESIZE(a, newCount) \
+    r3d_array_resize((void**)&(a).data, &(a).count, &(a).capacity, (size_t)(newCount), sizeof(*(a).data))
+
 /* Appends 'value' */
 #define R3D_ARRAY_PUSH(a, value) \
     (R3D_ARRAY_RESERVE(a, 1), (a).data[(a).count++] = (value))
+
+/* Removes and returns the last element */
+#define R3D_ARRAY_POP(a) \
+    ((a).data[--(a).count])
+
+/* Iterates with 'elem' as a 'type*' on each element */
+#define R3D_ARRAY_FOR_EACH(a, type, elem) \
+    for (type* elem = (a).data; elem < (a).data + (a).count; elem++)
 
 /* Releases the memory, the array stays usable */
 #define R3D_ARRAY_FREE(a) \
@@ -40,6 +52,16 @@ static inline void r3d_array_reserve(void** data, size_t* capacity, size_t neede
     size_t newCapacity = R3D_MAX(needed, *capacity * 2);
     *data = r3d_realloc(*data, newCapacity * elemSize);
     *capacity = newCapacity;
+}
+
+static inline void r3d_array_resize(void** data, size_t* count, size_t* capacity, size_t newCount, size_t elemSize)
+{
+    if (newCount > *count)
+    {
+        r3d_array_reserve(data, capacity, newCount, elemSize);
+        memset((char*)*data + *count * elemSize, 0, (newCount - *count) * elemSize);
+    }
+    *count = newCount;
 }
 
 #endif // R3D_COMMON_ARRAY_H

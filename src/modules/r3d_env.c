@@ -22,8 +22,7 @@
 // CONSTANTS
 // ========================================
 
-#define R3D_ENV_CUBEMAP_ARRAY_INIT_CAPACITY 16
-#define R3D_ENV_CUBEMAP_ARRAY_GROWTH        8
+#define R3D_ENV_CUBEMAP_ARRAY_GROWTH 8
 
 // ========================================
 // MODULE STATE
@@ -66,10 +65,8 @@ static r3d_env_cubemap_array_t cubemap_array_create(int size, bool mipmapped)
 {
     r3d_env_cubemap_array_t arr = {0};
 
-    arr.freeList    = R3D_LIST_CREATE(int, R3D_ENV_CUBEMAP_ARRAY_INIT_CAPACITY);
-    arr.layerStates = R3D_LIST_CREATE(r3d_env_cubemap_layer_state_t, R3D_ENV_CUBEMAP_ARRAY_INIT_CAPACITY);
-    arr.size        = size;
-    arr.mipLevels   = mipmapped ? r3d_get_mip_levels_1d(size) : 1;
+    arr.size      = size;
+    arr.mipLevels = mipmapped ? r3d_get_mip_levels_1d(size) : 1;
 
     return arr;
 }
@@ -82,8 +79,8 @@ static void cubemap_array_destroy(r3d_env_cubemap_array_t* arr)
         glDeleteTextures(1, &arr->texture);
     }
 
-    R3D_LIST_DESTROY(arr->layerStates);
-    R3D_LIST_DESTROY(arr->freeList);
+    R3D_ARRAY_FREE(arr->layerStates);
+    R3D_ARRAY_FREE(arr->freeList);
 
     *arr = (r3d_env_cubemap_array_t){0};
 }
@@ -130,13 +127,12 @@ static bool cubemap_array_expand(r3d_env_cubemap_array_t* arr, uint32_t growth)
     arr->texture = newTexture;
 
     // Resize layer states cache (new entries are zeroed)
-    R3D_LIST_RESIZE(arr->layerStates, newLayerCount);
+    R3D_ARRAY_RESIZE(arr->layerStates, newLayerCount);
 
     // Newly allocated layers become available
     for (uint32_t layer = arr->layerCount; layer < newLayerCount; layer++)
     {
-        int l = (int)layer;
-        R3D_LIST_PUSH(arr->freeList, l);
+        R3D_ARRAY_PUSH(arr->freeList, (int)layer);
     }
 
     arr->layerCount = newLayerCount;
@@ -146,7 +142,7 @@ static bool cubemap_array_expand(r3d_env_cubemap_array_t* arr, uint32_t growth)
 
 static int cubemap_array_acquire_layer(r3d_env_cubemap_array_t* arr)
 {
-    if (R3D_LIST_EMPTY(arr->freeList))
+    if (arr->freeList.count == 0)
     {
         if (!cubemap_array_expand(arr, R3D_ENV_CUBEMAP_ARRAY_GROWTH))
         {
@@ -154,10 +150,9 @@ static int cubemap_array_acquire_layer(r3d_env_cubemap_array_t* arr)
         }
     }
 
-    int layer = -1;
-    R3D_LIST_POP(arr->freeList, &layer);
+    int layer = R3D_ARRAY_POP(arr->freeList);
 
-    r3d_env_cubemap_layer_state_t* state = &R3D_LIST_GET(arr->layerStates, r3d_env_cubemap_layer_state_t, layer);
+    r3d_env_cubemap_layer_state_t* state = &arr->layerStates.data[layer];
     state->acquired = true;
     state->rendered = false;
 
@@ -166,11 +161,11 @@ static int cubemap_array_acquire_layer(r3d_env_cubemap_array_t* arr)
 
 static void cubemap_array_release_layer(r3d_env_cubemap_array_t* arr, int layer)
 {
-    r3d_env_cubemap_layer_state_t* state = &R3D_LIST_GET(arr->layerStates, r3d_env_cubemap_layer_state_t, layer);
+    r3d_env_cubemap_layer_state_t* state = &arr->layerStates.data[layer];
     state->acquired = false;
     state->rendered = false;
 
-    R3D_LIST_PUSH(arr->freeList, layer);
+    R3D_ARRAY_PUSH(arr->freeList, layer);
 }
 
 // ========================================
@@ -292,12 +287,12 @@ static void probe_job_init(r3d_env_probe_job_t* job, const R3D_Probe* probe)
     job->layer     = (int)probe->handle - 1;
 }
 
-static void probe_push(const R3D_Probe* probe, r3d_env_cubemap_array_t* cubemapArray, r3d_list_t** targetList, bool updateProbe)
+static void probe_push(const R3D_Probe* probe, r3d_env_cubemap_array_t* cubemapArray, r3d_env_probe_array_t* targetList, bool updateProbe)
 {
     if (probe->range <= 0.0f) return;
 
     int layer = (int)probe->handle - 1;
-    r3d_env_cubemap_layer_state_t* state = &R3D_LIST_GET(cubemapArray->layerStates, r3d_env_cubemap_layer_state_t, layer);
+    r3d_env_cubemap_layer_state_t* state = &cubemapArray->layerStates.data[layer];
 
     bool mustCapture = !state->rendered || updateProbe;
     bool visible = R3D_FrustumIntersectsSphere(&R3D.viewState.frustum, probe->position, probe->range);
@@ -306,7 +301,7 @@ static void probe_push(const R3D_Probe* probe, r3d_env_cubemap_array_t* cubemapA
     {
         r3d_env_probe_job_t job = {0};
         probe_job_init(&job, probe);
-        R3D_LIST_PUSH(R3D_MOD_ENV.listProbeJobs, job);
+        R3D_ARRAY_PUSH(R3D_MOD_ENV.probeJobs, job);
     }
 
     if (visible)
@@ -321,7 +316,7 @@ static void probe_push(const R3D_Probe* probe, r3d_env_cubemap_array_t* cubemapA
             .shadows  = probe->shadows,
         };
 
-        r3d_list_push(targetList, &p);
+        R3D_ARRAY_PUSH(*targetList, p);
     }
 }
 
@@ -339,10 +334,6 @@ bool r3d_env_init(void)
     R3D_MOD_ENV.irradiance = cubemap_array_create(R3D_HINT(R3D_HINT_IBL_IRRADIANCE_SIZE), false);
     R3D_MOD_ENV.prefilter  = cubemap_array_create(R3D_HINT(R3D_HINT_IBL_PREFILTER_SIZE), true);
 
-    R3D_MOD_ENV.listProbeIllumination = R3D_LIST_CREATE(R3D_Probe, 16);
-    R3D_MOD_ENV.listProbeReflection   = R3D_LIST_CREATE(R3D_Probe, 16);
-    R3D_MOD_ENV.listProbeJobs         = R3D_LIST_CREATE(r3d_env_probe_job_t, 16);
-
     return true;
 }
 
@@ -354,9 +345,9 @@ void r3d_env_quit(void)
     cubemap_array_destroy(&R3D_MOD_ENV.irradiance);
     cubemap_array_destroy(&R3D_MOD_ENV.prefilter);
 
-    R3D_LIST_DESTROY(R3D_MOD_ENV.listProbeIllumination);
-    R3D_LIST_DESTROY(R3D_MOD_ENV.listProbeReflection);
-    R3D_LIST_DESTROY(R3D_MOD_ENV.listProbeJobs);
+    R3D_ARRAY_FREE(R3D_MOD_ENV.probesIllumination);
+    R3D_ARRAY_FREE(R3D_MOD_ENV.probesReflection);
+    R3D_ARRAY_FREE(R3D_MOD_ENV.probeJobs);
 }
 
 void r3d_env_push_probe(const R3D_Probe* probe, bool updateProbe)
@@ -372,10 +363,10 @@ void r3d_env_push_probe(const R3D_Probe* probe, bool updateProbe)
     switch (probe->type)
     {
     case R3D_PROBE_ILLUMINATION:
-        probe_push(probe, &R3D_MOD_ENV.irradiance, &R3D_MOD_ENV.listProbeIllumination, updateProbe);
+        probe_push(probe, &R3D_MOD_ENV.irradiance, &R3D_MOD_ENV.probesIllumination, updateProbe);
         break;
     case R3D_PROBE_REFLECTION:
-        probe_push(probe, &R3D_MOD_ENV.prefilter, &R3D_MOD_ENV.listProbeReflection, updateProbe);
+        probe_push(probe, &R3D_MOD_ENV.prefilter, &R3D_MOD_ENV.probesReflection, updateProbe);
         break;
     default:
         R3D_ASSERT(false);
@@ -388,9 +379,9 @@ R3D_Probe* r3d_env_probe_get(R3D_ProbeType type, int probeIndex)
     switch (type)
     {
     case R3D_PROBE_ILLUMINATION:
-        return &R3D_LIST_GET(R3D_MOD_ENV.listProbeIllumination, R3D_Probe, probeIndex);
+        return &R3D_MOD_ENV.probesIllumination.data[probeIndex];
     case R3D_PROBE_REFLECTION:
-        return &R3D_LIST_GET(R3D_MOD_ENV.listProbeReflection, R3D_Probe, probeIndex);
+        return &R3D_MOD_ENV.probesReflection.data[probeIndex];
     default:
         R3D_ASSERT(false);
         break;
@@ -400,9 +391,9 @@ R3D_Probe* r3d_env_probe_get(R3D_ProbeType type, int probeIndex)
 
 void r3d_env_probe_clear(void)
 {
-    R3D_LIST_CLEAR(R3D_MOD_ENV.listProbeIllumination);
-    R3D_LIST_CLEAR(R3D_MOD_ENV.listProbeReflection);
-    R3D_LIST_CLEAR(R3D_MOD_ENV.listProbeJobs);
+    R3D_MOD_ENV.probesIllumination.count = 0;
+    R3D_MOD_ENV.probesReflection.count = 0;
+    R3D_MOD_ENV.probeJobs.count = 0;
 }
 
 bool r3d_env_probe_layer_is_valid(R3D_ProbeType type, int layer)
@@ -501,7 +492,7 @@ void r3d_env_irradiance_bind_fbo(int layer, int face)
 {
     r3d_env_cubemap_array_t* arr = &R3D_MOD_ENV.irradiance;
 
-    r3d_env_cubemap_layer_state_t* state = &R3D_LIST_GET(arr->layerStates, r3d_env_cubemap_layer_state_t, layer);
+    r3d_env_cubemap_layer_state_t* state = &arr->layerStates.data[layer];
     state->rendered = true;
 
     r3d_framebuffer_bind(&(r3d_framebuffer_t) {
@@ -520,7 +511,7 @@ bool r3d_env_irradiance_layer_is_valid(int layer)
         return false;
     }
 
-    r3d_env_cubemap_layer_state_t* state = &R3D_LIST_GET(arr->layerStates, r3d_env_cubemap_layer_state_t, layer);
+    r3d_env_cubemap_layer_state_t* state = &arr->layerStates.data[layer];
     return state->acquired;
 }
 
@@ -548,7 +539,7 @@ void r3d_env_prefilter_bind_fbo(int layer, int face, int mipLevel)
 
     R3D_ASSERT(mipLevel < arr->mipLevels);
 
-    r3d_env_cubemap_layer_state_t* state = &R3D_LIST_GET(arr->layerStates, r3d_env_cubemap_layer_state_t, layer);
+    r3d_env_cubemap_layer_state_t* state = &arr->layerStates.data[layer];
     state->rendered = true;
 
     int mipSize = R3D_MAX(arr->size >> mipLevel, 1);
@@ -569,7 +560,7 @@ bool r3d_env_prefilter_layer_is_valid(int layer)
         return false;
     }
 
-    r3d_env_cubemap_layer_state_t* state = &R3D_LIST_GET(arr->layerStates, r3d_env_cubemap_layer_state_t, layer);
+    r3d_env_cubemap_layer_state_t* state = &arr->layerStates.data[layer];
     return state->acquired;
 }
 

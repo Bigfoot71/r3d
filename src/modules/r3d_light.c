@@ -75,8 +75,6 @@ static r3d_light_shadow_array_t shadow_array_create(GLenum target, int size, int
     arr.target   = target;
     arr.size     = size;
     arr.growth   = growth;
-    arr.freeList = R3D_LIST_CREATE(int, 16);
-    arr.cache    = R3D_LIST_CREATE(r3d_light_shadow_cache_t, 16);
 
     return arr;
 }
@@ -89,8 +87,8 @@ static void shadow_array_destroy(r3d_light_shadow_array_t* arr)
         glDeleteTextures(1, &arr->texture);
     }
 
-    R3D_LIST_DESTROY(arr->cache);
-    R3D_LIST_DESTROY(arr->freeList);
+    R3D_ARRAY_FREE(arr->cache);
+    R3D_ARRAY_FREE(arr->freeList);
 
     *arr = (r3d_light_shadow_array_t){0};
 }
@@ -135,13 +133,12 @@ static bool shadow_array_expand(r3d_light_shadow_array_t* arr, uint32_t growth)
     arr->texture = newTexture;
 
     // Resize the cache (new entries zero-initialized => valid = false)
-    R3D_LIST_RESIZE(arr->cache, newLayerCount);
+    R3D_ARRAY_RESIZE(arr->cache, newLayerCount);
 
     // Newly allocated layers become available
     for (uint32_t layer = arr->layerCount; layer < newLayerCount; layer++)
     {
-        int l = (int)layer;
-        R3D_LIST_PUSH(arr->freeList, l);
+        R3D_ARRAY_PUSH(arr->freeList, (int)layer);
     }
 
     arr->layerCount = newLayerCount;
@@ -151,7 +148,7 @@ static bool shadow_array_expand(r3d_light_shadow_array_t* arr, uint32_t growth)
 
 static int shadow_array_acquire_layer(r3d_light_shadow_array_t* arr)
 {
-    if (R3D_LIST_EMPTY(arr->freeList))
+    if (arr->freeList.count == 0)
     {
         if (!shadow_array_expand(arr, (uint32_t)arr->growth))
         {
@@ -159,10 +156,9 @@ static int shadow_array_acquire_layer(r3d_light_shadow_array_t* arr)
         }
     }
 
-    int layer = -1;
-    R3D_LIST_POP(arr->freeList, &layer);
+    int layer = R3D_ARRAY_POP(arr->freeList);
 
-    r3d_light_shadow_cache_t* cache = &R3D_LIST_GET(arr->cache, r3d_light_shadow_cache_t, layer);
+    r3d_light_shadow_cache_t* cache = &arr->cache.data[layer];
     cache->acquired = true;
     cache->rendered = false;
 
@@ -171,11 +167,11 @@ static int shadow_array_acquire_layer(r3d_light_shadow_array_t* arr)
 
 static void shadow_array_release_layer(r3d_light_shadow_array_t* arr, int layer)
 {
-    r3d_light_shadow_cache_t* cache = &R3D_LIST_GET(arr->cache, r3d_light_shadow_cache_t, layer);
+    r3d_light_shadow_cache_t* cache = &arr->cache.data[layer];
     cache->acquired = false;
     cache->rendered = false;
 
-    R3D_LIST_PUSH(arr->freeList, layer);
+    R3D_ARRAY_PUSH(arr->freeList, layer);
 }
 
 // ========================================
@@ -335,7 +331,7 @@ static void light_dir_push(const R3D_Light* light, const R3D_ShadowMap* map, R3D
                 .shadowLayer = mapLayer,
             };
 
-            R3D_LIST_PUSH(R3D_MOD_LIGHT.listShadowJobs, job);
+            R3D_ARRAY_PUSH(R3D_MOD_LIGHT.shadowJobs, job);
         }
 
         data.viewProj        = cache->viewProj;
@@ -351,7 +347,7 @@ static void light_dir_push(const R3D_Light* light, const R3D_ShadowMap* map, R3D
         data.shadowLayer = -1;
     }
 
-    R3D_LIST_PUSH(R3D_MOD_LIGHT.listLightData, data);
+    R3D_ARRAY_PUSH(R3D_MOD_LIGHT.lights, data);
 }
 
 static void light_spot_push(const R3D_Light* light, const R3D_ShadowMap* map, bool updateShadow)
@@ -392,7 +388,7 @@ static void light_spot_push(const R3D_Light* light, const R3D_ShadowMap* map, bo
             .shadowLayer = mapLayer,
         };
 
-        R3D_LIST_PUSH(R3D_MOD_LIGHT.listShadowJobs, job);
+        R3D_ARRAY_PUSH(R3D_MOD_LIGHT.shadowJobs, job);
     }
 
     r3d_light_data_t data = {
@@ -425,7 +421,7 @@ static void light_spot_push(const R3D_Light* light, const R3D_ShadowMap* map, bo
         data.shadowLayer = -1;
     }
 
-    R3D_LIST_PUSH(R3D_MOD_LIGHT.listLightData, data);
+    R3D_ARRAY_PUSH(R3D_MOD_LIGHT.lights, data);
 }
 
 static void light_omni_push(const R3D_Light* light, const R3D_ShadowMap* map, bool updateShadow)
@@ -463,7 +459,7 @@ static void light_omni_push(const R3D_Light* light, const R3D_ShadowMap* map, bo
                 .layerFace   = i,
             };
 
-            R3D_LIST_PUSH(R3D_MOD_LIGHT.listShadowJobs, job);
+            R3D_ARRAY_PUSH(R3D_MOD_LIGHT.shadowJobs, job);
         }
     }
 
@@ -493,7 +489,7 @@ static void light_omni_push(const R3D_Light* light, const R3D_ShadowMap* map, bo
         data.shadowLayer = -1;
     }
 
-    R3D_LIST_PUSH(R3D_MOD_LIGHT.listLightData, data);
+    R3D_ARRAY_PUSH(R3D_MOD_LIGHT.lights, data);
 }
 
 /* Group of a light in the GPU order, see r3d_light_counts_t */
@@ -507,11 +503,11 @@ static int light_gpu_group(const r3d_light_data_t* light)
 static float* light_gpu_texels(int texel, int count)
 {
     size_t length = (size_t)(texel + count) * 4;
-    if (R3D_LIST_LENGTH(R3D_MOD_LIGHT.gpuData) < length)
+    if (R3D_MOD_LIGHT.gpuData.count < length)
     {
-        R3D_LIST_RESIZE(R3D_MOD_LIGHT.gpuData, length);
+        R3D_ARRAY_RESIZE(R3D_MOD_LIGHT.gpuData, length);
     }
-    return &R3D_LIST_GET(R3D_MOD_LIGHT.gpuData, float, texel * 4);
+    return &R3D_MOD_LIGHT.gpuData.data[texel * 4];
 }
 
 static void light_gpu_write_matrix_rows(float* t, const Matrix* m)
@@ -609,11 +605,6 @@ bool r3d_light_init(void)
     R3D_MOD_LIGHT.shadowArrays[R3D_LIGHT_SPOT] = shadow_array_create(GL_TEXTURE_2D_ARRAY, R3D_HINT(R3D_HINT_SHADOW_SPOT_SIZE), SHADOW_SPOT_LAYER_GROWTH);
     R3D_MOD_LIGHT.shadowArrays[R3D_LIGHT_OMNI] = shadow_array_create(GL_TEXTURE_CUBE_MAP_ARRAY, R3D_HINT(R3D_HINT_SHADOW_OMNI_SIZE), SHADOW_OMNI_LAYER_GROWTH);
 
-    R3D_MOD_LIGHT.listShadowJobs = R3D_LIST_CREATE(r3d_light_shadow_job_t, 32);
-    R3D_MOD_LIGHT.listLightData  = R3D_LIST_CREATE(r3d_light_data_t, 256);
-    R3D_MOD_LIGHT.listSorted     = R3D_LIST_CREATE(r3d_light_data_t, 256);
-    R3D_MOD_LIGHT.gpuData        = R3D_LIST_CREATE(float, 256 * LIGHT_TEXELS * 4);
-
     glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &R3D_MOD_LIGHT.maxTexels);
 
     glGenBuffers(1, &R3D_MOD_LIGHT.buffer);
@@ -636,10 +627,10 @@ void r3d_light_quit(void)
         shadow_array_destroy(&R3D_MOD_LIGHT.shadowArrays[i]);
     }
 
-    R3D_LIST_DESTROY(R3D_MOD_LIGHT.listShadowJobs);
-    R3D_LIST_DESTROY(R3D_MOD_LIGHT.listLightData);
-    R3D_LIST_DESTROY(R3D_MOD_LIGHT.listSorted);
-    R3D_LIST_DESTROY(R3D_MOD_LIGHT.gpuData);
+    R3D_ARRAY_FREE(R3D_MOD_LIGHT.shadowJobs);
+    R3D_ARRAY_FREE(R3D_MOD_LIGHT.lights);
+    R3D_ARRAY_FREE(R3D_MOD_LIGHT.sorted);
+    R3D_ARRAY_FREE(R3D_MOD_LIGHT.gpuData);
 
     glDeleteTextures(1, &R3D_MOD_LIGHT.texture);
     glDeleteBuffers(1, &R3D_MOD_LIGHT.buffer);
@@ -673,15 +664,14 @@ void r3d_light_push(const R3D_Light* light, const R3D_ShadowMap* map, bool updat
 
 void r3d_light_clear(void)
 {
-    R3D_LIST_CLEAR(R3D_MOD_LIGHT.listShadowJobs);
-    R3D_LIST_CLEAR(R3D_MOD_LIGHT.listLightData);
+    R3D_MOD_LIGHT.shadowJobs.count = 0;
+    R3D_MOD_LIGHT.lights.count = 0;
     R3D_MOD_LIGHT.counts = (r3d_light_counts_t) {0};
 }
 
 void r3d_light_upload(void)
 {
-    r3d_list_t* lights = R3D_MOD_LIGHT.listLightData;
-    int count = (int)R3D_LIST_LENGTH(lights);
+    int count = (int)R3D_MOD_LIGHT.lights.count;
 
     // Every light needs its texels, shadows are the worst case
     int maxLights = R3D_MOD_LIGHT.maxTexels / (LIGHT_TEXELS + SHADOW_TEXELS + SHADOW_MATRIX_TEXELS);
@@ -696,22 +686,23 @@ void r3d_light_upload(void)
     int groupSize[4] = {0};
     for (int i = 0; i < count; i++)
     {
-        groupSize[light_gpu_group(&R3D_LIST_GET(lights, r3d_light_data_t, i))]++;
+        groupSize[light_gpu_group(&R3D_MOD_LIGHT.lights.data[i])]++;
     }
 
     int groupStart[4] = {0};
     for (int g = 1; g < 4; g++) groupStart[g] = groupStart[g - 1] + groupSize[g - 1];
 
-    R3D_LIST_RESIZE(R3D_MOD_LIGHT.listSorted, count);
+    R3D_ARRAY_RESERVE(R3D_MOD_LIGHT.sorted, count);
+    R3D_MOD_LIGHT.sorted.count = count;
     for (int i = 0; i < count; i++)
     {
-        const r3d_light_data_t* light = &R3D_LIST_GET(lights, r3d_light_data_t, i);
-        R3D_LIST_SET(R3D_MOD_LIGHT.listSorted, r3d_light_data_t, groupStart[light_gpu_group(light)]++, *light);
+        const r3d_light_data_t* light = &R3D_MOD_LIGHT.lights.data[i];
+        R3D_MOD_LIGHT.sorted.data[groupStart[light_gpu_group(light)]++] = *light;
     }
 
-    R3D_MOD_LIGHT.listLightData = R3D_MOD_LIGHT.listSorted;
-    R3D_MOD_LIGHT.listSorted = lights;
-    lights = R3D_MOD_LIGHT.listLightData;
+    r3d_light_data_array_t unsorted = R3D_MOD_LIGHT.lights;
+    R3D_MOD_LIGHT.lights = R3D_MOD_LIGHT.sorted;
+    R3D_MOD_LIGHT.sorted = unsorted;
 
     r3d_light_counts_t* counts = &R3D_MOD_LIGHT.counts;
     counts->dir = groupSize[0] + groupSize[1];
@@ -722,28 +713,28 @@ void r3d_light_upload(void)
 
     /* --- Fill and upload the light buffer --- */
 
-    R3D_LIST_CLEAR(R3D_MOD_LIGHT.gpuData);
+    R3D_MOD_LIGHT.gpuData.count = 0;
 
     int shadowTexel = count * LIGHT_TEXELS;
 
     for (int i = 0; i < count; i++)
     {
-        const r3d_light_data_t* light = &R3D_LIST_GET(lights, r3d_light_data_t, i);
+        const r3d_light_data_t* light = &R3D_MOD_LIGHT.lights.data[i];
         light_gpu_write(i, light, (light_gpu_group(light) & 1) != 0, &shadowTexel);
         counts->fog |= (light->fogEnergy != 0.0f);
     }
 
-    size_t size = R3D_LIST_LENGTH(R3D_MOD_LIGHT.gpuData) * sizeof(float);
+    size_t size = R3D_MOD_LIGHT.gpuData.count * sizeof(float);
 
     glBindBuffer(GL_TEXTURE_BUFFER, R3D_MOD_LIGHT.buffer);
     glBufferData(GL_TEXTURE_BUFFER, R3D_MAX(size, 16), NULL, GL_STREAM_DRAW);
-    if (size > 0) glBufferSubData(GL_TEXTURE_BUFFER, 0, size, R3D_MOD_LIGHT.gpuData->elements);
+    if (size > 0) glBufferSubData(GL_TEXTURE_BUFFER, 0, size, R3D_MOD_LIGHT.gpuData.data);
     glBindBuffer(GL_TEXTURE_BUFFER, 0);
 }
 
 const r3d_light_data_t* r3d_light_get(int index)
 {
-    return &R3D_LIST_GET(R3D_MOD_LIGHT.listLightData, r3d_light_data_t, index);
+    return &R3D_MOD_LIGHT.lights.data[index];
 }
 
 GLuint r3d_light_texture(void)
@@ -804,8 +795,7 @@ bool r3d_light_shadow_layer_is_valid(R3D_LightType type, int layer)
         return false;
     }
 
-    r3d_light_shadow_cache_t* cache = &R3D_LIST_GET(arr->cache, r3d_light_shadow_cache_t, layer);
-    return cache->acquired;
+    return arr->cache.data[layer].acquired;
 }
 
 int r3d_light_shadow_map_size(R3D_LightType type)
@@ -821,5 +811,5 @@ GLuint r3d_light_shadow_map(R3D_LightType type)
 r3d_light_shadow_cache_t* r3d_light_shadow_cache(R3D_LightType type, int layer)
 {
     R3D_ASSERT(layer >= 0);
-    return &R3D_LIST_GET(R3D_MOD_LIGHT.shadowArrays[type].cache, r3d_light_shadow_cache_t, layer);
+    return &R3D_MOD_LIGHT.shadowArrays[type].cache.data[layer];
 }

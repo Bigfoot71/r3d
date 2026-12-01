@@ -16,14 +16,14 @@
 #include <raylib.h>
 #include <glad.h>
 
-#include "../common/r3d_list.h"
+#include "../common/r3d_array.h"
 
 // ========================================
 // HELPER MACROS
 // ========================================
 
 #define R3D_LIGHT_FOR_EACH_SHADOW_JOB(job) \
-    R3D_LIST_FOR_EACH(R3D_MOD_LIGHT.listShadowJobs, r3d_light_shadow_job_t, job)
+    R3D_ARRAY_FOR_EACH(R3D_MOD_LIGHT.shadowJobs, r3d_light_shadow_job_t, job)
 
 // ========================================
 // TYPES
@@ -55,6 +55,8 @@ typedef struct {
     int shadowLayer;            // Shadow map layer index, -1 if no shadow
     R3D_LightType type;
 } r3d_light_data_t;
+
+typedef R3D_ARRAY(r3d_light_data_t) r3d_light_data_array_t;
 
 /*
  * Light counts in GPU order: directional, then local (spot and omni),
@@ -90,8 +92,8 @@ typedef struct {
 typedef struct {
     GLuint      texture;        // GL_TEXTURE_2D_ARRAY or GL_TEXTURE_CUBE_MAP_ARRAY handle, 0 until first expand
     GLenum      target;         // GL_TEXTURE_2D_ARRAY (dir/spot) or GL_TEXTURE_CUBE_MAP_ARRAY (omni)
-    r3d_list_t* freeList;       // list<int> of currently free layer indices
-    r3d_list_t* cache;          // list<r3d_light_shadow_cache_t> indexed by layer
+    R3D_ARRAY(int) freeList;    // currently free layer indices
+    R3D_ARRAY(r3d_light_shadow_cache_t) cache; // indexed by layer
     uint32_t    layerCount;     // total number of allocated layers (GL side)
     int         size;           // shadow map resolution
     int         growth;         // number of layers added per expand
@@ -103,10 +105,10 @@ typedef struct {
 
 extern struct r3d_light {
     r3d_light_shadow_array_t shadowArrays[R3D_LIGHT_TYPE_COUNT];
-    r3d_list_t* listShadowJobs;
-    r3d_list_t* listLightData;  // list<r3d_light_data_t>, in GPU order after r3d_light_upload()
-    r3d_list_t* listSorted;     // list<r3d_light_data_t>, scratch used to sort the lights
-    r3d_list_t* gpuData;        // list<float>, content of the light buffer
+    R3D_ARRAY(r3d_light_shadow_job_t) shadowJobs;
+    r3d_light_data_array_t lights;  // in GPU order after r3d_light_upload()
+    r3d_light_data_array_t sorted;  // scratch used to sort the lights
+    R3D_ARRAY(float) gpuData;       // content of the light buffer
     r3d_light_counts_t counts;
     GLuint buffer;              // Light data buffer (RGBA32F texels)
     GLuint texture;             // Buffer texture of 'buffer'
@@ -173,7 +175,7 @@ static inline const r3d_light_counts_t* r3d_light_counts(void)
 
 static inline bool r3d_light_has_shadow_job(void)
 {
-    return !R3D_LIST_EMPTY(R3D_MOD_LIGHT.listShadowJobs);
+    return R3D_MOD_LIGHT.shadowJobs.count > 0;
 }
 
 #endif // R3D_MODULE_LIGHT_H
