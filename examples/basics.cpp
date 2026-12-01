@@ -1,10 +1,15 @@
+/* basics.cpp -- A minimal r3d program in C++, mainly to check that the headers build as C++.
+ *
+ * See basics.c to get started.
+ */
+
 #include <r3d/r3d.h>
 #include <raymath.h>
 
 int main()
 {
     // Initialize window
-    InitWindow(1152, 648, "[r3d] - Basic example");
+    InitWindow(1152, 648, "[r3d] - Basics (C++)");
     SetTargetFPS(60);
 
     // Initialize R3D
