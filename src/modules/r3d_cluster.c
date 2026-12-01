@@ -108,15 +108,15 @@ static void sphere_axis_extent(float c, float f, float r, float p, float* ndcMin
     float D = sqrtf(L2 - r2);
 
     // tan(theta +- alpha) via angle-sum identity (trig free)
-    // Denominator sign = forward/backward side; if non-positive, the tangent
-    // points sideways/behind -> snap to the edge matching the numerator's sign
+    // Denominator = depth of the tangent; if non-positive, the tangent points sideways
+    // or behind and the visible part of the circle reaches that edge of the screen
     float numMin = c * D - f * r;
     float denMin = f * D + c * r;
-    *ndcMin = (denMin > 0.0f) ? R3D_MAX(p * (numMin / denMin), -1.0f) : ((numMin > 0.0f) ? +1.0f : -1.0f);
+    *ndcMin = (denMin > 0.0f) ? R3D_MAX(p * (numMin / denMin), -1.0f) : -1.0f;
 
     float numMax = c * D + f * r;
     float denMax = f * D - c * r;
-    *ndcMax = (denMax > 0.0f) ? R3D_MIN(p * (numMax / denMax), +1.0f) : ((numMax > 0.0f) ? +1.0f : -1.0f);
+    *ndcMax = (denMax > 0.0f) ? R3D_MIN(p * (numMax / denMax), +1.0f) : +1.0f;
 }
 
 /* Screen rectangle of a view space sphere in NDC, false if off-screen */
