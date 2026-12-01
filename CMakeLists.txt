@@ -264,6 +264,7 @@ add_library(${PROJECT_NAME}
     "${R3D_ROOT_PATH}/src/modules/r3d_pipeline.c"
     "${R3D_ROOT_PATH}/src/modules/r3d_light.c"
     "${R3D_ROOT_PATH}/src/modules/r3d_cluster.c"
+    "${R3D_ROOT_PATH}/src/modules/r3d_geometry.c"
     "${R3D_ROOT_PATH}/src/modules/r3d_render.c"
     "${R3D_ROOT_PATH}/src/modules/r3d_env.c"
     # Core

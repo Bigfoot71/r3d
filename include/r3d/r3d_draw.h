@@ -86,20 +86,24 @@ R3DAPI void R3D_BeginPro(R3D_Viewport* viewport, R3D_Camera camera, RenderTextur
 R3DAPI void R3D_End(void);
 
 /**
- * @brief Begins a clustered draw pass.
+ * @brief Begins a cluster of draw calls.
  *
- * All draw calls submitted in this pass are first tested against the
- * cluster AABB. If the cluster fails the scene/shadow frustum test,
- * none of the contained objects are tested or drawn.
+ * All draw calls submitted until the matching R3D_EndCluster() are first
+ * tested against the cluster AABB. If the cluster fails the scene/shadow
+ * frustum test, none of the contained objects are tested or drawn.
  *
- * @param aabb Bounding box used as the cluster-level frustum test.
+ * Clusters can be nested: a cluster is only tested when its parent is
+ * visible, so a hierarchy culls large parts of a scene in a few tests.
+ * Instanced draws have no bounds of their own, a cluster is the way to cull them.
+ *
+ * @param aabb World space bounds of the cluster, a zero AABB is never culled.
  */
 R3DAPI void R3D_BeginCluster(BoundingBox aabb);
 
 /**
- * @brief Ends the current clustered draw pass.
+ * @brief Ends the current cluster.
  *
- * Stops submitting draw calls to the active cluster.
+ * The following draw calls belong to the parent cluster, if any.
  */
 R3DAPI void R3D_EndCluster(void);
 

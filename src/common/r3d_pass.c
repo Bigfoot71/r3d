@@ -16,8 +16,8 @@
 #include "../common/r3d_helper.h"
 
 #include "../modules/r3d_pipeline.h"
+#include "../modules/r3d_geometry.h"
 #include "../modules/r3d_shader.h"
-#include "../modules/r3d_render.h"
 #include "../modules/r3d_env.h"
 
 // ========================================
@@ -38,7 +38,7 @@ void r3d_pass_prepare_irradiance(int layerMap, GLuint srcCubemap)
     {
         r3d_env_irradiance_bind_fbo(layerMap, i);
         R3D_SHADER_SET_MAT4(prepare.cubemapIrradiance, uMatView, R3D.matCubeViews[i]);
-        R3D_RENDER_CUBE();
+        R3D_GEOMETRY_CUBE();
     }
 }
 
@@ -67,7 +67,7 @@ void r3d_pass_prepare_prefilter(int layerMap, GLuint srcCubemap, int srcSize)
         {
             r3d_env_prefilter_bind_fbo(layerMap, i, mip);
             R3D_SHADER_SET_MAT4(prepare.cubemapPrefilter, uMatView, R3D.matCubeViews[i]);
-            R3D_RENDER_CUBE();
+            R3D_GEOMETRY_CUBE();
         }
     }
 }

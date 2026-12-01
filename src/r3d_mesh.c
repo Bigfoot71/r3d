@@ -13,7 +13,7 @@
 #include <stddef.h>
 #include <glad.h>
 
-#include "./modules/r3d_render.h"
+#include "./modules/r3d_geometry.h"
 #include "./common/r3d_helper.h"
 
 // ========================================
@@ -24,7 +24,7 @@ R3D_Mesh R3D_LoadMesh(R3D_PrimitiveType type, R3D_MeshData data, const BoundingB
 {
     R3D_Mesh mesh = {0};
 
-    if (!r3d_render_alloc_vertices(data.vertexCount, &mesh.vertexOffset))
+    if (!r3d_geometry_alloc(R3D_GEOMETRY_VERTICES, data.vertexCount, &mesh.vertexOffset))
     {
         R3D_TRACELOG(LOG_WARNING, "Failed to load mesh; Vertices allocation in VRAM failed");
         return mesh;
@@ -32,19 +32,19 @@ R3D_Mesh R3D_LoadMesh(R3D_PrimitiveType type, R3D_MeshData data, const BoundingB
 
     if (data.indexCount > 0)
     {
-        if (!r3d_render_alloc_elements(data.indexCount, &mesh.indexOffset))
+        if (!r3d_geometry_alloc(R3D_GEOMETRY_INDICES, data.indexCount, &mesh.indexOffset))
         {
             R3D_TRACELOG(LOG_WARNING, "Failed to load mesh; Elements allocation in VRAM failed");
-            r3d_render_free_vertices(mesh.vertexOffset, data.vertexCount);
+            r3d_geometry_free(R3D_GEOMETRY_VERTICES, mesh.vertexOffset, data.vertexCount);
             mesh.vertexOffset = 0;
             return mesh;
         }
     }
 
-    r3d_render_upload_vertices(mesh.vertexOffset, data.vertices, data.vertexCount);
+    r3d_geometry_upload(R3D_GEOMETRY_VERTICES, mesh.vertexOffset, data.vertices, data.vertexCount);
     if (data.indexCount > 0)
     {
-        r3d_render_upload_elements(mesh.indexOffset, data.indices, data.indexCount);
+        r3d_geometry_upload(R3D_GEOMETRY_INDICES, mesh.indexOffset, data.indices, data.indexCount);
     }
 
     mesh.vertexCount = mesh.vertexCapacity = data.vertexCount;
@@ -64,12 +64,12 @@ void R3D_UnloadMesh(R3D_Mesh mesh)
 {
     if (mesh.vertexCapacity > 0)
     {
-        r3d_render_free_vertices(mesh.vertexOffset, mesh.vertexCapacity);
+        r3d_geometry_free(R3D_GEOMETRY_VERTICES, mesh.vertexOffset, mesh.vertexCapacity);
     }
 
     if (mesh.indexCapacity > 0)
     {
-        r3d_render_free_elements(mesh.indexOffset, mesh.indexCapacity);
+        r3d_geometry_free(R3D_GEOMETRY_INDICES, mesh.indexOffset, mesh.indexCapacity);
     }
 }
 
@@ -364,25 +364,25 @@ bool R3D_UpdateMesh(R3D_Mesh* mesh, R3D_MeshData data, const BoundingBox* aabb)
 
     if (mesh->vertexCapacity < data.vertexCount)
     {
-        if (!r3d_render_realloc_vertices(&mesh->vertexOffset, &mesh->vertexCapacity, data.vertexCount, false))
+        if (!r3d_geometry_realloc(R3D_GEOMETRY_VERTICES, &mesh->vertexOffset, &mesh->vertexCapacity, data.vertexCount, false))
         {
             R3D_TRACELOG(LOG_WARNING, "Cannot update mesh; Vertex reallocation failed");
             return false;
         }
     }
-    r3d_render_upload_vertices(mesh->vertexOffset, data.vertices, data.vertexCount);
+    r3d_geometry_upload(R3D_GEOMETRY_VERTICES, mesh->vertexOffset, data.vertices, data.vertexCount);
 
     if (data.indexCount > 0)
     {
         if (mesh->indexCapacity < data.indexCount)
         {
-            if (!r3d_render_realloc_elements(&mesh->indexOffset, &mesh->indexCapacity, data.indexCount, false))
+            if (!r3d_geometry_realloc(R3D_GEOMETRY_INDICES, &mesh->indexOffset, &mesh->indexCapacity, data.indexCount, false))
             {
                 R3D_TRACELOG(LOG_WARNING, "Cannot update mesh; Element reallocation failed");
                 return false;
             }
         }
-        r3d_render_upload_elements(mesh->indexOffset, data.indices, data.indexCount);
+        r3d_geometry_upload(R3D_GEOMETRY_INDICES, mesh->indexOffset, data.indices, data.indexCount);
     }
 
     mesh->vertexCount = data.vertexCount;

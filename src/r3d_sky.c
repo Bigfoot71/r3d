@@ -14,8 +14,8 @@
 
 #include "./modules/r3d_framebuffer.h"
 #include "./modules/r3d_pipeline.h"
+#include "./modules/r3d_geometry.h"
 #include "./modules/r3d_shader.h"
-#include "./modules/r3d_render.h"
 #include "./r3d_core_state.h"
 
 // ========================================
@@ -53,7 +53,7 @@ void R3D_UpdateProceduralSky(R3D_Cubemap* cubemap, R3D_ProceduralSky params)
 
     R3D_SHADER_USE(prepare.cubemapProceduralSky);
     r3d_pipeline_apply(&(r3d_pipeline_t) {0});
-    r3d_render_prepare_drawing();
+    r3d_geometry_bind();
 
     R3D_SHADER_SET_MAT4(prepare.cubemapProceduralSky, uMatProj, matProj);
     R3D_SHADER_SET_COL3(prepare.cubemapProceduralSky, uSkyTopColor, params.skyTopColor);
@@ -74,7 +74,7 @@ void R3D_UpdateProceduralSky(R3D_Cubemap* cubemap, R3D_ProceduralSky params)
     {
         r3d_cubemap_bind_face(cubemap, i);
         R3D_SHADER_SET_MAT4(prepare.cubemapProceduralSky, uMatView, R3D.matCubeViews[i]);
-        R3D_RENDER_CUBE();
+        R3D_GEOMETRY_CUBE();
     }
 
     r3d_cubemap_gen_mipmap(cubemap);
@@ -100,7 +100,7 @@ void R3D_UpdateCustomSky(R3D_Cubemap* cubemap, R3D_SkyShader* shader)
 
     R3D_SHADER_USE_CUSTOM(shader, prepare.cubemapCustomSky);
     r3d_pipeline_apply(&(r3d_pipeline_t) {0});
-    r3d_render_prepare_drawing();
+    r3d_geometry_bind();
 
     R3D_SHADER_SET_MAT4_CUSTOM(shader, prepare.cubemapCustomSky, uMatProj, matProj);
 
@@ -108,7 +108,7 @@ void R3D_UpdateCustomSky(R3D_Cubemap* cubemap, R3D_SkyShader* shader)
     {
         r3d_cubemap_bind_face(cubemap, i);
         R3D_SHADER_SET_MAT4_CUSTOM(shader, prepare.cubemapCustomSky, uMatView, R3D.matCubeViews[i]);
-        R3D_RENDER_CUBE();
+        R3D_GEOMETRY_CUBE();
     }
 
     r3d_cubemap_gen_mipmap(cubemap);

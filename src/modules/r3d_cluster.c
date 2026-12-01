@@ -16,6 +16,7 @@
 #include <math.h>
 
 #include "../common/r3d_helper.h"
+#include "../common/r3d_array.h"
 #include "../common/r3d_list.h"
 #include "../common/r3d_math.h"
 #include "../r3d_core_state.h"
@@ -41,9 +42,6 @@ typedef struct {
     float y0[R3D_CLUSTER_Z][R3D_CLUSTER_Y], y1[R3D_CLUSTER_Z][R3D_CLUSTER_Y];
 } cluster_bounds_t;
 
-/* Growable array of 'T' */
-#define ARRAY(T) struct { T* data; size_t count, capacity; }
-
 #define TABLE_SIZE (R3D_CLUSTER_COUNT + R3D_CLUSTER_COLUMNS)
 
 static struct {
@@ -53,8 +51,8 @@ static struct {
     cluster_bounds_t bounds;
     r3d_list_t* lights;             //< list<cluster_light_t>
     r3d_list_t* lists;              //< list<r3d_cluster_list_t>
-    ARRAY(uint32_t) pairs;          //< table entry << 16 | light index
-    ARRAY(uint16_t) indices;
+    R3D_ARRAY(uint32_t) pairs;      //< table entry << 16 | light index
+    R3D_ARRAY(uint16_t) indices;
     r3d_cluster_slices_t slices;
     GLuint tableBuffer, tableTexture;
     GLuint indexBuffer, indexTexture;
@@ -65,17 +63,6 @@ static struct {
 // ========================================
 // INTERNAL FUNCTIONS
 // ========================================
-
-/* Ensures room for 'extra' more elements */
-#define ARRAY_RESERVE(a, extra) array_reserve((void**)&(a).data, &(a).capacity, (a).count + (extra), sizeof(*(a).data))
-
-static void array_reserve(void** data, size_t* capacity, size_t needed, size_t elemSize)
-{
-    if (needed <= *capacity) return;
-    size_t newCapacity = R3D_MAX(needed, *capacity * 2);
-    *data = r3d_realloc(*data, newCapacity * elemSize);
-    *capacity = newCapacity;
-}
 
 static void create_buffer_texture(GLuint* buffer, GLuint* texture, GLenum format)
 {
@@ -300,7 +287,7 @@ static void collect_pairs(void)
         size_t cells = (size_t)(s1 - s0 + 2) * columns;
 
         if (G.pairs.count + cells > (size_t)G.maxIndices) break;
-        ARRAY_RESERVE(G.pairs, cells);
+        R3D_ARRAY_RESERVE(G.pairs, cells);
 
         Vector3 c = cl->center;
         float r2 = cl->radius * cl->radius;
@@ -363,7 +350,7 @@ static void fill_clusters(void)
     }
 
     G.indices.count = 0;
-    ARRAY_RESERVE(G.indices, offset);
+    R3D_ARRAY_RESERVE(G.indices, offset);
     G.indices.count = offset;
 
     for (size_t i = 0; i < G.pairs.count; i++)
@@ -435,7 +422,7 @@ int r3d_cluster_add_list(const R3D_Frustum* frustum)
     int end = R3D_MIN(counts->dir + counts->local, UINT16_MAX + 1);
 
     r3d_cluster_list_t list = {.offset = (int)G.indices.count};
-    ARRAY_RESERVE(G.indices, end - counts->dir);
+    R3D_ARRAY_RESERVE(G.indices, end - counts->dir);
 
     for (int i = counts->dir; i < end; i++)
     {

@@ -18,7 +18,7 @@
 
 #include "./modules/r3d_framebuffer.h"
 #include "./modules/r3d_pipeline.h"
-#include "./modules/r3d_render.h"
+#include "./modules/r3d_geometry.h"
 #include "./modules/r3d_env.h"
 
 // ========================================
@@ -67,7 +67,7 @@ R3D_AmbientMap R3D_GenAmbientMap(R3D_Cubemap cubemap, R3D_AmbientFlags flags)
 
     r3d_pipeline_invalidate();
     r3d_framebuffer_save_state();
-    r3d_render_prepare_drawing();
+    r3d_geometry_bind();
 
     int irradiance = -1;
     if (R3D_BIT_ANY(flags, R3D_AMBIENT_ILLUMINATION))
@@ -122,7 +122,7 @@ void R3D_UpdateAmbientMap(R3D_AmbientMap ambientMap, R3D_Cubemap cubemap)
 {
     r3d_pipeline_invalidate();
     r3d_framebuffer_save_state();
-    r3d_render_prepare_drawing();
+    r3d_geometry_bind();
 
     if (R3D_BIT_ANY(ambientMap.flags, R3D_AMBIENT_ILLUMINATION) && ambientMap.irradiance > 0)
     {

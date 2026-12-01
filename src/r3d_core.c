@@ -18,6 +18,7 @@
 #include "./modules/r3d_framebuffer.h"
 #include "./modules/r3d_viewport.h"
 #include "./modules/r3d_pipeline.h"
+#include "./modules/r3d_geometry.h"
 #include "./modules/r3d_texture.h"
 #include "./modules/r3d_cluster.h"
 #include "./modules/r3d_shader.h"
@@ -197,6 +198,12 @@ bool R3D_Init(void)
         return false;
     }
 
+    if (!r3d_geometry_init())
+    {
+        R3D_TRACELOG(LOG_ERROR, "Failed to init geometry module");
+        return false;
+    }
+
     if (!r3d_render_init())
     {
         R3D_TRACELOG(LOG_ERROR, "Failed to init render module");
@@ -245,6 +252,7 @@ void R3D_Close(void)
     r3d_shader_quit();
     r3d_pipeline_quit();
     r3d_render_quit();
+    r3d_geometry_quit();
     r3d_light_quit();
     r3d_cluster_quit();
     r3d_env_quit();

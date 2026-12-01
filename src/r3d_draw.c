@@ -24,10 +24,11 @@
 
 #include "./modules/r3d_framebuffer.h"
 #include "./modules/r3d_pipeline.h"
+#include "./modules/r3d_geometry.h"
 #include "./modules/r3d_texture.h"
+#include "./modules/r3d_cluster.h"
 #include "./modules/r3d_shader.h"
 #include "./modules/r3d_render.h"
-#include "./modules/r3d_cluster.h"
 #include "./modules/r3d_light.h"
 #include "./modules/r3d_env.h"
 
@@ -178,9 +179,14 @@ void R3D_End(void)
         return;
     }
 
+    if (r3d_render_cluster_active())
+    {
+        R3D_TRACELOG(LOG_WARNING, "R3D_End() called with unclosed clusters, call R3D_EndCluster() first");
+    }
+
     const R3D_ViewportSettings* settings = &R3D.viewport->settings;
 
-    r3d_render_prepare_drawing(); // bind global VAO
+    r3d_geometry_bind();
 
     /* --- Forget the OpenGL state left by raylib and save what must be restored --- */
 
@@ -240,17 +246,10 @@ void R3D_End(void)
 
     upload_light_block();
 
-    /* --- Cull groups and sort all draw calls before rendering --- */
+    /* --- Cull and sort the draw calls of the view --- */
 
-    r3d_render_cull_groups(&R3D.viewState.frustum);
-
-    r3d_render_sort_list(R3D_RENDER_LIST_OPAQUE, R3D.viewState.camera.position, R3D_RENDER_SORT_FRONT_TO_BACK);
-    r3d_render_sort_list(R3D_RENDER_LIST_BLEND, R3D.viewState.camera.position, R3D_RENDER_SORT_BACK_TO_FRONT);
-    r3d_render_sort_list(R3D_RENDER_LIST_DECAL, R3D.viewState.camera.position, R3D_RENDER_SORT_MATERIAL_ONLY);
-
-    r3d_render_sort_list(R3D_RENDER_LIST_OPAQUE_INST, R3D.viewState.camera.position, R3D_RENDER_SORT_MATERIAL_ONLY);
-    r3d_render_sort_list(R3D_RENDER_LIST_BLEND_INST, R3D.viewState.camera.position, R3D_RENDER_SORT_MATERIAL_ONLY);
-    r3d_render_sort_list(R3D_RENDER_LIST_DECAL_INST, R3D.viewState.camera.position, R3D_RENDER_SORT_MATERIAL_ONLY);
+    r3d_render_cull(&R3D.viewState.frustum);
+    r3d_render_sort_visible(R3D.viewState.camera.position);
 
     /* --- Clear all G-Buffer before writing in it --- */
 
@@ -277,11 +276,11 @@ void R3D_End(void)
     r3d_target_t ssgiSource  = R3D_TARGET_NONE;
     r3d_target_t ssrSource   = R3D_TARGET_NONE;
 
-    if (r3d_render_has_opaque())
+    if (r3d_render_has_list(R3D_RENDER_LIST_OPAQUE))
     {
         pass_scene_geometry();
 
-        if (r3d_render_has_decals()) pass_scene_decals();
+        if (r3d_render_has_list(R3D_RENDER_LIST_DECAL)) pass_scene_decals();
         if (r3d_light_counts()->dir > 0 || r3d_cluster_has_lights()) pass_deferred_lights();
 
         bool ssao = R3D.environment.ssao.enabled;
@@ -397,17 +396,14 @@ void R3D_End(void)
 
 void R3D_BeginCluster(BoundingBox aabb)
 {
-    if (!r3d_render_cluster_begin(aabb))
-    {
-        R3D_TRACELOG(LOG_WARNING, "Failed to begin cluster");
-    }
+    r3d_render_cluster_begin(aabb);
 }
 
 void R3D_EndCluster(void)
 {
     if (!r3d_render_cluster_end())
     {
-        R3D_TRACELOG(LOG_WARNING, "Failed to end cluster");
+        R3D_TRACELOG(LOG_WARNING, "R3D_EndCluster() called without R3D_BeginCluster()");
     }
 }
 
@@ -1033,7 +1029,7 @@ void raster_depth(const r3d_render_call_t* call, const Matrix* viewProj, const r
     R3D_ASSERT(call->type == R3D_RENDER_CALL_MESH); //< Paranoid assert, should be fine
     R3D_ASSERT(shadowJob != NULL);                  //< Only used for shadow maps
 
-    const r3d_render_group_t* group = r3d_render_get_call_group(call);
+    const r3d_render_group_t* group = r3d_render_get_group(call);
     const R3D_Material* material = &call->mesh.material;
     const R3D_Mesh* mesh = &call->mesh.instance;
 
@@ -1087,16 +1083,8 @@ void raster_depth(const r3d_render_call_t* call, const Matrix* viewProj, const r
 
     /* --- Rendering the object corresponding to the draw call --- */
 
-    if (r3d_render_has_instances(group))
-    {
-        R3D_SHADER_SET_INT_SELECT(scene.depth, shader, uInstancing, true);
-        r3d_render_draw_instanced(call);
-    }
-    else
-    {
-        R3D_SHADER_SET_INT_SELECT(scene.depth, shader, uInstancing, false);
-        r3d_render_draw(call);
-    }
+    R3D_SHADER_SET_INT_SELECT(scene.depth, shader, uInstancing, r3d_render_has_instances(group));
+    r3d_render_draw(call);
 }
 
 void raster_depth_cube(const r3d_render_call_t* call, const Matrix* viewProj, const r3d_light_shadow_job_t* shadowJob)
@@ -1104,7 +1092,7 @@ void raster_depth_cube(const r3d_render_call_t* call, const Matrix* viewProj, co
     R3D_ASSERT(call->type == R3D_RENDER_CALL_MESH); //< Paranoid assert, should be fine
     R3D_ASSERT(shadowJob != NULL);                  //< Only used for shadow maps
 
-    const r3d_render_group_t* group = r3d_render_get_call_group(call);
+    const r3d_render_group_t* group = r3d_render_get_group(call);
     const R3D_Material* material = &call->mesh.material;
     const R3D_Mesh* mesh = &call->mesh.instance;
 
@@ -1163,23 +1151,15 @@ void raster_depth_cube(const r3d_render_call_t* call, const Matrix* viewProj, co
 
     /* --- Rendering the object corresponding to the draw call --- */
 
-    if (r3d_render_has_instances(group))
-    {
-        R3D_SHADER_SET_INT_SELECT(scene.depthCube, shader, uInstancing, true);
-        r3d_render_draw_instanced(call);
-    }
-    else
-    {
-        R3D_SHADER_SET_INT_SELECT(scene.depthCube, shader, uInstancing, false);
-        r3d_render_draw(call);
-    }
+    R3D_SHADER_SET_INT_SELECT(scene.depthCube, shader, uInstancing, r3d_render_has_instances(group));
+    r3d_render_draw(call);
 }
 
 void raster_probe_forward(const r3d_render_call_t* call, const r3d_env_probe_job_t* job, int face, bool opaque)
 {
     R3D_ASSERT(call->type == R3D_RENDER_CALL_MESH); //< Paranoid assert, should be fine
 
-    const r3d_render_group_t* group = r3d_render_get_call_group(call);
+    const r3d_render_group_t* group = r3d_render_get_group(call);
     const R3D_Material* material = &call->mesh.material;
 
     /* --- Use shader --- */
@@ -1260,23 +1240,15 @@ void raster_probe_forward(const r3d_render_call_t* call, const r3d_env_probe_job
 
     /* --- Rendering the object corresponding to the draw call --- */
 
-    if (r3d_render_has_instances(group))
-    {
-        R3D_SHADER_SET_INT_SELECT(scene.probeForward, shader, uInstancing, true);
-        r3d_render_draw_instanced(call);
-    }
-    else
-    {
-        R3D_SHADER_SET_INT_SELECT(scene.probeForward, shader, uInstancing, false);
-        r3d_render_draw(call);
-    }
+    R3D_SHADER_SET_INT_SELECT(scene.probeForward, shader, uInstancing, r3d_render_has_instances(group));
+    r3d_render_draw(call);
 }
 
 void raster_probe_unlit(const r3d_render_call_t* call, const r3d_env_probe_job_t* job, int face, bool opaque)
 {
     R3D_ASSERT(call->type == R3D_RENDER_CALL_MESH); //< Paranoid assert, should be fine
 
-    const r3d_render_group_t* group = r3d_render_get_call_group(call);
+    const r3d_render_group_t* group = r3d_render_get_group(call);
     const R3D_Material* material = &call->mesh.material;
 
     /* --- Use shader --- */
@@ -1339,23 +1311,15 @@ void raster_probe_unlit(const r3d_render_call_t* call, const r3d_env_probe_job_t
 
     /* --- Rendering the object corresponding to the draw call --- */
 
-    if (r3d_render_has_instances(group))
-    {
-        R3D_SHADER_SET_INT_SELECT(scene.probeUnlit, shader, uInstancing, true);
-        r3d_render_draw_instanced(call);
-    }
-    else
-    {
-        R3D_SHADER_SET_INT_SELECT(scene.probeUnlit, shader, uInstancing, false);
-        r3d_render_draw(call);
-    }
+    R3D_SHADER_SET_INT_SELECT(scene.probeUnlit, shader, uInstancing, r3d_render_has_instances(group));
+    r3d_render_draw(call);
 }
 
 void raster_geometry(const r3d_render_call_t* call)
 {
     R3D_ASSERT(call->type == R3D_RENDER_CALL_MESH); //< Paranoid assert, should be fine
 
-    const r3d_render_group_t* group = r3d_render_get_call_group(call);
+    const r3d_render_group_t* group = r3d_render_get_group(call);
     const R3D_Material* material = &call->mesh.material;
 
     /* --- Use shader --- */
@@ -1423,23 +1387,15 @@ void raster_geometry(const r3d_render_call_t* call)
 
     /* --- Rendering the object corresponding to the draw call --- */
 
-    if (r3d_render_has_instances(group))
-    {
-        R3D_SHADER_SET_INT_SELECT(scene.geometry, shader, uInstancing, true);
-        r3d_render_draw_instanced(call);
-    }
-    else
-    {
-        R3D_SHADER_SET_INT_SELECT(scene.geometry, shader, uInstancing, false);
-        r3d_render_draw(call);
-    }
+    R3D_SHADER_SET_INT_SELECT(scene.geometry, shader, uInstancing, r3d_render_has_instances(group));
+    r3d_render_draw(call);
 }
 
 void raster_decal(const r3d_render_call_t* call)
 {
     R3D_ASSERT(call->type == R3D_RENDER_CALL_DECAL); //< Paranoid assert, should be fine
 
-    const r3d_render_group_t* group = r3d_render_get_call_group(call);
+    const r3d_render_group_t* group = r3d_render_get_group(call);
     const R3D_Decal* decal = &call->decal.instance;
 
     /* --- Use shader --- */
@@ -1494,23 +1450,15 @@ void raster_decal(const r3d_render_call_t* call)
 
     /* --- Rendering the object corresponding to the draw call --- */
 
-    if (r3d_render_has_instances(group))
-    {
-        R3D_SHADER_SET_INT_SELECT(scene.decal, shader, uInstancing, true);
-        r3d_render_draw_instanced(call);
-    }
-    else
-    {
-        R3D_SHADER_SET_INT_SELECT(scene.decal, shader, uInstancing, false);
-        r3d_render_draw(call);
-    }
+    R3D_SHADER_SET_INT_SELECT(scene.decal, shader, uInstancing, r3d_render_has_instances(group));
+    r3d_render_draw(call);
 }
 
 void raster_forward(const r3d_render_call_t* call)
 {
     R3D_ASSERT(call->type == R3D_RENDER_CALL_MESH); //< Paranoid assert, should be fine
 
-    const r3d_render_group_t* group = r3d_render_get_call_group(call);
+    const r3d_render_group_t* group = r3d_render_get_group(call);
     const R3D_Material* material = &call->mesh.material;
 
     /* --- Use shader --- */
@@ -1585,23 +1533,15 @@ void raster_forward(const r3d_render_call_t* call)
 
     /* --- Rendering the object corresponding to the draw call --- */
 
-    if (r3d_render_has_instances(group))
-    {
-        R3D_SHADER_SET_INT_SELECT(scene.forward, shader, uInstancing, true);
-        r3d_render_draw_instanced(call);
-    }
-    else
-    {
-        R3D_SHADER_SET_INT_SELECT(scene.forward, shader, uInstancing, false);
-        r3d_render_draw(call);
-    }
+    R3D_SHADER_SET_INT_SELECT(scene.forward, shader, uInstancing, r3d_render_has_instances(group));
+    r3d_render_draw(call);
 }
 
 void raster_unlit(const r3d_render_call_t* call, bool opaque)
 {
     R3D_ASSERT(call->type == R3D_RENDER_CALL_MESH); //< Paranoid assert, should be fine
 
-    const r3d_render_group_t* group = r3d_render_get_call_group(call);
+    const r3d_render_group_t* group = r3d_render_get_group(call);
     const R3D_Material* material = &call->mesh.material;
 
     /* --- Use shader --- */
@@ -1661,50 +1601,33 @@ void raster_unlit(const r3d_render_call_t* call, bool opaque)
 
     /* --- Rendering the object corresponding to the draw call --- */
 
-    if (r3d_render_has_instances(group))
-    {
-        R3D_SHADER_SET_INT_SELECT(scene.unlit, shader, uInstancing, true);
-        r3d_render_draw_instanced(call);
-    }
-    else
-    {
-        R3D_SHADER_SET_INT_SELECT(scene.unlit, shader, uInstancing, false);
-        r3d_render_draw(call);
-    }
+    R3D_SHADER_SET_INT_SELECT(scene.unlit, shader, uInstancing, r3d_render_has_instances(group));
+    r3d_render_draw(call);
 }
 
 void pass_scene_shadows(void)
 {
-
-    #define COND (                                                          \
-        (call->mesh.instance.shadowCastMode != R3D_SHADOW_CAST_DISABLED) && \
-        IS_MESH_VISIBLE(call->mesh.instance, job->cullMask)                 \
-    )
-
     R3D_LIGHT_FOR_EACH_SHADOW_JOB(job)
     {
         r3d_light_bind_shadow_map(job->type, job->shadowLayer, job->layerFace);
+        r3d_render_cull(&job->frustum);
 
-        const R3D_Frustum* frustum = &job->frustum;
-        r3d_render_cull_groups(frustum);
-
-        R3D_RENDER_FOR_EACH(call, COND, frustum, R3D_RENDER_LIST_OPAQUE_INST, R3D_RENDER_LIST_OPAQUE)
+        // Opaque list only, blended calls don't cast shadows
+        R3D_RENDER_FOR_EACH(call, R3D_RENDER_LIST_OPAQUE)
         {
-            if (r3d_render_should_cast_shadow(call))
+            const R3D_Mesh* mesh = &call->mesh.instance;
+            if (mesh->shadowCastMode == R3D_SHADOW_CAST_DISABLED || !IS_MESH_VISIBLE(*mesh, job->cullMask)) continue;
+
+            if (job->type == R3D_LIGHT_OMNI)
             {
-                if (job->type == R3D_LIGHT_OMNI)
-                {
-                    raster_depth_cube(call, &job->viewProj, job);
-                }
-                else
-                {
-                    raster_depth(call, &job->viewProj, job);
-                }
+                raster_depth_cube(call, &job->viewProj, job);
+            }
+            else
+            {
+                raster_depth(call, &job->viewProj, job);
             }
         }
     }
-
-    #undef COND
 }
 
 void pass_scene_probes(void)
@@ -1732,19 +1655,16 @@ void pass_scene_probes(void)
         {
             upload_light_block_list(lightList++, job->shadows);
 
-            // Generates the list of visible groups for the current face of the capture
-            const R3D_Frustum* frustum = &job->frustum[iFace];
-            r3d_render_cull_groups(frustum);
-
             // Render scene
+            r3d_render_cull(&job->frustum[iFace]);
             r3d_env_probe_capture_bind_fbo(job->probeType, iFace);
 
-            R3D_RENDER_FOR_EACH(call, true, frustum, R3D_RENDER_LIST_OPAQUE_INST, R3D_RENDER_LIST_OPAQUE)
+            R3D_RENDER_FOR_EACH(call, R3D_RENDER_LIST_OPAQUE)
             {
                 RASTER_PROBE(true);
             }
 
-            R3D_RENDER_FOR_EACH(call, true, frustum, R3D_RENDER_LIST_BLEND_INST, R3D_RENDER_LIST_BLEND)
+            R3D_RENDER_FOR_EACH(call, R3D_RENDER_LIST_BLEND)
             {
                 RASTER_PROBE(false);
             }
@@ -1776,7 +1696,7 @@ void pass_scene_probes(void)
                 R3D_SHADER_SET_VEC4(scene.background, uColor, (Vector4) {bgColor.x, bgColor.y, bgColor.z, 1.0f});
             }
 
-            R3D_RENDER_SCREEN();
+            R3D_GEOMETRY_SCREEN();
         }
 
         // Generate irradiance/prefilter map
@@ -1824,12 +1744,11 @@ void pass_scene_geometry(void)
         .depth = R3D_ATTACH_LOAD(R3D_TARGET_DEPTH_STENCIL, 0),
     );
 
-    #define COND (IS_MESH_VISIBLE_CAMERA(call->mesh.instance) && (!call->mesh.material.unlit))
-    R3D_RENDER_FOR_EACH(call, COND, &R3D.viewState.frustum, R3D_RENDER_LIST_OPAQUE_INST, R3D_RENDER_LIST_OPAQUE)
+    R3D_RENDER_FOR_EACH(call, R3D_RENDER_LIST_OPAQUE)
     {
+        if (!IS_MESH_VISIBLE_CAMERA(call->mesh.instance) || call->mesh.material.unlit) continue;
         raster_geometry(call);
     }
-    #undef COND
 }
 
 void pass_scene_decals(void)
@@ -1853,7 +1772,7 @@ void pass_scene_decals(void)
         },
     );
 
-    R3D_RENDER_FOR_EACH(call, true, &R3D.viewState.frustum, R3D_RENDER_LIST_DECAL_INST, R3D_RENDER_LIST_DECAL)
+    R3D_RENDER_FOR_EACH(call, R3D_RENDER_LIST_DECAL)
     {
         raster_decal(call);
     }
@@ -1874,7 +1793,7 @@ void pass_prepare_pyramid(void)
         .depth = R3D_ATTACH_CLEAR(R3D_TARGET_SKY_MASK, 0),
     );
     R3D_SHADER_BIND_SAMPLER(prepare.pyramid, uDepthTex, TARGET(R3D_TARGET_DEPTH));
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 
     // Next levels from the previous one
     int numLevels = r3d_viewport_target_levels(R3D.viewport, R3D_TARGET_DEPTH_PYRAMID);
@@ -1887,7 +1806,7 @@ void pass_prepare_pyramid(void)
             .depth = R3D_ATTACH_CLEAR(R3D_TARGET_SKY_MASK, level),
         );
         r3d_viewport_target_read_level(R3D.viewport, R3D_TARGET_DEPTH_PYRAMID, level - 1);
-        R3D_RENDER_SCREEN();
+        R3D_GEOMETRY_SCREEN();
     }
 
     r3d_viewport_target_read_all(R3D.viewport, R3D_TARGET_DEPTH_PYRAMID);
@@ -1905,7 +1824,7 @@ void pass_prepare_downsample(r3d_target_t source, r3d_target_t dest)
     R3D_SHADER_USE(prepare.downsample);
     R3D_SHADER_BIND_SAMPLER(prepare.downsample, uSelectorTex, TARGET(R3D_TARGET_SELECTOR));
     R3D_SHADER_BIND_SAMPLER(prepare.downsample, uSourceTex, TARGET(source));
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 }
 
 r3d_target_t pass_prepare_ssao(void)
@@ -1925,7 +1844,7 @@ r3d_target_t pass_prepare_ssao(void)
     R3D_SHADER_BIND_SAMPLER(prepare.ssao, uNormalTex, TARGET(R3D_TARGET_NORMAL_HALF));
     R3D_SHADER_BIND_SAMPLER(prepare.ssao, uDepthTex, TARGET(R3D_TARGET_DEPTH_PYRAMID));
 
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 
     /* --- Denoise SSAO --- */
 
@@ -1946,7 +1865,7 @@ r3d_target_t pass_prepare_ssao(void)
     R3D_SHADER_SET_FLOAT(prepare.denoiserSparse, uInvBlurRadius2, 1.0f / (radius * radius));
     R3D_SHADER_SET_FLOAT(prepare.denoiserSparse, uBlurRadius, radius);
 
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 
     return R3D_TARGET_SSAO_1;
 }
@@ -1969,7 +1888,7 @@ r3d_target_t pass_prepare_ssil(void)
     R3D_SHADER_BIND_SAMPLER(prepare.ssil, uNormalTex, TARGET(R3D_TARGET_NORMAL_HALF));
     R3D_SHADER_BIND_SAMPLER(prepare.ssil, uDepthTex, TARGET(R3D_TARGET_DEPTH_PYRAMID));
 
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 
     /* --- Denoise SSIL --- */
 
@@ -1994,7 +1913,7 @@ r3d_target_t pass_prepare_ssil(void)
         R3D_SHADER_SET_FLOAT(prepare.denoiserSparse, uBlurRadius, radius);
         R3D_SHADER_SET_FLOAT(prepare.denoiserSparse, uInvBlurRadius2, 1.0f / (radius * radius));
         R3D_SHADER_BIND_SAMPLER(prepare.denoiserSparse, uSourceTex, TARGET(src));
-        R3D_RENDER_SCREEN();
+        R3D_GEOMETRY_SCREEN();
 
         R3D_SWAP(r3d_target_t, src, dst);
     }
@@ -2020,7 +1939,7 @@ r3d_target_t pass_prepare_ssgi(void)
     R3D_SHADER_BIND_SAMPLER(prepare.ssgi, uNormalTex, TARGET(R3D_TARGET_NORMAL_HALF));
     R3D_SHADER_BIND_SAMPLER(prepare.ssgi, uDepthTex, TARGET(R3D_TARGET_DEPTH_PYRAMID));
 
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 
     /*
         A-trous step schedule (largest -> smallest).
@@ -2075,7 +1994,7 @@ r3d_target_t pass_prepare_ssgi(void)
             R3D_SHADER_BIND_SAMPLER(prepare.denoiserAtrous, uSourceTex, TARGET(src));
             R3D_SHADER_SET_FLOAT(prepare.denoiserAtrous, uInvStepWidth2, invStepWidth2);
             R3D_SHADER_SET_INT(prepare.denoiserAtrous, uStepWidth, stepWidth[i]);
-            R3D_RENDER_SCREEN();
+            R3D_GEOMETRY_SCREEN();
 
             R3D_SWAP(r3d_target_t, src, dst);
         }
@@ -2110,7 +2029,7 @@ r3d_target_t pass_prepare_ssr(void)
     R3D_SHADER_BIND_SAMPLER(prepare.ssr, uNormalTex, TARGET(R3D_TARGET_NORMAL_HALF));
     R3D_SHADER_BIND_SAMPLER(prepare.ssr, uDepthTex, TARGET(R3D_TARGET_DEPTH_PYRAMID));
 
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 
     /* --- Downsample --- */
 
@@ -2125,7 +2044,7 @@ r3d_target_t pass_prepare_ssr(void)
             .depth = R3D_ATTACH_LOAD(R3D_TARGET_SKY_MASK, level),
         );
         r3d_viewport_target_read_level(R3D.viewport, R3D_TARGET_SSR, level - 1);
-        R3D_RENDER_SCREEN();
+        R3D_GEOMETRY_SCREEN();
     }
 
     /* --- Upsample --- */
@@ -2140,7 +2059,7 @@ r3d_target_t pass_prepare_ssr(void)
             .depth = R3D_ATTACH_LOAD(R3D_TARGET_SKY_MASK, level),
         );
         r3d_viewport_target_read_level(R3D.viewport, R3D_TARGET_SSR, level + 1);
-        R3D_RENDER_SCREEN();
+        R3D_GEOMETRY_SCREEN();
     }
 
     r3d_viewport_target_read_all(R3D.viewport, R3D_TARGET_SSR);
@@ -2171,7 +2090,7 @@ void pass_deferred_lights(void)
     R3D_SHADER_BIND_SAMPLER(deferred.lighting, uDepthTex, TARGET(R3D_TARGET_DEPTH));
     R3D_SHADER_BIND_SAMPLER(deferred.lighting, uOrmTex, TARGET(R3D_TARGET_ORM));
 
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 }
 
 void pass_deferred_ambient(r3d_target_t ssaoSource, r3d_target_t ssilSource, r3d_target_t ssgiSource)
@@ -2205,7 +2124,7 @@ void pass_deferred_ambient(r3d_target_t ssaoSource, r3d_target_t ssilSource, r3d
     R3D_SHADER_BIND_SAMPLER(deferred.ambient, uSsgiTex, TARGET_IF_EXISTS(ssgiSource));
     R3D_SHADER_BIND_SAMPLER(deferred.ambient, uOrmTex, TARGET(R3D_TARGET_ORM));
 
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 }
 
 void pass_deferred_compose(r3d_target_t sceneTarget, r3d_target_t ssrSource)
@@ -2224,7 +2143,7 @@ void pass_deferred_compose(r3d_target_t sceneTarget, r3d_target_t ssrSource)
     int ssrNumLevels = r3d_viewport_target_levels(R3D.viewport, R3D_TARGET_SSR);
     R3D_SHADER_SET_FLOAT(deferred.compose, uSsrNumLevels, (float)ssrNumLevels);
 
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 }
 
 void pass_deferred_fog(r3d_target_t sceneTarget)
@@ -2235,7 +2154,7 @@ void pass_deferred_fog(r3d_target_t sceneTarget)
     R3D_SHADER_USE(deferred.fog);
 
     R3D_SHADER_BIND_SAMPLER(deferred.fog, uDepthTex, TARGET(R3D_TARGET_DEPTH));
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 }
 
 void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
@@ -2251,7 +2170,7 @@ void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
     R3D_SHADER_USE(deferred.vfogTransmittance);
     R3D_SHADER_BIND_SAMPLER(deferred.vfogTransmittance, uDepthTex, TARGET(R3D_TARGET_DEPTH));
 
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 
     /* --- Accumulate radiance in half resolution --- */
 
@@ -2263,7 +2182,7 @@ void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
 
         R3D_SHADER_USE(deferred.vfogRadiance);
         R3D_SHADER_BIND_SAMPLER(deferred.vfogRadiance, uDepthTex, TARGET(R3D_TARGET_DEPTH_PYRAMID));
-        R3D_RENDER_SCREEN();
+        R3D_GEOMETRY_SCREEN();
     }
 
     /* --- Compose radiance to the scene --- */
@@ -2279,7 +2198,7 @@ void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
     R3D_SHADER_BIND_SAMPLER(deferred.vfogCompose, uDepthTex, TARGET(R3D_TARGET_DEPTH));
     R3D_SHADER_BIND_SAMPLER(deferred.vfogCompose, uDepthHalfTex, TARGET(R3D_TARGET_DEPTH_PYRAMID));
 
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 }
 
 void pass_scene_forward(r3d_target_t sceneTarget)
@@ -2288,17 +2207,18 @@ void pass_scene_forward(r3d_target_t sceneTarget)
 
     /* --- Render all unlit opaque --- */
 
-    #define COND (IS_MESH_VISIBLE_CAMERA(call->mesh.instance) && (call->mesh.material.unlit))
-    R3D_RENDER_FOR_EACH(call, COND, &R3D.viewState.frustum, R3D_RENDER_LIST_OPAQUE_INST, R3D_RENDER_LIST_OPAQUE)
+    R3D_RENDER_FOR_EACH(call, R3D_RENDER_LIST_OPAQUE)
     {
+        if (!IS_MESH_VISIBLE_CAMERA(call->mesh.instance) || !call->mesh.material.unlit) continue;
         raster_unlit(call, true);
     }
-    #undef COND
 
     /* --- Render all lit/unlit blended --- */
 
-    R3D_RENDER_FOR_EACH(call, IS_MESH_VISIBLE_CAMERA(call->mesh.instance), &R3D.viewState.frustum, R3D_RENDER_LIST_BLEND_INST, R3D_RENDER_LIST_BLEND)
+    R3D_RENDER_FOR_EACH(call, R3D_RENDER_LIST_BLEND)
     {
+        if (!IS_MESH_VISIBLE_CAMERA(call->mesh.instance)) continue;
+
         if (!call->mesh.material.unlit)
         {
             raster_forward(call);
@@ -2343,7 +2263,7 @@ void pass_scene_background(r3d_target_t sceneTarget)
         });
     }
 
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 }
 
 r3d_target_t pass_post_setup(r3d_target_t sceneTarget)
@@ -2361,7 +2281,7 @@ r3d_target_t pass_post_dof(r3d_target_t sceneTarget)
     R3D_SHADER_USE(prepare.dofCoc);
 
     R3D_SHADER_BIND_SAMPLER(prepare.dofCoc, uDepthTex, TARGET(R3D_TARGET_DEPTH));
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 
     /* --- Downsample CoC to half resolution --- */
 
@@ -2371,7 +2291,7 @@ r3d_target_t pass_post_dof(r3d_target_t sceneTarget)
     R3D_SHADER_BIND_SAMPLER(prepare.dofDown, uSceneTex, TARGET(swap_scene(sceneTarget)));
     R3D_SHADER_BIND_SAMPLER(prepare.dofDown, uCoCTex, TARGET(R3D_TARGET_DOF_COC));
 
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 
     /* --- Calculate DoF in half resolution --- */
 
@@ -2381,7 +2301,7 @@ r3d_target_t pass_post_dof(r3d_target_t sceneTarget)
     R3D_SHADER_BIND_SAMPLER(prepare.dofBlur, uSceneTex, TARGET(R3D_TARGET_DOF_0));
     R3D_SHADER_BIND_SAMPLER(prepare.dofBlur, uDepthTex, TARGET(R3D_TARGET_DEPTH_PYRAMID));
 
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 
     /* --- Compose DoF with the scene ---  */
 
@@ -2391,7 +2311,7 @@ r3d_target_t pass_post_dof(r3d_target_t sceneTarget)
     R3D_SHADER_BIND_SAMPLER(post.dof, uSceneTex, TARGET(sceneTarget));
     R3D_SHADER_BIND_SAMPLER(post.dof, uBlurTex, TARGET(R3D_TARGET_DOF_1));
 
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 
     return sceneTarget;
 }
@@ -2415,7 +2335,7 @@ r3d_target_t pass_post_bloom(r3d_target_t sceneTarget)
     R3D_SHADER_SET_VEC2(prepare.bloomDown, uTexelSize, r3d_viewport_target_texel(R3D.viewport, sceneSource, 0));
     R3D_SHADER_SET_INT(prepare.bloomDown, uFirstPass, true);
 
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 
     /* --- Bloom Downsampling --- */
 
@@ -2428,7 +2348,7 @@ r3d_target_t pass_post_bloom(r3d_target_t sceneTarget)
         r3d_viewport_target_read_level(R3D.viewport, R3D_TARGET_BLOOM, dstLevel - 1);
 
         R3D_SHADER_SET_VEC2(prepare.bloomDown, uTexelSize, r3d_viewport_target_texel(R3D.viewport, R3D_TARGET_BLOOM, dstLevel - 1));
-        R3D_RENDER_SCREEN();
+        R3D_GEOMETRY_SCREEN();
     }
 
     /* --- Bloom Upsampling --- */
@@ -2447,7 +2367,7 @@ r3d_target_t pass_post_bloom(r3d_target_t sceneTarget)
         filterRadius = Vector2Scale(filterRadius, R3D.environment.bloom.filterRadius);
         R3D_SHADER_SET_VEC2(prepare.bloomUp, uFilterRadius, filterRadius);
 
-        R3D_RENDER_SCREEN();
+        R3D_GEOMETRY_SCREEN();
     }
 
     r3d_pipeline_apply(&(r3d_pipeline_t) {0});
@@ -2461,7 +2381,7 @@ r3d_target_t pass_post_bloom(r3d_target_t sceneTarget)
     r3d_viewport_target_read_level(R3D.viewport, R3D_TARGET_BLOOM, 0);
     R3D_SHADER_BIND_SAMPLER(post.bloom, uBloomTex, TARGET(R3D_TARGET_BLOOM));
 
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 
     return sceneTarget;
 }
@@ -2478,7 +2398,7 @@ r3d_target_t pass_post_auto_exposure(r3d_target_t sceneTarget)
 
     R3D_SHADER_USE(prepare.luminance);
     R3D_SHADER_BIND_SAMPLER(prepare.luminance, uSourceTex, sceneSourceID);
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 
     r3d_viewport_target_gen_mipmaps(R3D.viewport, R3D_TARGET_LUMINANCE);
 
@@ -2525,7 +2445,7 @@ r3d_target_t pass_post_auto_exposure(r3d_target_t sceneTarget)
     R3D_SHADER_SET_FLOAT(prepare.exposureAdapt, uSpeedDown, speedDown);
     R3D_SHADER_SET_FLOAT(prepare.exposureAdapt, uExposureCompLog, exposureCompLog);
 
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 
     R3D_SWAP(r3d_target_t, EXPOSURE_DST, EXPOSURE_SRC);
     viewport->exposureSwap = !viewport->exposureSwap;
@@ -2537,7 +2457,7 @@ r3d_target_t pass_post_auto_exposure(r3d_target_t sceneTarget)
     R3D_SHADER_USE(post.autoExposure);
     R3D_SHADER_BIND_SAMPLER(post.autoExposure, uSceneTex, sceneSourceID);
     R3D_SHADER_BIND_SAMPLER(post.autoExposure, uExposureTex, TARGET(EXPOSURE_SRC));
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 
     return sceneTarget;
 }
@@ -2556,7 +2476,7 @@ r3d_target_t pass_post_screen(R3D_ScreenShaderStage stage, r3d_target_t sceneTar
         R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uNormalTex, TARGET(R3D_TARGET_NORMAL));
         R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uDepthTex, TARGET(R3D_TARGET_DEPTH));
 
-        R3D_RENDER_SCREEN();
+        R3D_GEOMETRY_SCREEN();
     }
 
     return sceneTarget;
@@ -2568,7 +2488,7 @@ r3d_target_t pass_post_output(r3d_target_t sceneTarget)
     R3D_SHADER_USE(post.output);
 
     R3D_SHADER_BIND_SAMPLER(post.output, uSceneTex, TARGET(sceneTarget));
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 
     return sceneTarget;
 }
@@ -2581,7 +2501,7 @@ r3d_target_t pass_post_fxaa(r3d_target_t sceneTarget)
     R3D_SHADER_USE(post.fxaa[preset]);
 
     R3D_SHADER_BIND_SAMPLER(post.fxaa[preset], uSceneTex, TARGET(sceneTarget));
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 
     return sceneTarget;
 }
@@ -2612,7 +2532,7 @@ r3d_target_t pass_post_smaa(r3d_target_t sceneTarget)
 
     R3D_SHADER_BIND_SAMPLER(prepare.smaaEdgeDetection[preset], uSceneTex, TARGET(sceneSource));
 
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 
     /* --- Compute blending weights --- */
 
@@ -2630,7 +2550,7 @@ r3d_target_t pass_post_smaa(r3d_target_t sceneTarget)
     R3D_SHADER_BIND_SAMPLER(prepare.smaaBlendingWeights[preset], uAreaTex, r3d_texture_get(R3D_TEXTURE_SMAA_AREA));
     R3D_SHADER_BIND_SAMPLER(prepare.smaaBlendingWeights[preset], uSearchTex, r3d_texture_get(R3D_TEXTURE_SMAA_SEARCH));
 
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 
     /* --- Apply anti aliasing to the scene --- */
 
@@ -2642,7 +2562,7 @@ r3d_target_t pass_post_smaa(r3d_target_t sceneTarget)
     R3D_SHADER_BIND_SAMPLER(post.smaa[preset], uSceneTex, TARGET(sceneTarget));
     R3D_SHADER_BIND_SAMPLER(post.smaa[preset], uBlendTex, TARGET(R3D_TARGET_SMAA_BLEND));
 
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 
     return sceneTarget;
 }
@@ -2688,25 +2608,25 @@ void blit_to_screen(r3d_target_t source)
             R3D_SHADER_USE(blit.commonNearest);
             R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uSourceTex, TARGET(source));
             R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
-            R3D_RENDER_SCREEN();
+            R3D_GEOMETRY_SCREEN();
             break;
         case R3D_UPSCALE_LINEAR:
             R3D_SHADER_USE(blit.commonLinear);
             R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uSourceTex, TARGET(source));
             R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
-            R3D_RENDER_SCREEN();
+            R3D_GEOMETRY_SCREEN();
             break;
         case R3D_UPSCALE_BICUBIC:
             R3D_SHADER_USE(blit.upBicubic);
             R3D_SHADER_BIND_SAMPLER(blit.upBicubic, uSourceTex, TARGET(source));
             R3D_SHADER_BIND_SAMPLER(blit.upBicubic, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
-            R3D_RENDER_SCREEN();
+            R3D_GEOMETRY_SCREEN();
             break;
         case R3D_UPSCALE_LANCZOS:
             R3D_SHADER_USE(blit.upLanczos);
             R3D_SHADER_BIND_SAMPLER(blit.upLanczos, uSourceTex, TARGET(source));
             R3D_SHADER_BIND_SAMPLER(blit.upLanczos, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
-            R3D_RENDER_SCREEN();
+            R3D_GEOMETRY_SCREEN();
             break;
         default:
             break;
@@ -2720,27 +2640,27 @@ void blit_to_screen(r3d_target_t source)
             R3D_SHADER_USE(blit.commonNearest);
             R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uSourceTex, TARGET(source));
             R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
-            R3D_RENDER_SCREEN();
+            R3D_GEOMETRY_SCREEN();
             break;
         case R3D_DOWNSCALE_LINEAR:
             R3D_SHADER_USE(blit.commonLinear);
             R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uSourceTex, TARGET(source));
             R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
-            R3D_RENDER_SCREEN();
+            R3D_GEOMETRY_SCREEN();
             break;
         case R3D_DOWNSCALE_RGSS:
             R3D_SHADER_USE(blit.downRgss);
             R3D_SHADER_SET_VEC2(blit.downRgss, uDestTexel, (Vector2) {1.0f / dstW, 1.0f / dstH});
             R3D_SHADER_BIND_SAMPLER(blit.downRgss, uSourceTex, TARGET(source));
             R3D_SHADER_BIND_SAMPLER(blit.downRgss, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
-            R3D_RENDER_SCREEN();
+            R3D_GEOMETRY_SCREEN();
             break;
         case R3D_DOWNSCALE_PDSS:
             R3D_SHADER_USE(blit.downPdss);
             R3D_SHADER_SET_VEC2(blit.downPdss, uDestTexel, (Vector2) {1.0f / dstW, 1.0f / dstH});
             R3D_SHADER_BIND_SAMPLER(blit.downPdss, uSourceTex, TARGET(source));
             R3D_SHADER_BIND_SAMPLER(blit.downPdss, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
-            R3D_RENDER_SCREEN();
+            R3D_GEOMETRY_SCREEN();
             break;
         default:
             break;
@@ -2751,7 +2671,7 @@ void blit_to_screen(r3d_target_t source)
         R3D_SHADER_USE(blit.commonCopy);
         R3D_SHADER_BIND_SAMPLER(blit.commonCopy, uSourceTex, TARGET(source));
         R3D_SHADER_BIND_SAMPLER(blit.commonCopy, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
-        R3D_RENDER_SCREEN();
+        R3D_GEOMETRY_SCREEN();
     }
 }
 
@@ -2772,7 +2692,7 @@ void visualize_to_screen(r3d_target_t source)
     R3D_SHADER_SET_INT(post.visualizer, uOutputMode, R3D.viewport->settings.outputMode);
     R3D_SHADER_BIND_SAMPLER(post.visualizer, uSourceTex, TARGET(source));
 
-    R3D_RENDER_SCREEN();
+    R3D_GEOMETRY_SCREEN();
 
     // Copy the depth, so that raylib can draw on top of the visualized buffer
     BIND_TARGETS(.depth = R3D_ATTACH_LOAD(R3D_TARGET_DEPTH_STENCIL, 0));

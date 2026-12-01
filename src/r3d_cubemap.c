@@ -14,8 +14,8 @@
 
 #include "./modules/r3d_framebuffer.h"
 #include "./modules/r3d_pipeline.h"
+#include "./modules/r3d_geometry.h"
 #include "./modules/r3d_shader.h"
-#include "./modules/r3d_render.h"
 #include "./common/r3d_image.h"
 #include "./common/r3d_math.h"
 #include "./r3d_core_state.h"
@@ -264,13 +264,13 @@ R3D_Cubemap load_cubemap_from_panorama(Image image, int size)
     R3D_SHADER_BIND_SAMPLER(prepare.cubemapFromEquirectangular, uPanoramaTex, panorama.id);
 
     r3d_pipeline_apply(&(r3d_pipeline_t) {0});
-    r3d_render_prepare_drawing();
+    r3d_geometry_bind();
 
     for (int i = 0; i < 6; i++)
     {
         r3d_cubemap_bind_face(&cubemap, i);
         R3D_SHADER_SET_MAT4(prepare.cubemapFromEquirectangular, uMatView, R3D.matCubeViews[i]);
-        R3D_RENDER_CUBE();
+        R3D_GEOMETRY_CUBE();
     }
 
     glBindVertexArray(0);
