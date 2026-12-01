@@ -97,6 +97,10 @@ R3DAPI void R3D_UnloadSkyShader(R3D_SkyShader* shader);
  * vec2, vec3, vec4,
  * mat2, mat3, mat4
  *
+ * Arrays of these types are supported, 'name' sets
+ * every element from a tightly packed array,
+ * 'name[i]' sets the element i.
+ *
  * @warning Boolean values are read as 4 bytes.
  *
  * @param shader Target sky shader.

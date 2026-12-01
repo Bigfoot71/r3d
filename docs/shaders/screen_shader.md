@@ -250,16 +250,40 @@ Screen shaders support the same uniform system as surface shaders, with the same
 
 **Values:**
 - Scalars: `bool`, `int`, `float`
-- Vectors: `vec2`, `vec3`, `vec4`
+- Vectors: `ivec2`, `ivec3`, `ivec4`, `vec2`, `vec3`, `vec4`
 - Matrices: `mat2`, `mat3`, `mat4`
+- Arrays of any of these (see [Arrays](#arrays))
 
 **Samplers:**
 - `sampler1D`, `sampler2D`, `sampler3D`, `samplerCube`
 
 ### Limits
 
-- **Maximum uniform values:** 16 by default (configurable via `R3D_MAX_SHADER_UNIFORMS`)
+- **Uniform values:** no fixed count, they must fit in 16 KB (std140 layout), the uniform block size guaranteed on every OpenGL 3.3 driver
 - **Maximum samplers:** 4 by default (configurable via `R3D_MAX_SHADER_SAMPLERS`)
+
+### Arrays
+
+Arrays of any value type are supported, declared either way:
+
+```glsl
+uniform float u_weights[4];
+uniform vec3[3] u_colors;
+```
+
+The size must be an integer literal, a macro or a constant (`u_weights[N]`) is rejected and the shader fails to load. Sampler arrays are not supported.
+
+From C, pass a tightly packed C array to set every element, or add the index to the name to set a single one:
+
+```c
+float weights[4] = {0.1f, 0.2f, 0.3f, 0.4f};
+R3D_SetScreenShaderUniform(shader, "u_weights", weights);
+
+Vector3 orange = {1.0f, 0.5f, 0.0f};
+R3D_SetScreenShaderUniform(shader, "u_colors[2]", &orange);
+```
+
+With std140, every array element takes at least 16 bytes: `float u_weights[64]` uses 1 KB, as much as `vec4 u_weights[64]`. For large arrays of scalars, pack them four by four in `vec4`.
 
 ### Example
 
@@ -408,6 +432,7 @@ void R3D_SetScreenShaderChain(R3D_ScreenShader** shaders, int count);
 ### Shader Structure
 ```glsl
 uniform <type> <name>;          // Optional: uniforms
+uniform <type> <name>[N];       // Optional: uniform arrays, N being an integer literal
 
 void fragment() {               // Required: fragment stage
     // Read: TEXCOORD, PIXCOORD, RESOLUTION, TEXEL_SIZE, ASPECT

@@ -1181,6 +1181,7 @@ typedef struct {
             r3d_shader_post_screen_t screen;
         } post;
     };
+    r3d_rshade_uniform_layout_t uniforms;
     char userCode[R3D_MAX_SHADER_CODE_LENGTH];
 } r3d_shader_custom_program_t;
 
@@ -1569,32 +1570,33 @@ r3d_shader_custom_t* r3d_shader_custom_alloc(void);
 
 /*
  * Creates a shallow clone of an existing custom shader.
- * The clone shares the same program pointer but is not its owner.
+ * The clone shares the same program and uniform layout but is not their owner.
  * Sampler slots are copied without their texture bindings.
- * If the source has a uniform buffer, a new GPU buffer is allocated
- * with the same layout but zeroed data.
+ * If the source has uniforms, the clone gets its own GPU buffer
+ * holding a copy of the current values.
  * Returns NULL on allocation failure.
  */
 r3d_shader_custom_t* r3d_shader_custom_clone(r3d_shader_custom_t* custom);
 
 /*
  * Releases the GPU and CPU resources of a custom shader.
- * Always frees the uniform buffer if present.
- * Only deletes the GL programs if the shader owns them.
+ * Always frees the uniform values and their buffer if present.
+ * Only deletes the GL programs and the uniform layout if the shader owns them.
  * Safe to call with NULL.
  */
 void r3d_shader_custom_free(r3d_shader_custom_t* custom);
 
 /*
- * Finalizes the uniform buffer layout and allocates the GPU buffer.
- * Must be called after all uniform entries have been registered,
- * passing the current accumulated byte offset as `currentOffset`.
+ * Rounds the uniform block to its final size and allocates the GPU buffer.
+ * Must be called after all uniform entries have been parsed.
  * Does nothing if no uniform entries are defined.
  */
-void r3d_shader_custom_init_uniforms(r3d_shader_custom_t* custom, int currentOffset);
+void r3d_shader_custom_init_uniforms(r3d_shader_custom_t* custom);
 
 /*
  * Sets the value of a client-side uniform, marks its state as dirty, and flags it for upload.
+ * For an array, 'name' sets every element from a tightly packed array,
+ * 'name[i]' sets a single element.
  */
 bool r3d_shader_custom_set_uniform(r3d_shader_custom_t* shader, const char* name, const void* value);
 

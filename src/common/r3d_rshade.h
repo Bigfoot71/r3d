@@ -11,6 +11,7 @@
 
 #include <r3d_config.h>
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 #include <ctype.h>
@@ -24,6 +25,8 @@
 
 #define R3D_RSHADE_MAX_VAR_TYPE_LENGTH 32
 #define R3D_RSHADE_MAX_VAR_NAME_LENGTH 64
+
+#define R3D_RSHADE_MAX_BLOCK_SIZE 16384     //< Minimum GL_MAX_UNIFORM_BLOCK_SIZE guaranteed by GL 3.3
 
 // ========================================
 // HELPER MACROS
@@ -50,17 +53,33 @@ typedef struct {
 } r3d_rshade_sampler_t;
 
 typedef struct {
-    char type[R3D_RSHADE_MAX_VAR_TYPE_LENGTH];
-    char name[R3D_RSHADE_MAX_VAR_NAME_LENGTH];
-    int offset;
-    int size;
-} r3d_rshade_uniform_t;
+    const char* name;
+    int size;       //< std140 size in bytes, matrix columns padded to vec4
+    int cols;       //< 1 for scalars and vectors
+    int rows;       //< Components per column
+    bool isFloat;
+} r3d_rshade_type_t;
 
 typedef struct {
-    r3d_rshade_uniform_t entries[R3D_MAX_SHADER_UNIFORMS];
-    uint8_t buffer[R3D_MAX_SHADER_UNIFORMS * 64];
+    const r3d_rshade_type_t* type;
+    int name;       //< Offset of the name in the layout name pool
+    int offset;     //< Byte offset in the block (std140)
+    int count;      //< Array length, 0 if not an array
+} r3d_rshade_uniform_t;
+
+/* Uniform block layout, shared by a shader and its aliases */
+typedef struct {
+    r3d_rshade_uniform_t* entries;
+    char* names;        //< NUL terminated names, one after the other
+    int count;
+    int namesSize;
+    int size;           //< Block size in bytes
+} r3d_rshade_uniform_layout_t;
+
+/* Uniform values, one per shader instance */
+typedef struct {
+    uint8_t* data;      //< CPU copy of the block, 'layout.size' bytes
     GLuint bufferId;
-    int bufferSize;
     bool dirty;
 } r3d_rshade_uniform_buffer_t;
 
@@ -79,30 +98,36 @@ typedef struct {
 // INLINE FUNCTIONS
 // ========================================
 
-/* Returns the size in bytes of a GLSL type (std140 layout) */
-static inline int r3d_rshade_get_type_size(const char* type)
+/* Returns the description of a GLSL uniform type, NULL if unsupported */
+static inline const r3d_rshade_type_t* r3d_rshade_find_type(const char* name)
 {
-    // Scalar types
-    if (strcmp(type, "bool") == 0)  return 4;
-    if (strcmp(type, "int") == 0)   return 4;
-    if (strcmp(type, "float") == 0) return 4;
+    static const r3d_rshade_type_t types[] = {
+        {"bool",  4,  1, 1, false},
+        {"int",   4,  1, 1, false},
+        {"float", 4,  1, 1, true},
+        {"ivec2", 8,  1, 2, false},
+        {"ivec3", 12, 1, 3, false},
+        {"ivec4", 16, 1, 4, false},
+        {"vec2",  8,  1, 2, true},
+        {"vec3",  12, 1, 3, true},
+        {"vec4",  16, 1, 4, true},
+        {"mat2",  32, 2, 2, true},
+        {"mat3",  48, 3, 3, true},
+        {"mat4",  64, 4, 4, true},
+    };
 
-    // Integer vectors
-    if (strcmp(type, "ivec2") == 0) return 8;
-    if (strcmp(type, "ivec3") == 0) return 12;
-    if (strcmp(type, "ivec4") == 0) return 16;
+    for (size_t i = 0; i < sizeof(types) / sizeof(*types); i++)
+    {
+        if (strcmp(types[i].name, name) == 0) return &types[i];
+    }
 
-    // Float vectors
-    if (strcmp(type, "vec2") == 0) return 8;
-    if (strcmp(type, "vec3") == 0) return 12;
-    if (strcmp(type, "vec4") == 0) return 16;
+    return NULL;
+}
 
-    // Matrices
-    if (strcmp(type, "mat2") == 0) return 32;
-    if (strcmp(type, "mat3") == 0) return 48;
-    if (strcmp(type, "mat4") == 0) return 64;
-
-    return 0;
+/* Returns the distance in bytes between two elements of a uniform (std140 rounds array strides to 16) */
+static inline int r3d_rshade_get_uniform_stride(const r3d_rshade_uniform_t* uniform)
+{
+    return uniform->count > 0 ? r3d_align_offset(uniform->type->size, 16) : uniform->type->size;
 }
 
 /* Returns the OpenGL texture target for a GLSL sampler type */
@@ -220,19 +245,46 @@ static inline bool r3d_rshade_match_varying_keyword(const char* ptr)
            r3d_rshade_match_keyword(ptr, "noperspective", 13);
 }
 
-/* Parse an identifier (stops at whitespace, semicolon, or bracket) */
-static inline bool r3d_rshade_parse_identifier(const char** ptr, char* output, size_t maxLen)
+/* Parse an identifier without copying it, returns its length (0 if none) */
+static inline size_t r3d_rshade_parse_identifier_span(const char** ptr, const char** start)
 {
     r3d_rshade_skip_whitespace(ptr);
 
-    size_t i = 0;
-    while (**ptr && !IS_SPACE(**ptr) && **ptr != ';' && **ptr != '[' && i < maxLen - 1)
-    {
-        output[i++] = *(*ptr)++;
-    }
-    output[i] = '\0';
+    *start = *ptr;
+    while (isalnum((unsigned char)**ptr) || **ptr == '_') (*ptr)++;
 
-    return i > 0;
+    return (size_t)(*ptr - *start);
+}
+
+/* Parse an identifier, truncated to fit 'output' */
+static inline bool r3d_rshade_parse_identifier(const char** ptr, char* output, size_t maxLen)
+{
+    const char* start = NULL;
+    size_t len = r3d_rshade_parse_identifier_span(ptr, &start);
+    r3d_string_copy(output, maxLen, start, len);
+
+    return len > 0;
+}
+
+/* Parse an optional '[N]' array suffix, N being an integer literal.
+ * Returns the length, 0 without suffix, -1 if N is not a positive literal. */
+static inline int r3d_rshade_parse_array_suffix(const char** ptr)
+{
+    const char* p = *ptr;
+    while (IS_SPACE(*p)) p++;
+    if (*p != '[') return 0;
+    p++;
+
+    char* end = NULL;
+    long length = strtol(p, &end, 0);
+    if (end == p) return -1;
+
+    if (*end == 'u' || *end == 'U') end++;
+    while (IS_SPACE(*end)) end++;
+    if (*end != ']' || length <= 0 || length > R3D_RSHADE_MAX_BLOCK_SIZE) return -1;
+
+    *ptr = end + 1;
+    return (int)length;
 }
 
 /* Parse a GLSL declaration (type + name) and advance past semicolon */
@@ -306,10 +358,9 @@ static inline void r3d_rshade_read_scalar(const char* ptr, bool isFloat, float* 
     }
 }
 
-/* Parse a GLSL literal value and write it into the uniform buffer at given offset.
+/* Parse a GLSL literal value and write it to 'dst'.
  * Returns true if a default value was found and parsed. */
-static inline bool r3d_rshade_parse_default_value(const char** ptr,
-    const char* type, uint8_t* buffer, int offset)
+static inline bool r3d_rshade_parse_default_value(const char** ptr, const r3d_rshade_type_t* type, uint8_t* dst)
 {
     r3d_rshade_skip_whitespace(ptr);
     if (**ptr != '=') return false;
@@ -317,22 +368,20 @@ static inline bool r3d_rshade_parse_default_value(const char** ptr,
     (*ptr)++;
     r3d_rshade_skip_whitespace(ptr);
 
-    uint8_t* dst = buffer + offset;
-
     // Scalars
-    if (strcmp(type, "float") == 0)
+    if (strcmp(type->name, "float") == 0)
     {
         float v = 0.0f; sscanf(*ptr, "%f", &v);
         memcpy(dst, &v, 4);
         return true;
     }
-    if (strcmp(type, "int") == 0)
+    if (strcmp(type->name, "int") == 0)
     {
         int v = 0; sscanf(*ptr, "%d", &v);
         memcpy(dst, &v, 4);
         return true;
     }
-    if (strcmp(type, "bool") == 0)
+    if (strcmp(type->name, "bool") == 0)
     {
         // Accept both true/false keywords and 1/0 literals
         int v = (strncmp(*ptr, "true", 4) == 0) ? 1
@@ -347,20 +396,9 @@ static inline bool r3d_rshade_parse_default_value(const char** ptr,
     // so the byte offset of component [col][row] is: col * 16 + row * 4.
     // For vectors (cols=1) this degenerates to simple contiguous layout.
 
-    int cols = 0, rows = 0;
-    bool isFloat = true;
-
-    if      (strcmp(type, "vec2")  == 0) { cols = 1; rows = 2; }
-    else if (strcmp(type, "vec3")  == 0) { cols = 1; rows = 3; }
-    else if (strcmp(type, "vec4")  == 0) { cols = 1; rows = 4; }
-    else if (strcmp(type, "ivec2") == 0) { cols = 1; rows = 2; isFloat = false; }
-    else if (strcmp(type, "ivec3") == 0) { cols = 1; rows = 3; isFloat = false; }
-    else if (strcmp(type, "ivec4") == 0) { cols = 1; rows = 4; isFloat = false; }
-    else if (strcmp(type, "mat2")  == 0) { cols = 2; rows = 2; }
-    else if (strcmp(type, "mat3")  == 0) { cols = 3; rows = 3; }
-    else if (strcmp(type, "mat4")  == 0) { cols = 4; rows = 4; }
-
-    if (cols == 0) return false;
+    int cols = type->cols;
+    int rows = type->rows;
+    bool isFloat = type->isFloat;
 
     // Advance past the constructor name to '('
     while (**ptr && **ptr != '(') (*ptr)++;
@@ -467,56 +505,94 @@ static inline bool r3d_rshade_parse_varying(const char** ptr, r3d_rshade_varying
     return r3d_rshade_parse_declaration(ptr, varying->type, varying->name);
 }
 
-/* Parse a 'uniform' declaration and register it as a sampler or UBO entry.
- * The pointer must be positioned just after the 'uniform' keyword. */
+/* Parse a 'uniform' declaration and register it as a sampler or a block entry.
+ * The pointer must be positioned just after the 'uniform' keyword.
+ * Returns false, after logging why, if the declaration cannot be supported. */
 static inline bool r3d_rshade_parse_uniform(const char** ptr,
-    r3d_rshade_sampler_t* samplers, r3d_rshade_uniform_buffer_t* uniforms,
-    int* samplerCount, int* uniformCount, int* currentOffset,
-    int maxSamplers, int maxUniforms)
+    r3d_rshade_sampler_t* samplers, int* samplerCount, int maxSamplers,
+    r3d_rshade_uniform_layout_t* layout, r3d_rshade_uniform_buffer_t* buffer)
 {
+    r3d_rshade_skip_whitespace(ptr);
+    const char* decl = *ptr;
+    int declLen = (int)strcspn(decl, ";");
+
+    #define FAIL(...) do { \
+        R3D_TRACELOG(LOG_ERROR, "Uniform '%.*s': " __VA_ARGS__); \
+        r3d_rshade_skip_to_semicolon(ptr); \
+        return false; \
+    } while (0)
+
+    // Type, precision qualifiers are skipped (no effect on desktop GL)
     char type[R3D_RSHADE_MAX_VAR_TYPE_LENGTH];
-    char name[R3D_RSHADE_MAX_VAR_NAME_LENGTH];
+    while (r3d_rshade_parse_identifier(ptr, type, sizeof(type)) &&
+          (strcmp(type, "lowp") == 0 || strcmp(type, "mediump") == 0 || strcmp(type, "highp") == 0));
 
-    // Stop before '=' or ';' so default value parsing can inspect what follows
-    if (!r3d_rshade_parse_identifier(ptr, type, R3D_RSHADE_MAX_VAR_TYPE_LENGTH) ||
-        !r3d_rshade_parse_identifier(ptr, name, R3D_RSHADE_MAX_VAR_NAME_LENGTH))
-    {
-        r3d_rshade_skip_to_semicolon(ptr);
-        return false;
-    }
+    // Name, with the array size after the type or after the name
+    const char* name = NULL;
+    size_t nameLen = 0;
+    int count = r3d_rshade_parse_array_suffix(ptr);
+    if (count >= 0) nameLen = r3d_rshade_parse_identifier_span(ptr, &name);
+    if (count == 0) count = r3d_rshade_parse_array_suffix(ptr);
 
-    // Samplers are bound by texture unit, not stored in the UBO
+    if (count < 0) FAIL("array size must be a positive integer literal", declLen, decl);
+    if (type[0] == '\0' || nameLen == 0) FAIL("invalid declaration", declLen, decl);
+
+    // Samplers are bound by texture unit, not stored in the block
     GLenum samplerTarget = r3d_rshade_get_sampler_target(type);
     if (samplerTarget != 0)
     {
-        if (*samplerCount < maxSamplers)
-        {
-            r3d_rshade_sampler_t* s = &samplers[(*samplerCount)++];
-            r3d_string_copy(s->name, sizeof(s->name), name, strlen(name));
-            s->target = samplerTarget;
-            s->texture = 0;
-        }
+        if (count > 0) FAIL("sampler arrays are not supported", declLen, decl);
+        if (*samplerCount >= maxSamplers) FAIL("too many samplers (R3D_MAX_SHADER_SAMPLERS is %d)", declLen, decl, maxSamplers);
+        if (nameLen >= R3D_RSHADE_MAX_VAR_NAME_LENGTH) FAIL("sampler name too long", declLen, decl);
+
+        r3d_rshade_sampler_t* s = &samplers[(*samplerCount)++];
+        r3d_string_copy(s->name, sizeof(s->name), name, nameLen);
+        s->target = samplerTarget;
+        s->texture = 0;
+
         r3d_rshade_skip_to_semicolon(ptr);
         return true;
     }
 
-    int size = r3d_rshade_get_type_size(type);
-    if (size > 0 && *uniformCount < maxUniforms)
+    const r3d_rshade_type_t* info = r3d_rshade_find_type(type);
+    if (info == NULL) FAIL("unsupported type", declLen, decl);
+
+    // std140: arrays start on 16 bytes, each element too
+    int stride = (count > 0) ? r3d_align_offset(info->size, 16) : info->size;
+    int align = (count > 0) ? 16 : r3d_rshade_get_std140_alignment(info->size);
+    int offset = r3d_align_offset(layout->size, align);
+    int end = offset + stride * (count > 0 ? count : 1);
+
+    if (end > R3D_RSHADE_MAX_BLOCK_SIZE) {
+        FAIL("the uniforms exceed %d bytes, the block size guaranteed by OpenGL (std140 pads array elements to 16 bytes)",
+             declLen, decl, R3D_RSHADE_MAX_BLOCK_SIZE);
+    }
+
+    #undef FAIL
+
+    // Grow the layout and the values to the exact size needed
+    layout->entries = r3d_realloc(layout->entries, (layout->count + 1) * sizeof(*layout->entries));
+    layout->names = r3d_realloc(layout->names, layout->namesSize + nameLen + 1);
+    buffer->data = r3d_realloc(buffer->data, end);
+    memset(buffer->data + layout->size, 0, end - layout->size);
+
+    r3d_rshade_uniform_t* u = &layout->entries[layout->count++];
+    u->type = info;
+    u->name = layout->namesSize;
+    u->offset = offset;
+    u->count = count;
+
+    memcpy(layout->names + layout->namesSize, name, nameLen);
+    layout->names[layout->namesSize + nameLen] = '\0';
+    layout->namesSize += (int)nameLen + 1;
+    layout->size = end;
+
+    // Uniforms start zeroed, a default value can be given to non-arrays
+    r3d_rshade_skip_whitespace(ptr);
+    if (**ptr == '=')
     {
-        // Align offset per std140 before committing the slot
-        *currentOffset = r3d_align_offset(*currentOffset, r3d_rshade_get_std140_alignment(size));
-
-        r3d_rshade_uniform_t* u = &uniforms->entries[(*uniformCount)++];
-        r3d_string_copy(u->name, sizeof(u->name), name, strlen(name));
-        r3d_string_copy(u->type, sizeof(u->type), type, strlen(type));
-        u->offset = *currentOffset;
-        u->size = size;
-        *currentOffset += size;
-
-        if (r3d_rshade_parse_default_value(ptr, type, uniforms->buffer, u->offset))
-        {
-            uniforms->dirty = true; // Just for security, but the data is necessarily uploaded when the buffer is created afterwards
-        }
+        if (count > 0) R3D_TRACELOG(LOG_WARNING, "Uniform '%.*s': default values of arrays are not supported, ignored", declLen, decl);
+        else r3d_rshade_parse_default_value(ptr, info, buffer->data + offset);
     }
 
     r3d_rshade_skip_to_semicolon(ptr);
@@ -635,15 +711,17 @@ static inline void r3d_rshade_write_samplers(r3d_rshade_writer_t* w,
 }
 
 /* Write uniform block (UBO) declaration */
-static inline void r3d_rshade_write_uniform_block(r3d_rshade_writer_t* w,
-    r3d_rshade_uniform_t* entries, int count)
+static inline void r3d_rshade_write_uniform_block(r3d_rshade_writer_t* w, const r3d_rshade_uniform_layout_t* layout)
 {
-    if (count <= 0) return;
+    if (layout->count <= 0) return;
 
     r3d_rshade_writer_printf(w, "layout(std140) uniform UserBlock {\n");
-    for (int i = 0; i < count; i++)
+    for (int i = 0; i < layout->count; i++)
     {
-        r3d_rshade_writer_printf(w, "    %s %s;\n", entries[i].type, entries[i].name);
+        const r3d_rshade_uniform_t* u = &layout->entries[i];
+        const char* name = layout->names + u->name;
+        if (u->count > 0) r3d_rshade_writer_printf(w, "    %s %s[%d];\n", u->type->name, name, u->count);
+        else r3d_rshade_writer_printf(w, "    %s %s;\n", u->type->name, name);
     }
     r3d_rshade_writer_printf(w, "};\n\n");
 }
@@ -674,6 +752,10 @@ static inline void r3d_rshade_copy_global_code(r3d_rshade_writer_t* w,
 
         if (!*ptr) break;
 
+        // Whitespace and comments are kept even before a skipped declaration,
+        // its line break ends a possible preprocessor line ('#define N 4')
+        r3d_rshade_writer_write(w, lineStart, (size_t)(ptr - lineStart));
+
         if (r3d_rshade_should_skip_line(ptr, hasVaryings, vertexFunc, fragmentFunc))
         {
             if (r3d_rshade_check_shader_entry(ptr, vertexFunc, fragmentFunc))
@@ -691,8 +773,6 @@ static inline void r3d_rshade_copy_global_code(r3d_rshade_writer_t* w,
             continue;
         }
 
-        // Copy whitespace/comments preceding this token, then the token character
-        r3d_rshade_writer_write(w, lineStart, (size_t)(ptr - lineStart));
         if (*ptr) r3d_rshade_writer_putc(w, *ptr++);
     }
 }

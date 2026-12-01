@@ -2022,16 +2022,15 @@ r3d_shader_custom_t* r3d_shader_custom_clone(r3d_shader_custom_t* custom)
 
     memcpy(clone->data.samplers, custom->data.samplers, sizeof(custom->data.samplers));
 
-    if (custom->data.uniforms.bufferSize > 0)
+    if (custom->data.uniforms.bufferId != 0)
     {
-        memcpy(&clone->data.uniforms, &custom->data.uniforms, sizeof(r3d_rshade_uniform_buffer_t));
-
-        clone->data.uniforms.dirty = false;
-        clone->data.uniforms.bufferId = 0;
+        int size = custom->program->uniforms.size;
+        clone->data.uniforms.data = r3d_realloc(NULL, size);
+        memcpy(clone->data.uniforms.data, custom->data.uniforms.data, size);
 
         glGenBuffers(1, &clone->data.uniforms.bufferId);
         glBindBuffer(GL_UNIFORM_BUFFER, clone->data.uniforms.bufferId);
-        glBufferData(GL_UNIFORM_BUFFER, clone->data.uniforms.bufferSize, clone->data.uniforms.buffer, GL_DYNAMIC_DRAW);
+        glBufferData(GL_UNIFORM_BUFFER, size, clone->data.uniforms.data, GL_DYNAMIC_DRAW);
         glBindBuffer(GL_UNIFORM_BUFFER, 0);
     }
 
@@ -2049,9 +2048,13 @@ void r3d_shader_custom_free(r3d_shader_custom_t* custom)
     {
         glDeleteBuffers(1, &custom->data.uniforms.bufferId);
     }
+    r3d_free(custom->data.uniforms.data);
 
     if (custom->programOwner)
     {
+        r3d_free(custom->program->uniforms.entries);
+        r3d_free(custom->program->uniforms.names);
+
         DELETE_PROGRAM(custom->program->prepare.cubemapCustomSky.id);
         DELETE_PROGRAM(custom->program->scene.geometry.id);
         DELETE_PROGRAM(custom->program->scene.forward.id);
@@ -2069,20 +2072,22 @@ void r3d_shader_custom_free(r3d_shader_custom_t* custom)
 #undef DELETE_PROGRAM
 }
 
-void r3d_shader_custom_init_uniforms(r3d_shader_custom_t* custom, int currentOffset)
+void r3d_shader_custom_init_uniforms(r3d_shader_custom_t* custom)
 {
+    r3d_rshade_uniform_layout_t* layout = &custom->program->uniforms;
     r3d_rshade_uniform_buffer_t* uniforms = &custom->data.uniforms;
-    if (uniforms->entries[0].name[0] == '\0') return;
+    if (layout->count == 0) return;
 
-    int uboSize = r3d_align_offset(currentOffset, 16);
-    if (uboSize < 16) uboSize = 16;
-
-    uniforms->bufferSize = uboSize;
+    // std140 rounds the block size to 16 bytes
+    int size = r3d_align_offset(layout->size, 16);
+    uniforms->data = r3d_realloc(uniforms->data, size);
+    memset(uniforms->data + layout->size, 0, size - layout->size);
+    layout->size = size;
     uniforms->dirty = false;
 
     glGenBuffers(1, &uniforms->bufferId);
     glBindBuffer(GL_UNIFORM_BUFFER, uniforms->bufferId);
-    glBufferData(GL_UNIFORM_BUFFER, uboSize, uniforms->buffer, GL_DYNAMIC_DRAW);
+    glBufferData(GL_UNIFORM_BUFFER, size, uniforms->data, GL_DYNAMIC_DRAW);
     glBindBuffer(GL_UNIFORM_BUFFER, 0);
 }
 
@@ -2090,17 +2095,49 @@ bool r3d_shader_custom_set_uniform(r3d_shader_custom_t* shader, const char* name
 {
     R3D_ASSERT(shader != NULL);
 
-    for (int i = 0; i < R3D_MAX_SHADER_UNIFORMS && shader->data.uniforms.entries[i].name[0] != '\0'; i++)
+    // 'name[i]' targets a single element of an array
+    const char* bracket = strchr(name, '[');
+    size_t nameLen = bracket ? (size_t)(bracket - name) : strlen(name);
+    long index = -1;
+
+    if (bracket)
     {
-        if (strcmp(shader->data.uniforms.entries[i].name, name) == 0)
-        {
-            int offset = shader->data.uniforms.entries[i].offset;
-            int size = shader->data.uniforms.entries[i].size;
-            memcpy(shader->data.uniforms.buffer + offset, value, size);
-            shader->data.uniforms.dirty = true;
-            return true;
-        }
+        char* end = NULL;
+        index = strtol(bracket + 1, &end, 10);
+        if (end == bracket + 1 || end[0] != ']' || end[1] != '\0' || index < 0) return false;
     }
+
+    const r3d_rshade_uniform_layout_t* layout = &shader->program->uniforms;
+
+    for (int i = 0; i < layout->count; i++)
+    {
+        const r3d_rshade_uniform_t* u = &layout->entries[i];
+        const char* uName = layout->names + u->name;
+        if (strncmp(uName, name, nameLen) != 0 || uName[nameLen] != '\0') continue;
+
+        // Values are read tightly packed, std140 may space them out
+        int size = u->type->size;
+        int stride = r3d_rshade_get_uniform_stride(u);
+        uint8_t* dst = shader->data.uniforms.data + u->offset;
+
+        if (bracket)
+        {
+            if (index >= u->count) return false;
+            memcpy(dst + index * stride, value, size);
+        }
+        else
+        {
+            int count = (u->count > 0) ? u->count : 1;
+            for (int e = 0; e < count; e++)
+            {
+                memcpy(dst + e * stride, (const uint8_t*)value + e * size, size);
+            }
+        }
+
+        shader->data.uniforms.dirty = true;
+        return true;
+    }
+
     return false;
 }
 
@@ -2128,7 +2165,7 @@ void r3d_shader_custom_bind_uniforms(r3d_shader_custom_t* shader)
     if (shader->data.uniforms.dirty)
     {
         glBindBuffer(GL_UNIFORM_BUFFER, shader->data.uniforms.bufferId);
-        glBufferSubData(GL_UNIFORM_BUFFER, 0, shader->data.uniforms.bufferSize, shader->data.uniforms.buffer);
+        glBufferSubData(GL_UNIFORM_BUFFER, 0, shader->program->uniforms.size, shader->data.uniforms.data);
         shader->data.uniforms.dirty = false;
     }
 

@@ -64,9 +64,7 @@ R3D_ScreenShader* R3D_LoadScreenShaderFromMemory(const char* code)
         return NULL;
     }
 
-    int uniformCount = 0;
     int samplerCount = 0;
-    int currentOffset = 0;
 
     r3d_rshade_parsed_function_t fragmentFunc = {0};
 
@@ -83,15 +81,16 @@ R3D_ScreenShader* R3D_LoadScreenShaderFromMemory(const char* code)
         if (r3d_rshade_match_keyword(ptr, "uniform", 7))
         {
             ptr += 7;
-            r3d_rshade_parse_uniform(&ptr,
-                shader->data.samplers,
-                &shader->data.uniforms,
-                &samplerCount,
-                &uniformCount,
-                &currentOffset,
-                R3D_MAX_SHADER_SAMPLERS,
-                R3D_MAX_SHADER_UNIFORMS
+            bool valid = r3d_rshade_parse_uniform(&ptr,
+                shader->data.samplers, &samplerCount, R3D_MAX_SHADER_SAMPLERS,
+                &shader->program->uniforms, &shader->data.uniforms
             );
+            if (!valid)
+            {
+                R3D_TRACELOG(LOG_ERROR, "Failed to load screen shader; Unsupported uniform declaration");
+                r3d_shader_custom_free(shader);
+                return NULL;
+            }
             continue;
         }
 
@@ -121,7 +120,7 @@ R3D_ScreenShader* R3D_LoadScreenShaderFromMemory(const char* code)
     };
 
     // Write uniform block and samplers
-    r3d_rshade_write_uniform_block(&writer, shader->data.uniforms.entries, uniformCount);
+    r3d_rshade_write_uniform_block(&writer, &shader->program->uniforms);
     r3d_rshade_write_samplers(&writer, shader->data.samplers, samplerCount);
 
     // Copy global code (excluding comments, uniforms, fragment()) then write fragment stage section
@@ -131,7 +130,7 @@ R3D_ScreenShader* R3D_LoadScreenShaderFromMemory(const char* code)
     if (writer.overflow)
     {
         R3D_TRACELOG(LOG_ERROR, "Failed to load screen shader; Transformed code too long");
-        r3d_free(shader);
+        r3d_shader_custom_free(shader);
         return NULL;
     }
 
@@ -147,11 +146,11 @@ R3D_ScreenShader* R3D_LoadScreenShaderFromMemory(const char* code)
 
     /* --- PHASE 4: Initialize uniform buffer --- */
 
-    r3d_shader_custom_init_uniforms(shader, currentOffset);
+    r3d_shader_custom_init_uniforms(shader);
 
     R3D_TRACELOG(LOG_INFO, "Screen shader loaded successfully");
     R3D_TRACELOG(LOG_INFO, "    > Sampler count: %i", samplerCount);
-    R3D_TRACELOG(LOG_INFO, "    > Uniform count: %i", uniformCount);
+    R3D_TRACELOG(LOG_INFO, "    > Uniform count: %i", shader->program->uniforms.count);
 
     return shader;
 }
