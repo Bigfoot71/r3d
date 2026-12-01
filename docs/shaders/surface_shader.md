@@ -346,6 +346,8 @@ Vector3 orange = {1.0f, 0.5f, 0.0f};
 R3D_SetSurfaceShaderUniform(shader, "u_colors[2]", &orange);
 ```
 
+Matrices are read column by column without padding, like raylib's `Matrix` for a `mat4`, `float[9]` for a `mat3`, `float[4]` for a `mat2`.
+
 With std140, every array element takes at least 16 bytes: `float u_weights[64]` uses 1 KB, as much as `vec4 u_weights[64]`. For large arrays of scalars, pack them four by four in `vec4`.
 
 ### Important Notes

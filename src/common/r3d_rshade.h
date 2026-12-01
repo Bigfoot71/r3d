@@ -124,6 +124,22 @@ static inline const r3d_rshade_type_t* r3d_rshade_find_type(const char* name)
     return NULL;
 }
 
+/* Returns the size in bytes of a type without padding, as given from C (36 for a mat3) */
+static inline int r3d_rshade_get_packed_size(const r3d_rshade_type_t* type)
+{
+    return type->cols * type->rows * 4;
+}
+
+/* Writes a packed value into the block, spacing matrix columns by 16 bytes (std140) */
+static inline void r3d_rshade_write_value(uint8_t* dst, const uint8_t* src, const r3d_rshade_type_t* type)
+{
+    int columnSize = type->rows * 4;
+    for (int c = 0; c < type->cols; c++)
+    {
+        memcpy(dst + c * 16, src + c * columnSize, columnSize);
+    }
+}
+
 /* Returns the distance in bytes between two elements of a uniform (std140 rounds array strides to 16) */
 static inline int r3d_rshade_get_uniform_stride(const r3d_rshade_uniform_t* uniform)
 {

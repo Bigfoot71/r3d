@@ -2115,22 +2115,22 @@ bool r3d_shader_custom_set_uniform(r3d_shader_custom_t* shader, const char* name
         const char* uName = layout->names + u->name;
         if (strncmp(uName, name, nameLen) != 0 || uName[nameLen] != '\0') continue;
 
-        // Values are read tightly packed, std140 may space them out
-        int size = u->type->size;
+        // Values are read tightly packed, std140 spaces out array elements and matrix columns
+        int size = r3d_rshade_get_packed_size(u->type);
         int stride = r3d_rshade_get_uniform_stride(u);
         uint8_t* dst = shader->data.uniforms.data + u->offset;
 
         if (bracket)
         {
             if (index >= u->count) return false;
-            memcpy(dst + index * stride, value, size);
+            r3d_rshade_write_value(dst + index * stride, value, u->type);
         }
         else
         {
             int count = (u->count > 0) ? u->count : 1;
             for (int e = 0; e < count; e++)
             {
-                memcpy(dst + e * stride, (const uint8_t*)value + e * size, size);
+                r3d_rshade_write_value(dst + e * stride, (const uint8_t*)value + e * size, u->type);
             }
         }
 
