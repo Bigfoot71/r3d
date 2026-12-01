@@ -547,7 +547,7 @@ typedef struct {
         alignas(16) Vector4 scatteringColor;
         alignas(16) Vector4 emissionColor;
         alignas(4) float scatteringDensity;
-        alignas(4) float absortionDensity;
+        alignas(4) float absorptionDensity;
         alignas(4) float anisotropy;
         alignas(4) float emissionEnergy;
         alignas(4) float skyAffect;

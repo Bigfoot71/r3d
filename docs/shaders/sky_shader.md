@@ -175,7 +175,7 @@ R3D_SkyShader* shader = R3D_LoadSkyShader("sky.glsl");
 
 // Generate once at startup and set it to the environment
 R3D_Cubemap sky = R3D_GenCustomSky(512, shader);
-R3D_GetEnvironment()->background.sky = sky;
+R3D_GetEnvironment(NULL)->background.sky = sky;
 
 float time = 0.0f;
 

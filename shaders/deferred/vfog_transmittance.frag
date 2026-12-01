@@ -44,7 +44,7 @@ void main()
     float rayDist = min(depth, uVFog.dist);
 
     // Analytic transmittance over the full ray distance
-    float sigmaT = uVFog.scatteringDensity + uVFog.absortionDensity;
+    float sigmaT = uVFog.scatteringDensity + uVFog.absorptionDensity;
     float transmittance = exp(-sigmaT * rayDist);
 
     // Emission fills the volume proportionally to extinction

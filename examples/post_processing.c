@@ -17,13 +17,14 @@ int main(void)
     SetTargetFPS(60);
 
     R3D_Init();
+    R3D_Environment* env = R3D_GetEnvironment(NULL);
     R3D_SetTextureFilter(TEXTURE_FILTER_ANISOTROPIC_8X);
 
-    R3D_ENVIRONMENT_SET(background.color, (Color) {4, 4, 8, 255});
-    R3D_ENVIRONMENT_SET(ambient.color, (Color) {10, 10, 16, 255});
+    env->background.color = (Color) {4, 4, 8, 255};
+    env->ambient.color = (Color) {10, 10, 16, 255};
 
     // Screen space reflections, for the glossy floor
-    R3D_ENVIRONMENT_SET(ssr.enabled, true);
+    env->ssr.enabled = true;
 
     // --- Scene: a helmet surrounded by neon tubes, on a glossy floor ---
 
@@ -87,28 +88,28 @@ int main(void)
         float time = (float)GetTime();
 
         // Bloom: pixels brighter than 'threshold' glow, 'levels' sets how wide
-        R3D_ENVIRONMENT_SET(bloom.mode, bloomMode);
-        R3D_ENVIRONMENT_SET(bloom.intensity, bloomIntensity);
-        R3D_ENVIRONMENT_SET(bloom.threshold, bloomThreshold);
-        R3D_ENVIRONMENT_SET(bloom.levels, bloomLevels);
+        env->bloom.mode = bloomMode;
+        env->bloom.intensity = bloomIntensity;
+        env->bloom.threshold = bloomThreshold;
+        env->bloom.levels = bloomLevels;
 
         // Depth of field: what is away from the focus distance gets blurred,
         // a smaller 'focusScale' narrows the sharp zone
-        R3D_ENVIRONMENT_SET(dof.mode, dof ? R3D_DOF_ENABLED : R3D_DOF_DISABLED);
-        R3D_ENVIRONMENT_SET(dof.focusPoint, focusDistance);
-        R3D_ENVIRONMENT_SET(dof.focusScale, focusScale);
-        R3D_ENVIRONMENT_SET(dof.maxBlurSize, maxBlur);
+        env->dof.mode = dof ? R3D_DOF_ENABLED : R3D_DOF_DISABLED;
+        env->dof.focusPoint = focusDistance;
+        env->dof.focusScale = focusScale;
+        env->dof.maxBlurSize = maxBlur;
 
         // Exposure scales the brightness of the whole image
         // Auto exposure measures the image and adapts over time, like an eye
-        R3D_ENVIRONMENT_SET(autoExposure.enabled, autoExposure);
-        R3D_ENVIRONMENT_SET(tonemap.exposure, exposure);
-        R3D_ENVIRONMENT_SET(tonemap.mode, tonemap);
+        env->autoExposure.enabled = autoExposure;
+        env->tonemap.exposure = exposure;
+        env->tonemap.mode = tonemap;
 
         // Color grading, on the final colors
-        R3D_ENVIRONMENT_SET(color.brightness, brightness);
-        R3D_ENVIRONMENT_SET(color.contrast, contrast);
-        R3D_ENVIRONMENT_SET(color.saturation, saturation);
+        env->colorGrading.brightness = brightness;
+        env->colorGrading.contrast = contrast;
+        env->colorGrading.saturation = saturation;
 
         // Viewport settings (NULL is the default viewport)
         // A render scale below 1 renders fewer pixels then upscales them (faster, a bit blurrier)

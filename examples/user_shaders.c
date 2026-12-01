@@ -19,10 +19,11 @@ int main(void)
     SetTargetFPS(60);
 
     R3D_Init();
+    R3D_Environment* env = R3D_GetEnvironment(NULL);
     R3D_SetAntiAliasingMode(NULL, R3D_ANTI_ALIASING_MODE_FXAA);
-    R3D_ENVIRONMENT_SET(tonemap.mode, R3D_TONEMAP_ACES);
-    R3D_ENVIRONMENT_SET(bloom.mode, R3D_BLOOM_MIX);
-    R3D_ENVIRONMENT_SET(bloom.intensity, 0.03f);
+    env->tonemap.mode = R3D_TONEMAP_ACES;
+    env->bloom.mode = R3D_BLOOM_MIX;
+    env->bloom.intensity = 0.03f;
 
     // --- Sky shader ---
     // The sky shader fills a cubemap, then used like any other sky.
@@ -31,8 +32,8 @@ int main(void)
     R3D_SkyShader* skyShader = R3D_LoadSkyShader(RESOURCES_PATH "shaders/sky.glsl");
     R3D_Cubemap sky = R3D_GenCustomSky(256, skyShader);
     R3D_AmbientMap ambient = R3D_GenAmbientMap(sky, R3D_AMBIENT_ILLUMINATION | R3D_AMBIENT_REFLECTION);
-    R3D_ENVIRONMENT_SET(background.sky, sky);
-    R3D_ENVIRONMENT_SET(ambient.map, ambient);
+    env->background.sky = sky;
+    env->ambient.map = ambient;
 
     R3D_Light sun = R3D_CreateDirLight((Vector3) {0, -1, 0}, WHITE, 3.0f);
     R3D_ShadowMap sunShadow = R3D_LoadShadowMap(R3D_LIGHT_DIR);

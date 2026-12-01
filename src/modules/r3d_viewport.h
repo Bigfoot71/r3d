@@ -9,6 +9,7 @@
 #ifndef R3D_MODULE_VIEWPORT_H
 #define R3D_MODULE_VIEWPORT_H
 
+#include <r3d/r3d_environment.h>
 #include <r3d/r3d_viewport.h>
 #include <raylib.h>
 #include <stdint.h>
@@ -105,6 +106,7 @@ typedef struct {
 
 struct R3D_Viewport {
     R3D_ViewportSettings settings;      //< Presentation settings
+    R3D_Environment environment;        //< Background, lighting and effects
     GLuint targets[R3D_TARGET_COUNT];   //< Target textures, 0 until first use
     uint8_t readBase[R3D_TARGET_COUNT]; //< First sampled level of each target
     uint8_t readMax[R3D_TARGET_COUNT];  //< Last sampled level of each target

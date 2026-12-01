@@ -44,18 +44,19 @@ int main(void)
     SetTargetFPS(60);
 
     R3D_Init();
+    R3D_Environment* env = R3D_GetEnvironment(NULL);
     R3D_SetAntiAliasingMode(NULL, R3D_ANTI_ALIASING_MODE_SMAA);
 
     // --- Environment ---
 
     R3D_Cubemap sky = R3D_LoadCubemap(RESOURCES_PATH "panorama/sky.hdr", R3D_CUBEMAP_LAYOUT_AUTO_DETECT);
     R3D_AmbientMap ambient = R3D_GenAmbientMap(sky, R3D_AMBIENT_ILLUMINATION | R3D_AMBIENT_REFLECTION);
-    R3D_ENVIRONMENT_SET(background.sky, sky);
-    R3D_ENVIRONMENT_SET(background.energy, 0.6f);
-    R3D_ENVIRONMENT_SET(ambient.map, ambient);
-    R3D_ENVIRONMENT_SET(ambient.energy, 0.5f);
-    R3D_ENVIRONMENT_SET(tonemap.mode, R3D_TONEMAP_AGX);
-    R3D_ENVIRONMENT_SET(ssao.enabled, true);
+    env->background.sky = sky;
+    env->background.energy = 0.6f;
+    env->ambient.map = ambient;
+    env->ambient.energy = 0.5f;
+    env->tonemap.mode = R3D_TONEMAP_AGX;
+    env->ssao.enabled = true;
 
     R3D_Light light = R3D_CreateDirLight((Vector3) {-1, -2, -1}, WHITE, 2.5f);
     R3D_ShadowMap shadow = R3D_LoadShadowMap(R3D_LIGHT_DIR);

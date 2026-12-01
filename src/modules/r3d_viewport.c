@@ -260,6 +260,7 @@ R3D_Viewport* r3d_viewport_create(int capacityWidth, int capacityHeight)
     if (viewport == NULL) return NULL;
 
     viewport->settings = R3D_VIEWPORT_SETTINGS_BASE;
+    viewport->environment = R3D_ENVIRONMENT_BASE;
     viewport->capacityWidth = capacityWidth;
     viewport->capacityHeight = capacityHeight;
 

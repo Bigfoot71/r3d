@@ -20,6 +20,7 @@ int main(void)
     SetTargetFPS(60);
 
     R3D_Init();
+    R3D_Environment* env = R3D_GetEnvironment(NULL);
     R3D_SetAntiAliasingMode(NULL, R3D_ANTI_ALIASING_MODE_SMAA);
     R3D_SetTextureFilter(TEXTURE_FILTER_ANISOTROPIC_8X);
 
@@ -34,25 +35,25 @@ int main(void)
 
     R3D_Cubemap sky = R3D_GenProceduralSky(512, skyParams);
     R3D_AmbientMap ambient = R3D_GenAmbientMap(sky, R3D_AMBIENT_ILLUMINATION | R3D_AMBIENT_REFLECTION);
-    R3D_ENVIRONMENT_SET(background.sky, sky);
-    R3D_ENVIRONMENT_SET(ambient.map, ambient);
-    R3D_ENVIRONMENT_SET(ambient.energy, 2.0f);
+    env->background.sky = sky;
+    env->ambient.map = ambient;
+    env->ambient.energy = 2.0f;
 
     // Most of the palace is in the shade. Like an eye, auto exposure adapts to the
     // brightness of what is seen, where a fixed exposure would be too dark or too bright
-    R3D_ENVIRONMENT_SET(autoExposure.enabled, true);
-    R3D_ENVIRONMENT_SET(autoExposure.minEV, -2.0f);
-    R3D_ENVIRONMENT_SET(autoExposure.maxEV, 2.0f);
+    env->autoExposure.enabled = true;
+    env->autoExposure.minEV = -2.0f;
+    env->autoExposure.maxEV = 2.0f;
 
-    R3D_ENVIRONMENT_SET(tonemap.mode, R3D_TONEMAP_AGX);
-    R3D_ENVIRONMENT_SET(bloom.mode, R3D_BLOOM_MIX);
-    R3D_ENVIRONMENT_SET(bloom.intensity, 0.02f);
+    env->tonemap.mode = R3D_TONEMAP_AGX;
+    env->bloom.mode = R3D_BLOOM_MIX;
+    env->bloom.intensity = 0.02f;
 
     // A light haze: clear air only shows sun rays faintly
-    R3D_ENVIRONMENT_SET(volumetricFog.scatteringDensity, 0.004f);
-    R3D_ENVIRONMENT_SET(volumetricFog.absortionDensity, 0.001f);
-    R3D_ENVIRONMENT_SET(volumetricFog.scatteringColor, (Color) {255, 235, 210, 255});
-    R3D_ENVIRONMENT_SET(volumetricFog.stepSize, 0.3f); // Finer than the default, for clean sun rays
+    env->volumetricFog.scatteringDensity = 0.004f;
+    env->volumetricFog.absorptionDensity = 0.001f;
+    env->volumetricFog.scatteringColor = (Color) {255, 235, 210, 255};
+    env->volumetricFog.stepSize = 0.3f; // Finer than the default, for clean sun rays
 
     R3D_Light sun = R3D_CreateDirLight(Vector3Zero(), (Color) {255, 240, 220, 255}, 6.0f);
     sun.range = 30.0f;
@@ -97,13 +98,13 @@ int main(void)
         float yaw = sunYaw * DEG2RAD, pitch = sunPitch * DEG2RAD;
         sun.direction = (Vector3) {-cosf(pitch) * sinf(yaw), -sinf(pitch), -cosf(pitch) * cosf(yaw)};
 
-        R3D_ENVIRONMENT_SET(ssao.enabled, ssao);
-        R3D_ENVIRONMENT_SET(ssao.intensity, ssaoIntensity);
-        R3D_ENVIRONMENT_SET(ssil.enabled, ssil);
-        R3D_ENVIRONMENT_SET(ssgi.enabled, ssgi);
-        R3D_ENVIRONMENT_SET(ssgi.intensity, ssgiIntensity);
-        R3D_ENVIRONMENT_SET(ssr.enabled, ssr);
-        R3D_ENVIRONMENT_SET(volumetricFog.enabled, fog);
+        env->ssao.enabled = ssao;
+        env->ssao.intensity = ssaoIntensity;
+        env->ssil.enabled = ssil;
+        env->ssgi.enabled = ssgi;
+        env->ssgi.intensity = ssgiIntensity;
+        env->ssr.enabled = ssr;
+        env->volumetricFog.enabled = fog;
         R3D_SetOutputMode(NULL, output);
 
         BeginDrawing();

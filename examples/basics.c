@@ -16,6 +16,10 @@ int main(void)
 
     // r3d needs the OpenGL context created by raylib, so it is initialized after the window
     R3D_Init();
+
+    // The environment holds the background, the ambient light and the effects of a viewport,
+    // NULL being the default viewport
+    R3D_Environment* env = R3D_GetEnvironment(NULL);
     R3D_SetAntiAliasingMode(NULL, R3D_ANTI_ALIASING_MODE_SMAA);
     R3D_SetTextureFilter(TEXTURE_FILTER_ANISOTROPIC_8X);
 
@@ -26,14 +30,14 @@ int main(void)
     // direction (the "ambient map"): its reflections and shading come from the place itself
     R3D_Cubemap sky = R3D_LoadCubemap(RESOURCES_PATH "panorama/outdoor.hdr", R3D_CUBEMAP_LAYOUT_AUTO_DETECT);
     R3D_AmbientMap ambient = R3D_GenAmbientMap(sky, R3D_AMBIENT_ILLUMINATION | R3D_AMBIENT_REFLECTION);
-    R3D_ENVIRONMENT_SET(background.sky, sky);
-    R3D_ENVIRONMENT_SET(ambient.map, ambient);
+    env->background.sky = sky;
+    env->ambient.map = ambient;
 
     // Light values are turned into screen colors like a camera would (tonemapping),
     // and the brightest parts glow a little (bloom)
-    R3D_ENVIRONMENT_SET(tonemap.mode, R3D_TONEMAP_AGX);
-    R3D_ENVIRONMENT_SET(bloom.mode, R3D_BLOOM_MIX);
-    R3D_ENVIRONMENT_SET(bloom.intensity, 0.03f);
+    env->tonemap.mode = R3D_TONEMAP_AGX;
+    env->bloom.mode = R3D_BLOOM_MIX;
+    env->bloom.intensity = 0.03f;
 
     OrbitCamera orbit = {.distance = 3.2f, .yaw = 30, .pitch = 10, .autoSpeed = 8};
 
