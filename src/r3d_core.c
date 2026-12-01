@@ -62,19 +62,13 @@ void R3D_SetHint(R3D_Hint hint, int value)
 {
     if (R3D.initialized || hint < 0 || hint >= R3D_HINT_COUNT) return;
 
+    // No GL call here, hints can be set before the window exists.
+    // Texture sizes are limited to the GPU maximum in R3D_Init()
+
     const int MIN_BUFFER_SZ   = 8;
     const int MIN_DRAW_CALLS  = 1;
     const int MIN_FREE_SLOTS  = 1;
     const int MIN_TEXMAP_SIZE = 2;
-
-    static bool maxTexSizeFetched = false;
-    static GLint maxTexSize = 1024;
-
-    if (!maxTexSizeFetched)
-    {
-        glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexSize);
-        maxTexSizeFetched = true;
-    }
 
     switch (hint)
     {
@@ -97,23 +91,23 @@ void R3D_SetHint(R3D_Hint hint, int value)
         value = R3D_CLAMP(value, 1, R3D_SHADER_PROBE_REFLECTION_UBO_CAP);
         break;
     case R3D_HINT_SHADOW_DIR_SIZE:
-        value = R3D_CLAMP(value, MIN_TEXMAP_SIZE, maxTexSize);
+        value = R3D_MAX(value, MIN_TEXMAP_SIZE);
         break;
     case R3D_HINT_SHADOW_SPOT_SIZE:
-        value = R3D_CLAMP(value, MIN_TEXMAP_SIZE, maxTexSize);
+        value = R3D_MAX(value, MIN_TEXMAP_SIZE);
         break;
     case R3D_HINT_SHADOW_OMNI_SIZE:
-        value = R3D_CLAMP(value, MIN_TEXMAP_SIZE, maxTexSize);
+        value = R3D_MAX(value, MIN_TEXMAP_SIZE);
         break;
     case R3D_HINT_IBL_IRRADIANCE_SIZE:
-        value = R3D_CLAMP(value, MIN_TEXMAP_SIZE, maxTexSize);
+        value = R3D_MAX(value, MIN_TEXMAP_SIZE);
         break;
     case R3D_HINT_IBL_PREFILTER_SIZE:
-        value = R3D_CLAMP(value, MIN_TEXMAP_SIZE, maxTexSize);
+        value = R3D_MAX(value, MIN_TEXMAP_SIZE);
         break;
     case R3D_HINT_DEFAULT_VIEWPORT_WIDTH:
     case R3D_HINT_DEFAULT_VIEWPORT_HEIGHT:
-        value = R3D_CLAMP(value, 0, maxTexSize);
+        value = R3D_MAX(value, 0);
         break;
     case R3D_HINT_COUNT:
         break;
@@ -164,6 +158,22 @@ bool R3D_Init(void)
         {
             R3D.hints[i].value = R3D_HINT_DEFAULTS[i];
         }
+    }
+
+    // Texture sizes set by hints are limited to what the GPU supports
+    GLint maxTexSize = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexSize);
+
+    static const R3D_Hint textureHints[] = {
+        R3D_HINT_SHADOW_DIR_SIZE, R3D_HINT_SHADOW_SPOT_SIZE, R3D_HINT_SHADOW_OMNI_SIZE,
+        R3D_HINT_IBL_IRRADIANCE_SIZE, R3D_HINT_IBL_PREFILTER_SIZE,
+        R3D_HINT_DEFAULT_VIEWPORT_WIDTH, R3D_HINT_DEFAULT_VIEWPORT_HEIGHT,
+    };
+
+    for (int i = 0; i < (int)(sizeof(textureHints) / sizeof(textureHints[0])); i++)
+    {
+        int* value = &R3D.hints[textureHints[i]].value;
+        *value = R3D_MIN(*value, (int)maxTexSize);
     }
 
     R3D.stack = r3d_stack_create(1024 * 1024);
