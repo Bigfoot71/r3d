@@ -378,7 +378,8 @@ R3D_SweepCollision R3D_SweepSphereBoundingBox(Vector3 center, float radius, Vect
     Ray ray = {center, Vector3Scale(velocity, 1.0f / velocityLength)};
     RayCollision hit = GetRayCollisionBox(ray, expandedBox);
 
-    if (hit.hit && hit.distance <= velocityLength)
+    // A negative distance means the ray leaves the box, moving away from a touched face is free
+    if (hit.hit && hit.distance >= 0.0f && hit.distance <= velocityLength)
     {
         collision.hit = true;
         collision.time = hit.distance / velocityLength;
@@ -453,7 +454,8 @@ R3D_SweepCollision R3D_SweepCapsuleBoundingBox(R3D_Capsule capsule, Vector3 velo
         Ray ray = {samplePoint, velocityDir};
         RayCollision hit = GetRayCollisionBox(ray, expandedBox);
 
-        if (hit.hit && hit.distance <= velocityLength && hit.distance < bestHit.distance)
+        // A negative distance means the ray leaves the box, moving away from a touched face is free
+        if (hit.hit && hit.distance >= 0.0f && hit.distance <= velocityLength && hit.distance < bestHit.distance)
         {
             bestHit  = hit;
             foundHit = true;
