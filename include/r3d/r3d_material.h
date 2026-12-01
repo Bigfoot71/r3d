@@ -256,14 +256,14 @@ typedef struct R3D_Material {
 
     Vector2 uvOffset;                       ///< UV offset (default: {0.0f, 0.0f})
     Vector2 uvScale;                        ///< UV scale (default: {1.0f, 1.0f})
-    float alphaCutoff;                      ///< Alpha cutoff threshold (default: 0.01f)
+    float alphaCutoff;                      ///< Alpha cutoff threshold (default: 0.5f)
 
     R3D_DepthState depth;                   ///< Depth test configuration (default: standard)
     R3D_StencilState stencil;               ///< Stencil test configuration (default: disabled)
 
-    R3D_TransparencyMode transparencyMode;  ///< Transparency mode (default: DISABLED)
+    R3D_TransparencyMode transparencyMode;  ///< Transparency mode (default: OPAQUE)
     R3D_BillboardMode billboardMode;        ///< Billboard mode (default: DISABLED)
-    R3D_BlendMode blendMode;                ///< Blend mode (default: MIX)
+    R3D_BlendMode blendMode;                ///< Blend mode (default: ALPHA)
     R3D_CullMode cullMode;                  ///< Face culling mode (default: BACK)
     bool unlit;                             ///< If true, material does not participate in lighting (default: false)
 
