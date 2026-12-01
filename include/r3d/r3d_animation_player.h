@@ -66,7 +66,7 @@ typedef void (*R3D_AnimationEventCallback)(
  * Tracks the current time, speed, play/pause state, and looping behavior.
  */
 typedef struct R3D_AnimationState {
-    float currentTime;  ///< Current playback time in animation ticks.
+    float currentTime;  ///< Current playback time, in seconds.
     float speed;        ///< Playback speed; can be negative for reverse playback.
     bool play;          ///< Whether the animation is currently playing.
     bool loop;          ///< True to enable looping playback.
@@ -177,7 +177,7 @@ R3DAPI void R3D_RewindAnimation(R3D_AnimationPlayer* player);
  *
  * @param player Animation player.
  * @param animIndex Index of the animation.
- * @return Current time in animation ticks.
+ * @return Current time in seconds.
  */
 R3DAPI float R3D_GetAnimationTime(R3D_AnimationPlayer player, int animIndex);
 
@@ -186,7 +186,7 @@ R3DAPI float R3D_GetAnimationTime(R3D_AnimationPlayer player, int animIndex);
  *
  * @param player Animation player.
  * @param animIndex Index of the animation.
- * @param time Time in animation ticks.
+ * @param time Time in seconds.
  */
 R3DAPI void R3D_SetAnimationTime(R3D_AnimationPlayer* player, int animIndex, float time);
 
