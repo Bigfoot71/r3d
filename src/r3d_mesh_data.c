@@ -1467,8 +1467,8 @@ R3D_MeshData R3D_GenMeshDataHeightmap(Image heightmap, Vector3 size)
             float heightD = GET_HEIGHT_VALUE(x, z - 1);
             float heightU = GET_HEIGHT_VALUE(x, z + 1);
 
-            float gradX = (heightR - heightL) * inv2StepX;
-            float gradZ = (heightU - heightD) * inv2StepZ;
+            float gradX = (heightR - heightL) * size.y * inv2StepX;
+            float gradZ = (heightU - heightD) * size.y * inv2StepZ;
 
             Vector3 normal = Vector3Normalize((Vector3) {-gradX, 1.0f, -gradZ});
             Vector3 tangent = Vector3Normalize((Vector3) {1.0f, gradX, 0.0f});
