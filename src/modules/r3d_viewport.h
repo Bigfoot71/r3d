@@ -39,14 +39,14 @@ typedef enum {
     // Full resolution
     R3D_TARGET_SCENE_0,         //< RGBA16F
     R3D_TARGET_SCENE_1,         //< RGBA16F
-    R3D_TARGET_ALBEDO,          //< RGB8
+    R3D_TARGET_ALBEDO,          //< RGB10_A2, linear
     R3D_TARGET_NORMAL,          //< RG16, octahedral
     R3D_TARGET_GEOM_NORMAL,     //< RG16, octahedral
     R3D_TARGET_ORM,             //< RGBA8
     R3D_TARGET_DEPTH,           //< R16F, linear depth
     R3D_TARGET_DEPTH_STENCIL,   //< D24S8, hardware depth
-    R3D_TARGET_RADIANCE,        //< RGB16F
-    R3D_TARGET_SPECULAR,        //< RGB16F
+    R3D_TARGET_RADIANCE,        //< RGBA16F, alpha unused
+    R3D_TARGET_SPECULAR,        //< RGBA16F, alpha unused
     R3D_TARGET_DOF_COC,         //< R16F
     R3D_TARGET_SMAA_EDGES,      //< RG8
     R3D_TARGET_SMAA_BLEND,      //< RGBA8
@@ -56,24 +56,24 @@ typedef enum {
     R3D_TARGET_SKY_MASK,        //< D16, mip chain, 0 where there is geometry (used with GL_GREATER)
     R3D_TARGET_SELECTOR,        //< R8UI, which full resolution texel the pyramid kept
     R3D_TARGET_NORMAL_HALF,     //< RG16
-    R3D_TARGET_RADIANCE_HALF,   //< RGB16F
-    R3D_TARGET_SPECULAR_HALF,   //< RGB16F
+    R3D_TARGET_RADIANCE_HALF,   //< RGBA16F, alpha unused
+    R3D_TARGET_SPECULAR_HALF,   //< RGBA16F, alpha unused
     R3D_TARGET_VFOG_RAD,        //< R11G11B10F
     R3D_TARGET_SSAO_0,          //< R8
     R3D_TARGET_SSAO_1,          //< R8
     R3D_TARGET_SSIL_0,          //< RGBA16F
     R3D_TARGET_SSIL_1,          //< RGBA16F
-    R3D_TARGET_SSGI_0,          //< RGB16F
-    R3D_TARGET_SSGI_1,          //< RGB16F
+    R3D_TARGET_SSGI_0,          //< R11G11B10F
+    R3D_TARGET_SSGI_1,          //< R11G11B10F
     R3D_TARGET_SSR,             //< RGBA16F, mip chain
     R3D_TARGET_DOF_0,           //< RGBA16F
     R3D_TARGET_DOF_1,           //< RGBA16F
-    R3D_TARGET_BLOOM,           //< RGB16F, mip chain
+    R3D_TARGET_BLOOM,           //< RGBA16F, mip chain, alpha unused
     R3D_TARGET_LUMINANCE,       //< R16F, mip chain
 
     // 1x1
-    R3D_TARGET_EXPOSURE_0,      //< RG16F
-    R3D_TARGET_EXPOSURE_1,      //< RG16F
+    R3D_TARGET_EXPOSURE_0,      //< RG32F
+    R3D_TARGET_EXPOSURE_1,      //< RG32F
 
     R3D_TARGET_COUNT
 } r3d_target_t;

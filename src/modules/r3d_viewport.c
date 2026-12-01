@@ -37,14 +37,13 @@ typedef struct {
 
 #define FMT(i, f, t)    .internalFormat = (i), .format = (f), .type = (t)
 #define RGBA8           FMT(GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE)
-#define RGB8            FMT(GL_RGB8, GL_RGB, GL_UNSIGNED_BYTE)
+#define RGB10A2         FMT(GL_RGB10_A2, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV)
 #define RG8             FMT(GL_RG8, GL_RG, GL_UNSIGNED_BYTE)
 #define R8              FMT(GL_R8, GL_RED, GL_UNSIGNED_BYTE)
 #define RG16            FMT(GL_RG16, GL_RG, GL_UNSIGNED_SHORT)
 #define R8UI            FMT(GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE)
 #define R16F            FMT(GL_R16F, GL_RED, GL_HALF_FLOAT)
-#define RG16F           FMT(GL_RG16F, GL_RG, GL_HALF_FLOAT)
-#define RGB16F          FMT(GL_RGB16F, GL_RGB, GL_HALF_FLOAT)
+#define RG32F           FMT(GL_RG32F, GL_RG, GL_FLOAT)
 #define RGBA16F         FMT(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT)
 #define R11G11B10F      FMT(GL_R11F_G11F_B10F, GL_RGB, GL_FLOAT)
 #define D24S8           FMT(GL_DEPTH24_STENCIL8, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8)
@@ -67,14 +66,14 @@ typedef struct {
 static const target_desc_t TARGETS[R3D_TARGET_COUNT] = {
     [R3D_TARGET_SCENE_0]        = {RGBA16F,    FULL, LINEAR},
     [R3D_TARGET_SCENE_1]        = {RGBA16F,    FULL, LINEAR},
-    [R3D_TARGET_ALBEDO]         = {RGB8,       FULL, NEAREST},
+    [R3D_TARGET_ALBEDO]         = {RGB10A2,    FULL, NEAREST},
     [R3D_TARGET_NORMAL]         = {RG16,       FULL, NEAREST},
     [R3D_TARGET_GEOM_NORMAL]    = {RG16,       FULL, NEAREST},
     [R3D_TARGET_ORM]            = {RGBA8,      FULL, NEAREST},
     [R3D_TARGET_DEPTH]          = {R16F,       FULL, NEAREST, FAR_DEPTH},
     [R3D_TARGET_DEPTH_STENCIL]  = {D24S8,      FULL, NEAREST, CLEAR(1.0f, 0.0f)},
-    [R3D_TARGET_RADIANCE]       = {RGB16F,     FULL, NEAREST},
-    [R3D_TARGET_SPECULAR]       = {RGB16F,     FULL, NEAREST},
+    [R3D_TARGET_RADIANCE]       = {RGBA16F,    FULL, NEAREST},
+    [R3D_TARGET_SPECULAR]       = {RGBA16F,    FULL, NEAREST},
     [R3D_TARGET_DOF_COC]        = {R16F,       FULL, LINEAR},
     [R3D_TARGET_SMAA_EDGES]     = {RG8,        FULL, LINEAR},
     [R3D_TARGET_SMAA_BLEND]     = {RGBA8,      FULL, LINEAR},
@@ -82,22 +81,22 @@ static const target_desc_t TARGETS[R3D_TARGET_COUNT] = {
     [R3D_TARGET_SKY_MASK]       = {D16,        HALF, CHAIN, NEAREST, CLEAR(1.0f)},
     [R3D_TARGET_SELECTOR]       = {R8UI,       HALF, NEAREST},
     [R3D_TARGET_NORMAL_HALF]    = {RG16,       HALF, NEAREST},
-    [R3D_TARGET_RADIANCE_HALF]  = {RGB16F,     HALF, NEAREST},
-    [R3D_TARGET_SPECULAR_HALF]  = {RGB16F,     HALF, NEAREST},
+    [R3D_TARGET_RADIANCE_HALF]  = {RGBA16F,    HALF, NEAREST},
+    [R3D_TARGET_SPECULAR_HALF]  = {RGBA16F,    HALF, NEAREST},
     [R3D_TARGET_VFOG_RAD]       = {R11G11B10F, HALF, LINEAR},
     [R3D_TARGET_SSAO_0]         = {R8,         HALF, LINEAR},
     [R3D_TARGET_SSAO_1]         = {R8,         HALF, LINEAR},
     [R3D_TARGET_SSIL_0]         = {RGBA16F,    HALF, LINEAR},
     [R3D_TARGET_SSIL_1]         = {RGBA16F,    HALF, LINEAR},
-    [R3D_TARGET_SSGI_0]         = {RGB16F,     HALF, LINEAR},
-    [R3D_TARGET_SSGI_1]         = {RGB16F,     HALF, LINEAR},
+    [R3D_TARGET_SSGI_0]         = {R11G11B10F, HALF, LINEAR},
+    [R3D_TARGET_SSGI_1]         = {R11G11B10F, HALF, LINEAR},
     [R3D_TARGET_SSR]            = {RGBA16F,    HALF, CHAIN, MIP_LINEAR},
     [R3D_TARGET_DOF_0]          = {RGBA16F,    HALF, LINEAR},
     [R3D_TARGET_DOF_1]          = {RGBA16F,    HALF, LINEAR},
-    [R3D_TARGET_BLOOM]          = {RGB16F,     HALF, CHAIN, MIP_LINEAR},
+    [R3D_TARGET_BLOOM]          = {RGBA16F,    HALF, CHAIN, MIP_LINEAR},
     [R3D_TARGET_LUMINANCE]      = {R16F,       HALF, CHAIN, NEAREST, WHOLE},
-    [R3D_TARGET_EXPOSURE_0]     = {RG16F,      UNIT, NEAREST, CLEAR(1.0f, R3D_LOG018, 0.0f, 1.0f)},
-    [R3D_TARGET_EXPOSURE_1]     = {RG16F,      UNIT, NEAREST, CLEAR(1.0f, R3D_LOG018, 0.0f, 1.0f)},
+    [R3D_TARGET_EXPOSURE_0]     = {RG32F,      UNIT, NEAREST, CLEAR(1.0f, R3D_LOG018, 0.0f, 1.0f)},
+    [R3D_TARGET_EXPOSURE_1]     = {RG32F,      UNIT, NEAREST, CLEAR(1.0f, R3D_LOG018, 0.0f, 1.0f)},
 };
 
 // ========================================
