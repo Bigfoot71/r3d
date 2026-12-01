@@ -86,7 +86,7 @@ struct FX_VFog {
     vec4 scatteringColor;
     vec4 emissionColor;
     float scatteringDensity;
-    float absortionDensity;
+    float absorptionDensity;
     float anisotropy;
     float emissionEnergy;
     float skyAffect;

@@ -16,6 +16,7 @@ int main(void)
     SetTargetFPS(60);
 
     R3D_Init();
+    R3D_Environment* env = R3D_GetEnvironment(NULL);
     R3D_SetAntiAliasingMode(NULL, R3D_ANTI_ALIASING_MODE_SMAA);
 
     // Textures loaded from now on are sharper when seen at grazing angles
@@ -59,7 +60,7 @@ int main(void)
 
     // --- Settings, changed by the panel ---
 
-    int env = 0;
+    int skyIndex = 0;
     float skyBlur = 0.0f;
     float ambientEnergy = 1.0f;
     float exposure = 1.0f;
@@ -78,12 +79,12 @@ int main(void)
         if (rotate) rotation += 20.0f * GetFrameTime();
 
         // The environment is global state, changing it applies to the next R3D_End()
-        R3D_ENVIRONMENT_SET(background.sky, skies[env]);
-        R3D_ENVIRONMENT_SET(background.skyBlur, skyBlur);
-        R3D_ENVIRONMENT_SET(ambient.map, ambients[env]);
-        R3D_ENVIRONMENT_SET(ambient.energy, ambientEnergy);
-        R3D_ENVIRONMENT_SET(tonemap.mode, tonemap);
-        R3D_ENVIRONMENT_SET(tonemap.exposure, exposure);
+        env->background.sky = skies[skyIndex];
+        env->background.skyBlur = skyBlur;
+        env->ambient.map = ambients[skyIndex];
+        env->ambient.energy = ambientEnergy;
+        env->tonemap.mode = tonemap;
+        env->tonemap.exposure = exposure;
 
         BeginDrawing();
 
@@ -128,7 +129,7 @@ int main(void)
 
             UI_Begin("MATERIALS");
                 UI_Section("Environment");
-                UI_Combo("Sky", &env, "Indoor;Outdoor;Sky;Procedural");
+                UI_Combo("Sky", &skyIndex, "Indoor;Outdoor;Sky;Procedural");
                 UI_Slider("Sky blur", &skyBlur, 0.0f, 1.0f);
                 UI_Slider("Ambient energy", &ambientEnergy, 0.0f, 2.0f);
                 UI_Section("Camera");

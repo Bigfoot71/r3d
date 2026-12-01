@@ -185,6 +185,7 @@ void R3D_End(void)
     }
 
     const R3D_ViewportSettings* settings = &R3D.viewport->settings;
+    const R3D_Environment* env = &R3D.viewport->environment;
 
     r3d_geometry_bind();
 
@@ -232,7 +233,7 @@ void R3D_End(void)
 
     /* --- Update all visible environment probes and render their cubemaps --- */
 
-    if (r3d_env_has_any_probes() || R3D.environment.ambient.map.flags != 0)
+    if (r3d_env_has_any_probes() || env->ambient.map.flags != 0)
     {
         r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_IBL_IRRADIANCE, r3d_env_irradiance_get());
         r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_IBL_PREFILTER, r3d_env_prefilter_get());
@@ -283,12 +284,12 @@ void R3D_End(void)
         if (r3d_render_has_list(R3D_RENDER_LIST_DECAL)) pass_scene_decals();
         if (r3d_light_counts()->dir > 0 || r3d_cluster_has_lights()) pass_deferred_lights();
 
-        bool ssao = R3D.environment.ssao.enabled;
-        bool ssil = R3D.environment.ssil.enabled;
-        bool ssgi = R3D.environment.ssgi.enabled;
-        bool ssr  = R3D.environment.ssr.enabled;
-        bool vfog = R3D.environment.volumetricFog.enabled;
-        bool dof  = R3D.environment.dof.mode;
+        bool ssao = env->ssao.enabled;
+        bool ssil = env->ssil.enabled;
+        bool ssgi = env->ssgi.enabled;
+        bool ssr  = env->ssr.enabled;
+        bool vfog = env->volumetricFog.enabled;
+        bool dof  = env->dof.mode;
 
         if (ssao || ssil || ssgi || ssr || vfog || dof)
         {
@@ -317,12 +318,12 @@ void R3D_End(void)
 
     pass_scene_background(sceneTarget);
 
-    if (R3D.environment.fog.mode != R3D_FOG_DISABLED)
+    if (env->fog.mode != R3D_FOG_DISABLED)
     {
         pass_deferred_fog(sceneTarget);
     }
 
-    if (R3D.environment.volumetricFog.enabled)
+    if (env->volumetricFog.enabled)
     {
         pass_deferred_volumetric_fog(sceneTarget);
     }
@@ -334,17 +335,17 @@ void R3D_End(void)
     sceneTarget = pass_post_setup(sceneTarget);
     sceneTarget = pass_post_screen(R3D_SCREEN_SHADER_STAGE_SCENE, sceneTarget);
 
-    if (R3D.environment.dof.mode != R3D_DOF_DISABLED)
+    if (env->dof.mode != R3D_DOF_DISABLED)
     {
         sceneTarget = pass_post_dof(sceneTarget);
     }
 
-    if (R3D.environment.bloom.mode != R3D_BLOOM_DISABLED)
+    if (env->bloom.mode != R3D_BLOOM_DISABLED)
     {
         sceneTarget = pass_post_bloom(sceneTarget);
     }
 
-    if (R3D.environment.autoExposure.enabled)
+    if (env->autoExposure.enabled)
     {
         sceneTarget = pass_post_auto_exposure(sceneTarget);
     }
@@ -874,8 +875,8 @@ void upload_env_block(void)
 {
     R3D_STACK_SCOPE(&R3D.stack, sizeof(r3d_shader_block_env_t))
     {
-        const R3D_EnvBackground* background = &R3D.environment.background;
-        const R3D_EnvAmbient* ambient = &R3D.environment.ambient;
+        const R3D_EnvBackground* background = &R3D.viewport->environment.background;
+        const R3D_EnvAmbient* ambient = &R3D.viewport->environment.ambient;
 
         r3d_shader_block_env_t* env = r3d_stack_alloc(&R3D.stack, sizeof(r3d_shader_block_env_t));
 
@@ -925,7 +926,7 @@ void upload_env_block(void)
 
 void upload_fx_block(void)
 {
-    const R3D_Environment* env = &R3D.environment;
+    const R3D_Environment* env = &R3D.viewport->environment;
 
     r3d_shader_block_fx_t block = {0};
 
@@ -984,7 +985,7 @@ void upload_fx_block(void)
         block.uVFog.scatteringColor   = r3d_color_srgb_to_linear_vec4(env->volumetricFog.scatteringColor);
         block.uVFog.emissionColor     = r3d_color_srgb_to_linear_vec4(env->volumetricFog.emissionColor);
         block.uVFog.scatteringDensity = env->volumetricFog.scatteringDensity;
-        block.uVFog.absortionDensity  = env->volumetricFog.absortionDensity;
+        block.uVFog.absorptionDensity  = env->volumetricFog.absorptionDensity;
         block.uVFog.anisotropy        = env->volumetricFog.anisotropy;
         block.uVFog.emissionEnergy    = env->volumetricFog.emissionEnergy;
         block.uVFog.skyAffect         = env->volumetricFog.skyAffect;
@@ -1017,9 +1018,9 @@ void upload_fx_block(void)
     block.uTonemap.exposure = env->tonemap.exposure;
     block.uTonemap.white    = env->tonemap.white;
 
-    block.uBcs.brightness = env->color.brightness;
-    block.uBcs.contrast   = env->color.contrast;
-    block.uBcs.saturation = env->color.saturation;
+    block.uBcs.brightness = env->colorGrading.brightness;
+    block.uBcs.contrast   = env->colorGrading.contrast;
+    block.uBcs.saturation = env->colorGrading.saturation;
 
     r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_FX, &block, false);
 }
@@ -1644,8 +1645,8 @@ void pass_scene_probes(void)
         }                                                           \
     } while(0)
 
-    const R3D_EnvBackground* bg = &R3D.environment.background;
-    const R3D_EnvFog* fog = &R3D.environment.fog;
+    const R3D_EnvBackground* bg = &R3D.viewport->environment.background;
+    const R3D_EnvFog* fog = &R3D.viewport->environment.fog;
 
     int lightList = 0; // Lists were added in the same order, see R3D_End()
 
@@ -1968,7 +1969,7 @@ r3d_target_t pass_prepare_ssgi(void)
     r3d_target_t src = R3D_TARGET_SSGI_0;
     r3d_target_t dst = R3D_TARGET_SSGI_1;
 
-    int steps = R3D.environment.ssgi.denoiseSteps;
+    int steps = R3D.viewport->environment.ssgi.denoiseSteps;
 
     if (steps > 0)
     {
@@ -2236,7 +2237,7 @@ void pass_scene_background(r3d_target_t sceneTarget)
 
     r3d_pipeline_apply(&(r3d_pipeline_t) {.depth.func = GL_LEQUAL});
 
-    const R3D_EnvBackground* bg = &R3D.environment.background;
+    const R3D_EnvBackground* bg = &R3D.viewport->environment.background;
 
     if (bg->sky.texture != 0)
     {
@@ -2324,7 +2325,7 @@ r3d_target_t pass_post_bloom(r3d_target_t sceneTarget)
     /* --- Compute mip count to sample --- */
 
     int maxLevel = r3d_viewport_target_levels(R3D.viewport, R3D_TARGET_BLOOM) - 1;
-    maxLevel = (int)(Lerp(1.0f, (float)maxLevel, R3D.environment.bloom.levels) + 0.5f);
+    maxLevel = (int)(Lerp(1.0f, (float)maxLevel, R3D.viewport->environment.bloom.levels) + 0.5f);
 
     /* --- Karis average for the first downsampling to half res --- */
 
@@ -2364,7 +2365,7 @@ r3d_target_t pass_post_bloom(r3d_target_t sceneTarget)
         r3d_viewport_target_read_level(R3D.viewport, R3D_TARGET_BLOOM, dstLevel + 1);
 
         Vector2 filterRadius = r3d_viewport_target_texel(R3D.viewport, R3D_TARGET_BLOOM, dstLevel + 1);
-        filterRadius = Vector2Scale(filterRadius, R3D.environment.bloom.filterRadius);
+        filterRadius = Vector2Scale(filterRadius, R3D.viewport->environment.bloom.filterRadius);
         R3D_SHADER_SET_VEC2(prepare.bloomUp, uFilterRadius, filterRadius);
 
         R3D_GEOMETRY_SCREEN();
@@ -2404,7 +2405,7 @@ r3d_target_t pass_post_auto_exposure(r3d_target_t sceneTarget)
 
     /* --- Update auto-exposure history on GPU --- */
 
-    const R3D_EnvAutoExposure *autoExposure = &R3D.environment.autoExposure;
+    const R3D_EnvAutoExposure *autoExposure = &R3D.viewport->environment.autoExposure;
 
     float minLogLum = R3D_LOG018 + autoExposure->minEV * R3D_LOG2;
     float maxLogLum = R3D_LOG018 + autoExposure->maxEV * R3D_LOG2;

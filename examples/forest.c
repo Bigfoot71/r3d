@@ -46,6 +46,7 @@ int main(void)
     SetTargetFPS(60);
 
     R3D_Init();
+    R3D_Environment* env = R3D_GetEnvironment(NULL);
     R3D_SetAntiAliasingMode(NULL, R3D_ANTI_ALIASING_MODE_SMAA);
 
     // --- Night atmosphere ---
@@ -62,20 +63,20 @@ int main(void)
 
     R3D_Cubemap sky = R3D_GenProceduralSky(512, skyParams);
     R3D_AmbientMap ambient = R3D_GenAmbientMap(sky, R3D_AMBIENT_ILLUMINATION | R3D_AMBIENT_REFLECTION);
-    R3D_ENVIRONMENT_SET(background.sky, sky);
-    R3D_ENVIRONMENT_SET(ambient.map, ambient);
-    R3D_ENVIRONMENT_SET(ambient.energy, 0.25f);
+    env->background.sky = sky;
+    env->ambient.map = ambient;
+    env->ambient.energy = 0.25f;
 
-    R3D_ENVIRONMENT_SET(tonemap.mode, R3D_TONEMAP_ACES);
-    R3D_ENVIRONMENT_SET(bloom.mode, R3D_BLOOM_MIX);
-    R3D_ENVIRONMENT_SET(bloom.intensity, 0.04f);
-    R3D_ENVIRONMENT_SET(ssao.enabled, true);
+    env->tonemap.mode = R3D_TONEMAP_ACES;
+    env->bloom.mode = R3D_BLOOM_MIX;
+    env->bloom.intensity = 0.04f;
+    env->ssao.enabled = true;
 
-    R3D_ENVIRONMENT_SET(volumetricFog.enabled, true);
-    R3D_ENVIRONMENT_SET(volumetricFog.scatteringDensity, 0.006f);
-    R3D_ENVIRONMENT_SET(volumetricFog.absortionDensity, 0.0015f);
-    R3D_ENVIRONMENT_SET(volumetricFog.scatteringColor, (Color) {150, 170, 220, 255});
-    R3D_ENVIRONMENT_SET(volumetricFog.stepSize, 0.35f); // Finer than the default, the firefly halos are small
+    env->volumetricFog.enabled = true;
+    env->volumetricFog.scatteringDensity = 0.006f;
+    env->volumetricFog.absorptionDensity = 0.0015f;
+    env->volumetricFog.scatteringColor = (Color) {150, 170, 220, 255};
+    env->volumetricFog.stepSize = 0.35f; // Finer than the default, the firefly halos are small
 
     // The moon, the only light with shadows
     // A strong light over a dark ambient gives the contrast of a moonlit night

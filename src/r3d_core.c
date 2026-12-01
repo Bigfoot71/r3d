@@ -145,8 +145,7 @@ bool R3D_Init(void)
     R3D.matCubeViews[4] = MatrixLookAt((Vector3) {0}, (Vector3) { 0.0f,  0.0f,  1.0f}, (Vector3) {0.0f, -1.0f,  0.0f});
     R3D.matCubeViews[5] = MatrixLookAt((Vector3) {0}, (Vector3) { 0.0f,  0.0f, -1.0f}, (Vector3) {0.0f, -1.0f,  0.0f});
 
-    R3D.environment = R3D_ENVIRONMENT_BASE;
-    R3D.material    = R3D_MATERIAL_BASE;
+    R3D.material = R3D_MATERIAL_BASE;
 
     R3D.viewState.camera   = R3D_CAMERA_BASE;
     R3D.viewState.view     = R3D_MATRIX_IDENTITY;

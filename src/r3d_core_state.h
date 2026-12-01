@@ -61,7 +61,6 @@ extern struct r3d_core_state {
     R3D_ScreenShader* screenShaders     //< Chain of screen shaders
         [R3D_SCREEN_SHADER_STAGE_COUNT]
         [R3D_MAX_SCREEN_SHADERS];
-    R3D_Environment environment;        //< Current environment settings
     R3D_Material material;              //< Default material to use
     r3d_core_view_t viewState;          //< Current view state
     TextureFilter textureFilter;        //< Default texture filter for model loading

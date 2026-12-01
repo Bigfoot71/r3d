@@ -21,7 +21,7 @@ int main()
     R3D_Material material = R3D_GetDefaultMaterial();
 
     // Setup environment
-    R3D_ENVIRONMENT_SET(ambient.color, Color{40, 40, 40, 255});
+    R3D_GetEnvironment(NULL)->ambient.color = Color{40, 40, 40, 255};
 
     // Create light
     R3D_Light light = R3D_CreateSpotLight({0, 10, 5}, {0, -1, -0.5f}, 50.0f, WHITE, 1.0f);

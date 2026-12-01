@@ -22,27 +22,28 @@ int main(void)
     SetTargetFPS(60);
 
     R3D_Init();
+    R3D_Environment* env = R3D_GetEnvironment(NULL);
     R3D_SetAntiAliasingMode(NULL, R3D_ANTI_ALIASING_MODE_FXAA);
 
     // --- Night environment ---
 
-    R3D_ENVIRONMENT_SET(background.color, (Color) {6, 8, 14, 255});
-    R3D_ENVIRONMENT_SET(ambient.color, (Color) {12, 14, 24, 255});
-    R3D_ENVIRONMENT_SET(tonemap.mode, R3D_TONEMAP_ACES);
+    env->background.color = (Color) {6, 8, 14, 255};
+    env->ambient.color = (Color) {12, 14, 24, 255};
+    env->tonemap.mode = R3D_TONEMAP_ACES;
 
     // Bloom makes the brightest pixels bleed into their neighbors, like a camera lens does
-    R3D_ENVIRONMENT_SET(bloom.mode, R3D_BLOOM_MIX);
-    R3D_ENVIRONMENT_SET(bloom.intensity, 0.04f);
+    env->bloom.mode = R3D_BLOOM_MIX;
+    env->bloom.intensity = 0.04f;
 
     // Volumetric fog: the light scattered by the air becomes visible, as halos and rays.
     // Each light sets its share with 'fogEnergy'
-    R3D_ENVIRONMENT_SET(volumetricFog.enabled, true);
-    R3D_ENVIRONMENT_SET(volumetricFog.scatteringDensity, 0.02f);
-    R3D_ENVIRONMENT_SET(volumetricFog.absortionDensity, 0.01f);
+    env->volumetricFog.enabled = true;
+    env->volumetricFog.scatteringDensity = 0.02f;
+    env->volumetricFog.absorptionDensity = 0.01f;
 
     // The fog is sampled every 'stepSize' units along each view ray, leaving a fine noise:
     // smaller steps make it fainter but cost more (the default, 1.0, shows in narrow cones)
-    R3D_ENVIRONMENT_SET(volumetricFog.stepSize, 0.3f);
+    env->volumetricFog.stepSize = 0.3f;
 
     // --- Scene ---
 
@@ -139,8 +140,8 @@ int main(void)
         spot.direction = Vector3Normalize((Vector3) {8.0f * cosf(0.3f * time), -12.0f, 8.0f * sinf(0.3f * time)});
         moonShadow.softness = spotShadow.softness = softness;
 
-        R3D_ENVIRONMENT_SET(volumetricFog.enabled, fog);
-        R3D_ENVIRONMENT_SET(volumetricFog.scatteringDensity, fogDensity);
+        env->volumetricFog.enabled = fog;
+        env->volumetricFog.scatteringDensity = fogDensity;
 
         BeginDrawing();
 

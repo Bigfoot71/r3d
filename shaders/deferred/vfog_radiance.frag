@@ -107,7 +107,7 @@ void main()
     float jitter = M_HashIGN(gl_FragCoord.xy);
 
     // Homogeneous medium, the transmittance at a distance 't' is 'exp(-sigmaT * t)'
-    float sigmaT = uVFog.scatteringDensity + uVFog.absortionDensity;
+    float sigmaT = uVFog.scatteringDensity + uVFog.absorptionDensity;
     float transmittanceStep = exp(-sigmaT * step);
 
     vec3 radiance = vec3(0.0);

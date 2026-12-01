@@ -4,7 +4,8 @@
  * of its temporal effects... R3D_Begin() uses the default viewport and draws to the
  * screen, R3D_BeginPro() chooses the viewport, the target and the area to draw into.
  *
- * Each view is a full render, the scene is pushed again between each Begin/End.
+ * Each view is a full render, the scene is pushed again between each Begin/End,
+ * with the environment (background, ambient light, effects) of its viewport.
  */
 
 #include <r3d/r3d.h>
@@ -30,6 +31,7 @@ int main(void)
     SetTargetFPS(60);
 
     R3D_Init();
+    R3D_Environment* env = R3D_GetEnvironment(NULL);
     R3D_SetAntiAliasingMode(NULL, R3D_ANTI_ALIASING_MODE_FXAA);
 
     // --- Extra viewports ---
@@ -52,9 +54,20 @@ int main(void)
 
     R3D_Cubemap sky = R3D_GenProceduralSky(512, skyParams);
     R3D_AmbientMap ambient = R3D_GenAmbientMap(sky, R3D_AMBIENT_ILLUMINATION | R3D_AMBIENT_REFLECTION);
-    R3D_ENVIRONMENT_SET(background.sky, sky);
-    R3D_ENVIRONMENT_SET(ambient.map, ambient);
-    R3D_ENVIRONMENT_SET(tonemap.mode, R3D_TONEMAP_AGX);
+    env->background.sky = sky;
+    env->ambient.map = ambient;
+    env->tonemap.mode = R3D_TONEMAP_AGX;
+    env->bloom.mode = R3D_BLOOM_MIX;
+
+    // Each viewport has its own environment
+    // The right view copies the main one, the minimap gets a plain background and no bloom
+    R3D_SetEnvironment(rightView, env);
+    R3D_SetEnvironment(minimapView, env);
+
+    R3D_EnvBackground mapBackground = R3D_ENV_BACKGROUND_BASE;
+    mapBackground.color = (Color) {40, 45, 50, 255};
+    R3D_SetBackground(minimapView, mapBackground);
+    R3D_SetBloom(minimapView, R3D_ENV_BLOOM_BASE);
 
     R3D_Light sun = R3D_CreateDirLight((Vector3) {-1, -2, -0.5f}, WHITE, 2.5f);
     R3D_ShadowMap sunShadow = R3D_LoadShadowMap(R3D_LIGHT_DIR);
