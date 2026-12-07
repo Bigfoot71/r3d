@@ -42,6 +42,8 @@ typedef enum R3D_Hint {
     R3D_HINT_SHADOW_OMNI_SIZE,              ///< Omni light shadow map size (px). Default: 2048
     R3D_HINT_IBL_IRRADIANCE_SIZE,           ///< Irradiance cubemap face size, shared by ambient IBL and probes (px). Default: 32
     R3D_HINT_IBL_PREFILTER_SIZE,            ///< Prefiltered cubemap face size, shared by ambient IBL and probes (px). Default: 128
+    R3D_HINT_IBL_IRRADIANCE_QUALITY,        ///< Face size of the source level integrated into irradiance maps, ambient IBL and probes (px). Cost grows with its square. Default: 16
+    R3D_HINT_IBL_PREFILTER_SAMPLES,         ///< Samples per texel when generating prefiltered maps, ambient IBL and probes. Default: 64
     R3D_HINT_DEFAULT_VIEWPORT_WIDTH,        ///< Capacity width of the default viewport (px), 0 = largest monitor. Default: 0
     R3D_HINT_DEFAULT_VIEWPORT_HEIGHT,       ///< Capacity height of the default viewport (px), 0 = largest monitor. Default: 0
     R3D_HINT_COUNT,                         ///< Sentinel, not a valid hint

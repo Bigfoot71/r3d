@@ -79,6 +79,7 @@ void R3D_UpdateProceduralSky(R3D_Cubemap* cubemap, R3D_ProceduralSky params)
 
     r3d_cubemap_gen_mipmap(cubemap);
 
+    r3d_shader_invalidate_cache();
     glBindVertexArray(0);
 
     r3d_framebuffer_restore_state();
@@ -113,6 +114,7 @@ void R3D_UpdateCustomSky(R3D_Cubemap* cubemap, R3D_SkyShader* shader)
 
     r3d_cubemap_gen_mipmap(cubemap);
 
+    r3d_shader_invalidate_cache();
     glBindVertexArray(0);
 
     r3d_framebuffer_restore_state();

@@ -9,12 +9,6 @@
 #version 330 core
 
 // ================================
-// Includes
-// ================================
-
-#include <lib/math.glsl>
-
-// ================================
 // In - Varyings
 // ================================
 
@@ -30,7 +24,23 @@ out vec4 FragColor;
 // Samplers & Uniforms
 // ================================
 
-uniform samplerCube uSourceTex;
+uniform samplerCube uSourceTex;     //< Source cubemap, with mipmaps
+uniform float uSourceLevel;         //< Level of the source to integrate
+uniform int uSourceLevelSize;       //< Face size of that level
+
+// ================================
+// Helper Functions
+// ================================
+
+vec3 FaceDirection(int face, float a, float b)
+{
+    if (face == 0) return vec3( 1.0,   -b,   -a);
+    if (face == 1) return vec3(-1.0,   -b,    a);
+    if (face == 2) return vec3(   a,  1.0,    b);
+    if (face == 3) return vec3(   a, -1.0,   -b);
+    if (face == 4) return vec3(   a,   -b,  1.0);
+    return vec3(-a, -b, -1.0);
+}
 
 // ================================
 // Main Function
@@ -39,22 +49,32 @@ uniform samplerCube uSourceTex;
 void main()
 {
     vec3 N = normalize(vPosition);
-    mat3 OBN = M_OrthonormalBasis(N);
 
+    float texel = 2.0 / float(uSourceLevelSize);
     vec3 irradiance = vec3(0.0);
-    float sampleDelta = 0.025;
-    float nrSamples = 0.0;
+    float weightSum = 0.0;
 
-    for (float phi = 0.0; phi < M_TAU; phi += sampleDelta)
+    for (int face = 0; face < 6; face++)
     {
-        for (float theta = 0.0; theta < M_HPI; theta += sampleDelta)
+        for (int y = 0; y < uSourceLevelSize; y++)
         {
-            vec3 sampleVec = OBN * vec3(sin(theta) * cos(phi), sin(theta) * sin(phi), cos(theta));
-            irradiance += texture(uSourceTex, sampleVec).rgb * cos(theta) * sin(theta);
-            nrSamples++;
+            for (int x = 0; x < uSourceLevelSize; x++)
+            {
+                float a = (float(x) + 0.5) * texel - 1.0;
+                float b = (float(y) + 0.5) * texel - 1.0;
+
+                float invLen = inversesqrt(1.0 + a * a + b * b);
+                vec3 L = FaceDirection(face, a, b) * invLen;
+
+                float NoL = dot(N, L);
+                if (NoL <= 0.0) continue;
+
+                float weight = NoL * invLen * invLen * invLen;
+                irradiance += textureLod(uSourceTex, L, uSourceLevel).rgb * weight;
+                weightSum += weight;
+            }
         }
     }
 
-    irradiance = M_PI * irradiance * (1.0 / float(nrSamples));
-    FragColor = vec4(irradiance, 1.0);
+    FragColor = vec4(irradiance / weightSum, 1.0);
 }

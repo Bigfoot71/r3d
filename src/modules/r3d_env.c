@@ -328,7 +328,7 @@ bool r3d_env_init(void)
 {
     memset(&R3D_MOD_ENV, 0, sizeof(R3D_MOD_ENV));
 
-    R3D_MOD_ENV.irradianceCapture = cubemap_create(R3D_HINT(R3D_HINT_IBL_IRRADIANCE_SIZE), false);
+    R3D_MOD_ENV.irradianceCapture = cubemap_create(R3D_HINT(R3D_HINT_IBL_IRRADIANCE_SIZE), true);
     R3D_MOD_ENV.prefilterCapture  = cubemap_create(R3D_HINT(R3D_HINT_IBL_PREFILTER_SIZE), true);
 
     R3D_MOD_ENV.irradiance = cubemap_array_create(R3D_HINT(R3D_HINT_IBL_IRRADIANCE_SIZE), false);
@@ -430,8 +430,18 @@ void r3d_env_probe_capture_bind_fbo(R3D_ProbeType type, int face)
 
 void r3d_env_probe_capture_gen_mipmaps(R3D_ProbeType type)
 {
-    R3D_ASSERT(type == R3D_PROBE_REFLECTION);
-    cubemap_gen_mipmaps(&R3D_MOD_ENV.prefilterCapture);
+    switch (type)
+    {
+    case R3D_PROBE_ILLUMINATION:
+        cubemap_gen_mipmaps(&R3D_MOD_ENV.irradianceCapture);
+        break;
+    case R3D_PROBE_REFLECTION:
+        cubemap_gen_mipmaps(&R3D_MOD_ENV.prefilterCapture);
+        break;
+    default:
+        R3D_ASSERT(false);
+        break;
+    }
 }
 
 GLuint r3d_env_probe_capture_get(R3D_ProbeType type)

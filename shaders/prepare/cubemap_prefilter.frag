@@ -12,8 +12,7 @@
 // Constants
 // ================================
 
-#define EPSILON      1e-6
-#define SAMPLE_COUNT 64u
+#define EPSILON 1e-6
 
 // ================================
 // Includes
@@ -41,6 +40,7 @@ uniform samplerCube uSourceTex;     //< Source cubemap
 uniform float uSourceNumLevels;     //< Level count of the source cubemap
 uniform float uSourceFaceSize;      //< Resolution of the source cubemap
 uniform float uRoughness;           //< Roughness (relative to mip level)
+uniform int uSampleCount;           //< Number of samples per texel
 
 // ================================
 // Helper Functions
@@ -56,23 +56,6 @@ float DistributionGGX(vec3 N, vec3 H, float a2)
     denom = M_PI * denom * denom;
 
     return nom / max(denom, EPSILON);
-}
-
-float RadicalInverse_VdC(uint bits)
-{
-    // Efficient VanDerCorpus calculation
-    // See: http://holger.dammertz.org/stuff/notes_HammersleyOnHemisphere.html
-    bits = (bits << 16u) | (bits >> 16u);
-    bits = ((bits & 0x55555555u) << 1u) | ((bits & 0xAAAAAAAAu) >> 1u);
-    bits = ((bits & 0x33333333u) << 2u) | ((bits & 0xCCCCCCCCu) >> 2u);
-    bits = ((bits & 0x0F0F0F0Fu) << 4u) | ((bits & 0xF0F0F0F0u) >> 4u);
-    bits = ((bits & 0x00FF00FFu) << 8u) | ((bits & 0xFF00FF00u) >> 8u);
-    return float(bits) * 2.3283064365386963e-10; // / 0x100000000
-}
-
-vec2 Hammersley(uint i, uint N)
-{
-    return vec2(float(i) / float(N), RadicalInverse_VdC(i));
 }
 
 vec3 ImportanceSampleGGX(vec2 Xi, float a, mat3 OBN)
@@ -94,7 +77,7 @@ vec3 ImportanceSampleGGX(vec2 Xi, float a, mat3 OBN)
 float ComputeMipLevel(float pdf, float cubeResolution)
 {
     float saTexel = 4.0 * M_PI / (6.0 * cubeResolution * cubeResolution);
-    float saSample = 1.0 / (float(SAMPLE_COUNT) * max(pdf, EPSILON));
+    float saSample = 1.0 / (float(uSampleCount) * max(pdf, EPSILON));
     return max(0.0, 0.5 * log2(saSample / saTexel));
 }
 
@@ -129,9 +112,9 @@ void main()
     vec3 prefilteredColor = vec3(0.0);
     float totalWeight = 0.0;
 
-    for (uint i = 0u; i < SAMPLE_COUNT; ++i)
+    for (uint i = 0u; i < uint(uSampleCount); ++i)
     {
-        vec2 Xi = Hammersley(i, SAMPLE_COUNT);
+        vec2 Xi = M_Hammersley(i, uint(uSampleCount));
         vec3 H = ImportanceSampleGGX(Xi, a, OBN);
         vec3 L = normalize(reflect(-V, H));
 

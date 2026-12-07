@@ -781,6 +781,8 @@ bool r3d_shader_load_prepare_cubemap_irradiance(r3d_shader_custom_t* custom)
 
     GET_LOCATION(cubemapIrradiance, uMatProj);
     GET_LOCATION(cubemapIrradiance, uMatView);
+    GET_LOCATION(cubemapIrradiance, uSourceLevel);
+    GET_LOCATION(cubemapIrradiance, uSourceLevelSize);
 
     USE_SHADER(cubemapIrradiance);
     SET_SAMPLER(cubemapIrradiance, uSourceTex, R3D_SHADER_SAMPLER_SOURCE_CUBE_0);
@@ -800,6 +802,7 @@ bool r3d_shader_load_prepare_cubemap_prefilter(r3d_shader_custom_t* custom)
     GET_LOCATION(cubemapPrefilter, uSourceNumLevels);
     GET_LOCATION(cubemapPrefilter, uSourceFaceSize);
     GET_LOCATION(cubemapPrefilter, uRoughness);
+    GET_LOCATION(cubemapPrefilter, uSampleCount);
 
     USE_SHADER(cubemapPrefilter);
     SET_SAMPLER(cubemapPrefilter, uSourceTex, R3D_SHADER_SAMPLER_SOURCE_CUBE_0);

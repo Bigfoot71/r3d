@@ -273,6 +273,7 @@ R3D_Cubemap load_cubemap_from_panorama(Image image, int size)
         R3D_GEOMETRY_CUBE();
     }
 
+    r3d_shader_invalidate_cache();
     glBindVertexArray(0);
 
     r3d_framebuffer_restore_state();

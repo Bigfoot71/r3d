@@ -1706,8 +1706,10 @@ void pass_scene_probes(void)
         {
         case R3D_PROBE_ILLUMINATION:
             {
+                r3d_env_probe_capture_gen_mipmaps(job->probeType);
                 GLuint captureTex = r3d_env_probe_capture_get(job->probeType);
-                r3d_pass_prepare_irradiance(job->layer, captureTex);
+                int captureSize   = r3d_env_probe_capture_size(job->probeType);
+                r3d_pass_prepare_irradiance(job->layer, captureTex, captureSize);
             }
             break;
 

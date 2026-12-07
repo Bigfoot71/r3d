@@ -44,6 +44,8 @@ static const int R3D_HINT_DEFAULTS[R3D_HINT_COUNT] = {
     [R3D_HINT_SHADOW_OMNI_SIZE]              = 2048,
     [R3D_HINT_IBL_IRRADIANCE_SIZE]           = 32,
     [R3D_HINT_IBL_PREFILTER_SIZE]            = 128,
+    [R3D_HINT_IBL_IRRADIANCE_QUALITY]        = 16,
+    [R3D_HINT_IBL_PREFILTER_SAMPLES]         = 64,
     [R3D_HINT_DEFAULT_VIEWPORT_WIDTH]        = 0,
     [R3D_HINT_DEFAULT_VIEWPORT_HEIGHT]       = 0,
 };
@@ -104,6 +106,12 @@ void R3D_SetHint(R3D_Hint hint, int value)
         break;
     case R3D_HINT_IBL_PREFILTER_SIZE:
         value = R3D_MAX(value, MIN_TEXMAP_SIZE);
+        break;
+    case R3D_HINT_IBL_IRRADIANCE_QUALITY:
+        value = R3D_MAX(value, 1);
+        break;
+    case R3D_HINT_IBL_PREFILTER_SAMPLES:
+        value = R3D_CLAMP(value, 1, 4096);
         break;
     case R3D_HINT_DEFAULT_VIEWPORT_WIDTH:
     case R3D_HINT_DEFAULT_VIEWPORT_HEIGHT:

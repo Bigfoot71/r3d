@@ -19,6 +19,7 @@
 #include "./modules/r3d_framebuffer.h"
 #include "./modules/r3d_pipeline.h"
 #include "./modules/r3d_geometry.h"
+#include "./modules/r3d_shader.h"
 #include "./modules/r3d_env.h"
 
 // ========================================
@@ -78,7 +79,7 @@ R3D_AmbientMap R3D_GenAmbientMap(R3D_Cubemap cubemap, R3D_AmbientFlags flags)
             R3D_TRACELOG(LOG_WARNING, "Failed to reserve irradiance cubemap for ambient map");
             return ambientMap;
         }
-        r3d_pass_prepare_irradiance(irradiance, cubemap.texture);
+        r3d_pass_prepare_irradiance(irradiance, cubemap.texture, cubemap.size);
     }
 
     int prefilter = -1;
@@ -94,6 +95,7 @@ R3D_AmbientMap R3D_GenAmbientMap(R3D_Cubemap cubemap, R3D_AmbientFlags flags)
         r3d_pass_prepare_prefilter(prefilter, cubemap.texture, cubemap.size);
     }
 
+    r3d_shader_invalidate_cache();
     glBindVertexArray(0);
     r3d_framebuffer_restore_state();
     r3d_pipeline_reset();
@@ -126,7 +128,7 @@ void R3D_UpdateAmbientMap(R3D_AmbientMap ambientMap, R3D_Cubemap cubemap)
 
     if (R3D_BIT_ANY(ambientMap.flags, R3D_AMBIENT_ILLUMINATION) && ambientMap.irradiance > 0)
     {
-        r3d_pass_prepare_irradiance((int)ambientMap.irradiance - 1, cubemap.texture);
+        r3d_pass_prepare_irradiance((int)ambientMap.irradiance - 1, cubemap.texture, cubemap.size);
     }
 
     if (R3D_BIT_ANY(ambientMap.flags, R3D_AMBIENT_REFLECTION) && ambientMap.prefilter > 0)
@@ -134,6 +136,7 @@ void R3D_UpdateAmbientMap(R3D_AmbientMap ambientMap, R3D_Cubemap cubemap)
         r3d_pass_prepare_prefilter((int)ambientMap.prefilter - 1, cubemap.texture, cubemap.size);
     }
 
+    r3d_shader_invalidate_cache();
     glBindVertexArray(0);
     r3d_framebuffer_restore_state();
     r3d_pipeline_reset();

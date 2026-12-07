@@ -760,6 +760,8 @@ typedef struct {
     r3d_shader_uniform_mat4_t uMatProj;
     r3d_shader_uniform_mat4_t uMatView;
     r3d_shader_uniform_sampler_t uSourceTex;
+    r3d_shader_uniform_float_t uSourceLevel;
+    r3d_shader_uniform_int_t uSourceLevelSize;
 } r3d_shader_prepare_cubemap_irradiance_t;
 
 typedef struct {
@@ -770,6 +772,7 @@ typedef struct {
     r3d_shader_uniform_float_t uSourceNumLevels;
     r3d_shader_uniform_float_t uSourceFaceSize;
     r3d_shader_uniform_float_t uRoughness;
+    r3d_shader_uniform_int_t uSampleCount;
 } r3d_shader_prepare_cubemap_prefilter_t;
 
 typedef struct {
