@@ -90,7 +90,7 @@ typedef enum R3D_UpscaleMode {
     R3D_UPSCALE_NEAREST,    ///< Nearest-neighbor upscaling: very fast, but produces blocky pixels.
     R3D_UPSCALE_LINEAR,     ///< Bilinear upscaling: very fast, smoother than nearest, but can appear blurry.
     R3D_UPSCALE_BICUBIC,    ///< Bicubic upscaling: slower, smoother, and less blurry than linear.
-    R3D_UPSCALE_LANCZOS     ///< Lanczos-2 upscaling: preserves more fine details, but is the most expensive.
+    R3D_UPSCALE_FSR         ///< AMD FSR 1 (EASU + RCAS): edge adaptive and sharpened, the most expensive.
 } R3D_UpscaleMode;
 
 /**

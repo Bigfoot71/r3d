@@ -1138,8 +1138,15 @@ typedef struct {
 typedef struct {
     GLuint id;
     r3d_shader_uniform_sampler_t uSourceTex;
+    r3d_shader_uniform_vec2_t uOutputSize;
+} r3d_shader_blit_up_fsr_easu_t;
+
+typedef struct {
+    GLuint id;
+    r3d_shader_uniform_sampler_t uSourceTex;
     r3d_shader_uniform_sampler_t uDepthTex;
-} r3d_shader_blit_up_lanczos_t;
+    r3d_shader_uniform_vec2_t uOutputSize;
+} r3d_shader_blit_up_fsr_rcas_t;
 
 typedef struct {
     GLuint id;
@@ -1282,7 +1289,8 @@ extern struct r3d_mod_shader {
         r3d_shader_blit_common_nearest_t commonNearest;
         r3d_shader_blit_common_linear_t commonLinear;
         r3d_shader_blit_up_bicubic_t upBicubic;
-        r3d_shader_blit_up_lanczos_t upLanczos;
+        r3d_shader_blit_up_fsr_easu_t upFsrEasu;
+        r3d_shader_blit_up_fsr_rcas_t upFsrRcas;
         r3d_shader_blit_down_rgss_t downRgss;
         r3d_shader_blit_down_pdss_t downPdss;
     } blit;
@@ -1360,7 +1368,8 @@ bool r3d_shader_load_blit_common_copy(r3d_shader_custom_t* custom);
 bool r3d_shader_load_blit_common_nearest(r3d_shader_custom_t* custom);
 bool r3d_shader_load_blit_common_linear(r3d_shader_custom_t* custom);
 bool r3d_shader_load_blit_up_bicubic(r3d_shader_custom_t* custom);
-bool r3d_shader_load_blit_up_lanczos(r3d_shader_custom_t* custom);
+bool r3d_shader_load_blit_up_fsr_easu(r3d_shader_custom_t* custom);
+bool r3d_shader_load_blit_up_fsr_rcas(r3d_shader_custom_t* custom);
 bool r3d_shader_load_blit_down_rgss(r3d_shader_custom_t* custom);
 bool r3d_shader_load_blit_down_pdss(r3d_shader_custom_t* custom);
 
@@ -1437,7 +1446,8 @@ static const struct r3d_shader_loader {
         r3d_shader_loader_func commonNearest;
         r3d_shader_loader_func commonLinear;
         r3d_shader_loader_func upBicubic;
-        r3d_shader_loader_func upLanczos;
+        r3d_shader_loader_func upFsrEasu;
+        r3d_shader_loader_func upFsrRcas;
         r3d_shader_loader_func downRgss;
         r3d_shader_loader_func downPdss;
     } blit;
@@ -1522,7 +1532,8 @@ static const struct r3d_shader_loader {
         .commonNearest = r3d_shader_load_blit_common_nearest,
         .commonLinear = r3d_shader_load_blit_common_linear,
         .upBicubic = r3d_shader_load_blit_up_bicubic,
-        .upLanczos = r3d_shader_load_blit_up_lanczos,
+        .upFsrEasu = r3d_shader_load_blit_up_fsr_easu,
+        .upFsrRcas = r3d_shader_load_blit_up_fsr_rcas,
         .downRgss = r3d_shader_load_blit_down_rgss,
         .downPdss = r3d_shader_load_blit_down_pdss,
     },

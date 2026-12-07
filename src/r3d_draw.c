@@ -2582,6 +2582,35 @@ static void get_present_rect(int* x, int* y, int* w, int* h)
     *y = targetH - (int)(rect.y + 0.5f) - *h;
 }
 
+/*
+ * FSR 1: EASU upscales into the shared upscale texture, RCAS sharpens it to the screen.
+ */
+static void upscale_fsr(r3d_target_t source, int dstX, int dstY, int dstW, int dstH)
+{
+    Vector2 outputSize = {(float)dstW, (float)dstH};
+
+    r3d_framebuffer_bind(&(r3d_framebuffer_t) {
+        .color = {{.texture = r3d_viewport_upscale_texture(dstW, dstH), .load = R3D_LOAD_OP_DONT_CARE}},
+        .width = dstW, .height = dstH,
+    });
+    r3d_pipeline_apply(&(r3d_pipeline_t) {0});
+
+    R3D_SHADER_USE(blit.upFsrEasu);
+    R3D_SHADER_SET_VEC2(blit.upFsrEasu, uOutputSize, outputSize);
+    R3D_SHADER_BIND_SAMPLER(blit.upFsrEasu, uSourceTex, TARGET(source));
+    R3D_GEOMETRY_SCREEN();
+
+    r3d_framebuffer_bind_external(R3D.screen.id);
+    glViewport(dstX, dstY, dstW, dstH);
+    r3d_pipeline_apply(&(r3d_pipeline_t) {.depth = {.func = GL_ALWAYS, .write = true}});
+
+    R3D_SHADER_USE(blit.upFsrRcas);
+    R3D_SHADER_SET_VEC2(blit.upFsrRcas, uOutputSize, outputSize);
+    R3D_SHADER_BIND_SAMPLER(blit.upFsrRcas, uSourceTex, R3D_MOD_VIEWPORT.upscaleTexture);
+    R3D_SHADER_BIND_SAMPLER(blit.upFsrRcas, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
+    R3D_GEOMETRY_SCREEN();
+}
+
 void blit_to_screen(r3d_target_t source)
 {
     if (TARGET_IF_EXISTS(source) == 0) return;
@@ -2623,11 +2652,8 @@ void blit_to_screen(r3d_target_t source)
             R3D_SHADER_BIND_SAMPLER(blit.upBicubic, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
             R3D_GEOMETRY_SCREEN();
             break;
-        case R3D_UPSCALE_LANCZOS:
-            R3D_SHADER_USE(blit.upLanczos);
-            R3D_SHADER_BIND_SAMPLER(blit.upLanczos, uSourceTex, TARGET(source));
-            R3D_SHADER_BIND_SAMPLER(blit.upLanczos, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
-            R3D_GEOMETRY_SCREEN();
+        case R3D_UPSCALE_FSR:
+            upscale_fsr(source, dstX, dstY, dstW, dstH);
             break;
         default:
             break;

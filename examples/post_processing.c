@@ -155,7 +155,7 @@ int main(void)
                 UI_Section("Output");
                 UI_Combo("Anti-aliasing", &aaMode, "None;FXAA;SMAA");
                 UI_Slider("Render scale", &renderScale, 0.25f, 1.0f);
-                UI_Combo("Upscale", &upscale, "Nearest;Linear;Bicubic;Lanczos");
+                UI_Combo("Upscale", &upscale, "Nearest;Linear;Bicubic;FSR");
             UI_End();
 
         EndDrawing();
