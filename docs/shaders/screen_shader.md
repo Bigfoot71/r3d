@@ -237,6 +237,39 @@ void fragment() {
 }
 ```
 
+### Albedo Sampling
+
+Returns the linear albedo of the surface.
+
+```glsl
+vec3 FetchAlbedo(ivec2 pixCoord);
+vec3 SampleAlbedo(vec2 texCoord);
+```
+
+### Material Sampling
+
+Returns the material properties of the surface: occlusion (`x`), roughness (`y`), metalness (`z`) and specular (`w`).
+
+```glsl
+vec4 FetchORM(ivec2 pixCoord);
+vec4 SampleORM(vec2 texCoord);
+```
+
+**Example:**
+```glsl
+void fragment() {
+    vec3 color = SampleColor(TEXCOORD).rgb;
+
+    // Highlights metallic surfaces in gold
+    float metalness = SampleORM(TEXCOORD).z;
+    vec3 gold = SampleAlbedo(TEXCOORD) * vec3(1.0, 0.8, 0.3);
+
+    COLOR = vec4(mix(color, gold, metalness * 0.5), 1.0);
+}
+```
+
+Albedo, normals and material properties are written by opaque surfaces and decals only, they are zero on the background, and blended surfaces do not write them.
+
 ### Fetch vs Sample
 
 - **`Fetch`**: Uses integer pixel coordinates, no filtering, faster
@@ -246,6 +279,8 @@ void fragment() {
 - **`Sample`**: Uses normalized coordinates, bilinear filtering, smoother
   - Best for: Smooth effects, interpolated values
   - Use with: `TEXCOORD`
+
+Only the color and the screen buffers are filtered, the `Sample` functions of depth, normals, albedo and material properties read the nearest pixel, these data cannot be interpolated between surfaces.
 
 The `Fetch` functions of the scene take pixel coordinates at the render resolution. In a pass writing a [buffer](#screen-buffers) of lower resolution, `PIXCOORD` is in pixels of that buffer, use the `Sample` functions with `TEXCOORD` instead.
 
@@ -646,8 +681,8 @@ uniform <type> <name>[N];       // Optional: uniform arrays, N being an integer 
 
 void fragment() {               // Required: fragment stage
     // Read: TEXCOORD, PIXCOORD, RESOLUTION, TEXEL_SIZE, ASPECT
-    // Sample: SampleColor(), SampleDepth(), SamplePosition(), SampleNormal()
-    // Fetch: FetchColor(), FetchDepth(), FetchPosition(), FetchNormal()
+    // Sample: SampleColor(), SampleAlbedo(), SampleORM(), SampleDepth(), SamplePosition(), SampleNormal()
+    // Fetch: FetchColor(), FetchAlbedo(), FetchORM(), FetchDepth(), FetchPosition(), FetchNormal()
     // Write: COLOR
 }
 ```
@@ -670,6 +705,14 @@ vec4 COLOR;         // Final pixel color
 // Color
 vec4 FetchColor(ivec2 pixCoord);
 vec4 SampleColor(vec2 texCoord);
+
+// Albedo (linear)
+vec3 FetchAlbedo(ivec2 pixCoord);
+vec3 SampleAlbedo(vec2 texCoord);
+
+// Material properties (occlusion, roughness, metalness, specular)
+vec4 FetchORM(ivec2 pixCoord);
+vec4 SampleORM(vec2 texCoord);
 
 // Depth (linear, near to far)
 float FetchDepth(ivec2 pixCoord);

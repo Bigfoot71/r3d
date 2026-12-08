@@ -49,6 +49,19 @@ Texture2D R3D_GetNormalTexture(void)
     return texture;
 }
 
+Texture2D R3D_GetBufferAlbedo(const R3D_Viewport* viewport)
+{
+    viewport = R3D_VIEWPORT(viewport);
+
+    Texture2D texture = {0};
+    texture.id = r3d_viewport_target_if_exists(viewport, R3D_TARGET_ALBEDO);
+    texture.width = viewport->capacityWidth;
+    texture.height = viewport->capacityHeight;
+    texture.mipmaps = 1;
+    texture.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+    return texture;
+}
+
 Texture2D R3D_GetBufferNormal(const R3D_Viewport* viewport)
 {
     viewport = R3D_VIEWPORT(viewport);
@@ -59,6 +72,19 @@ Texture2D R3D_GetBufferNormal(const R3D_Viewport* viewport)
     texture.height = viewport->capacityHeight;
     texture.mipmaps = 1;
     texture.format = PIXELFORMAT_UNCOMPRESSED_R32;
+    return texture;
+}
+
+Texture2D R3D_GetBufferORM(const R3D_Viewport* viewport)
+{
+    viewport = R3D_VIEWPORT(viewport);
+
+    Texture2D texture = {0};
+    texture.id = r3d_viewport_target_if_exists(viewport, R3D_TARGET_ORM);
+    texture.width = viewport->capacityWidth;
+    texture.height = viewport->capacityHeight;
+    texture.mipmaps = 1;
+    texture.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
     return texture;
 }
 

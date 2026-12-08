@@ -2506,7 +2506,9 @@ r3d_target_t pass_post_screen(R3D_ScreenShaderStage stage, r3d_target_t sceneTar
         R3D_SHADER_USE_CUSTOM(shader, post.screen);
 
         R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uSceneTex, TARGET(sceneSource));
+        R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uAlbedoTex, TARGET(R3D_TARGET_ALBEDO));
         R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uNormalTex, TARGET(R3D_TARGET_NORMAL));
+        R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uOrmTex, TARGET(R3D_TARGET_ORM));
         R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uDepthTex, TARGET(R3D_TARGET_DEPTH));
         R3D_SHADER_SET_VEC2_CUSTOM(shader, post.screen, uPassSize, passSize);
 

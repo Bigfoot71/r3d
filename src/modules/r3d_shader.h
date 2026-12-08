@@ -1088,7 +1088,9 @@ typedef struct {
 typedef struct {
     GLuint id;
     r3d_shader_uniform_sampler_t uSceneTex;
+    r3d_shader_uniform_sampler_t uAlbedoTex;
     r3d_shader_uniform_sampler_t uNormalTex;
+    r3d_shader_uniform_sampler_t uOrmTex;
     r3d_shader_uniform_sampler_t uDepthTex;
     r3d_shader_uniform_vec2_t uPassSize;
 } r3d_shader_post_screen_t;

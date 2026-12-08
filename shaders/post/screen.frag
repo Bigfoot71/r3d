@@ -32,7 +32,9 @@ out vec4 FragColor;
 // ================================
 
 uniform sampler2D uSceneTex;
+uniform sampler2D uAlbedoTex;
 uniform sampler2D uNormalTex;
+uniform sampler2D uOrmTex;
 uniform sampler2D uDepthTex;
 
 uniform vec2 uPassSize;     //< Size of the written region, scene or buffer
@@ -81,6 +83,26 @@ vec4 FetchColor(ivec2 pixCoord)
 vec4 SampleColor(vec2 texCoord)
 {
     return textureLod(uSceneTex, F_TexCoordClamped(uSceneTex, texCoord), 0.0);
+}
+
+vec3 FetchAlbedo(ivec2 pixCoord)
+{
+    return texelFetch(uAlbedoTex, pixCoord, 0).rgb;
+}
+
+vec3 SampleAlbedo(vec2 texCoord)
+{
+    return textureLod(uAlbedoTex, F_TexCoordClamped(uAlbedoTex, texCoord), 0.0).rgb;
+}
+
+vec4 FetchORM(ivec2 pixCoord)
+{
+    return texelFetch(uOrmTex, pixCoord, 0);
+}
+
+vec4 SampleORM(vec2 texCoord)
+{
+    return textureLod(uOrmTex, F_TexCoordClamped(uOrmTex, texCoord), 0.0);
 }
 
 float FetchDepth(ivec2 pixCoord)
