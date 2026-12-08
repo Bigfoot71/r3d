@@ -234,6 +234,11 @@ static GLuint alloc_screen_buffer_texture(const R3D_Viewport* viewport, const R3
 {
     const target_desc_t* desc = &SCREEN_BUFFER_FORMATS[buffer->format];
     bool mipmaps = (buffer->flags & R3D_SCREEN_BUFFER_MIPMAPS) != 0;
+    bool nearest = (buffer->flags & R3D_SCREEN_BUFFER_NEAREST) != 0;
+
+    GLenum magFilter = nearest ? GL_NEAREST : GL_LINEAR;
+    GLenum minFilter = magFilter;
+    if (mipmaps) minFilter = nearest ? GL_NEAREST_MIPMAP_NEAREST : GL_LINEAR_MIPMAP_LINEAR;
 
     int w = 0, h = 0;
     screen_buffer_size(buffer, viewport->capacityWidth, viewport->capacityHeight, &w, &h);
@@ -251,8 +256,8 @@ static GLuint alloc_screen_buffer_texture(const R3D_Viewport* viewport, const R3
 
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels - 1);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mipmaps ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, minFilter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, magFilter);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glBindTexture(GL_TEXTURE_2D, 0);

@@ -85,6 +85,7 @@ typedef enum R3D_ScreenBufferFormat {
  */
 typedef enum R3D_ScreenBufferFlags {
     R3D_SCREEN_BUFFER_MIPMAPS = 1 << 0,     ///< Mipmaps generated after each write, readable with SampleBufferLod().
+    R3D_SCREEN_BUFFER_NEAREST = 1 << 1,     ///< Nearest filtering instead of linear, the nearest level too with mipmaps.
 } R3D_ScreenBufferFlags;
 
 // ========================================

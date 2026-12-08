@@ -492,6 +492,7 @@ void R3D_UnloadScreenBuffer(R3D_ScreenBuffer* buffer);
 
 Flags:
 - `R3D_SCREEN_BUFFER_MIPMAPS`: mipmaps are generated after each write, readable with `SampleBufferLod()`
+- `R3D_SCREEN_BUFFER_NEAREST`: nearest filtering instead of linear, for data that must not be interpolated (masks, identifiers) or pixelated effects. With mipmaps the nearest level is read too
 
 A buffer is only a description, each viewport allocates its own texture, at its capacity, the first time a pass uses the buffer in this viewport. The same buffer can be used by several viewports, they never share content.
 
@@ -513,7 +514,7 @@ void R3D_SetScreenShaderBuffer(R3D_ScreenShader* shader, const char* name, R3D_S
 In GLSL, a buffer is read with these helpers, they handle the rendered region and the resolution of the buffer:
 
 ```glsl
-vec4 SampleBuffer(sampler2D buffer, vec2 texCoord);                 // Bilinear, screen coordinates [0..1]
+vec4 SampleBuffer(sampler2D buffer, vec2 texCoord);                 // Filtered, screen coordinates [0..1]
 vec4 SampleBufferLod(sampler2D buffer, vec2 texCoord, float lod);   // Needs R3D_SCREEN_BUFFER_MIPMAPS
 vec4 FetchBuffer(sampler2D buffer, ivec2 pixCoord);                 // In pixels of the buffer, clamped
 vec2 BufferSize(sampler2D buffer);                                  // Size in pixels
