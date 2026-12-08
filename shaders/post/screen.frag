@@ -32,8 +32,12 @@ out vec4 FragColor;
 // ================================
 
 uniform sampler2D uSceneTex;
+uniform sampler2D uAlbedoTex;
 uniform sampler2D uNormalTex;
+uniform sampler2D uOrmTex;
 uniform sampler2D uDepthTex;
+
+uniform vec2 uPassSize;     //< Size of the written region, scene or buffer
 
 // ================================
 // Built-In: Constants
@@ -48,8 +52,8 @@ uniform sampler2D uDepthTex;
 #define PROJECTION_MODE         uView.projMode
 #define NEAR_PLANE              uView.near
 #define FAR_PLANE               uView.far
-#define RESOLUTION              uFrame.screenSize
-#define TEXEL_SIZE              uFrame.texelSize
+#define RESOLUTION              uPassSize
+#define TEXEL_SIZE              (1.0 / uPassSize)
 #define ASPECT                  uView.aspect
 
 // ================================
@@ -60,6 +64,7 @@ vec2 TEXCOORD = vec2(0.0);
 ivec2 PIXCOORD = ivec2(0);
 int FRAME_INDEX = 0;
 float TIME = 0.0;
+float DELTA_TIME = 0.0;
 
 // ================================
 // Built-In: Output Variables
@@ -79,6 +84,26 @@ vec4 FetchColor(ivec2 pixCoord)
 vec4 SampleColor(vec2 texCoord)
 {
     return textureLod(uSceneTex, F_TexCoordClamped(uSceneTex, texCoord), 0.0);
+}
+
+vec3 FetchAlbedo(ivec2 pixCoord)
+{
+    return texelFetch(uAlbedoTex, pixCoord, 0).rgb;
+}
+
+vec3 SampleAlbedo(vec2 texCoord)
+{
+    return textureLod(uAlbedoTex, F_TexCoordClamped(uAlbedoTex, texCoord), 0.0).rgb;
+}
+
+vec4 FetchORM(ivec2 pixCoord)
+{
+    return texelFetch(uOrmTex, pixCoord, 0);
+}
+
+vec4 SampleORM(vec2 texCoord)
+{
+    return textureLod(uOrmTex, F_TexCoordClamped(uOrmTex, texCoord), 0.0);
 }
 
 float FetchDepth(ivec2 pixCoord)
@@ -103,6 +128,21 @@ float SampleDepth01(vec2 texCoord)
     return clamp((z - uView.near) / (uView.far - uView.near), 0.0, 1.0);
 }
 
+bool IsSky(float depth)
+{
+    return depth >= uView.far;
+}
+
+bool IsSky(ivec2 pixCoord)
+{
+    return IsSky(FetchDepth(pixCoord));
+}
+
+bool IsSky(vec2 texCoord)
+{
+    return IsSky(SampleDepth(texCoord));
+}
+
 vec3 FetchPosition(ivec2 pixCoord)
 {
     return V_GetViewPosition(uDepthTex, pixCoord);
@@ -123,6 +163,32 @@ vec3 SampleNormal(vec2 texCoord)
     return V_GetViewNormal(uNormalTex, texCoord);
 }
 
+vec2 BufferSize(sampler2D buffer)
+{
+    return F_RegionSize(buffer);
+}
+
+vec4 FetchBuffer(sampler2D buffer, ivec2 pixCoord)
+{
+    ivec2 last = ivec2(F_RegionSize(buffer)) - 1;
+    return texelFetch(buffer, clamp(pixCoord, ivec2(0), last), 0);
+}
+
+vec4 SampleBuffer(sampler2D buffer, vec2 texCoord)
+{
+    return textureLod(buffer, F_TexCoordClamped(buffer, texCoord), 0.0);
+}
+
+vec4 SampleBufferLod(sampler2D buffer, vec2 texCoord, float lod)
+{
+    // Clamped to the region of the coarsest level read
+    int level = int(ceil(lod));
+    vec2 size = vec2(textureSize(buffer, level));
+    vec2 uv = F_TexCoord(buffer, texCoord);
+    uv = clamp(uv, 0.5 / size, (F_RegionSize(buffer, level) - 0.5) / size);
+    return textureLod(buffer, uv, lod);
+}
+
 // ================================
 // Main Function
 // ================================
@@ -135,6 +201,7 @@ void main()
     PIXCOORD = ivec2(gl_FragCoord.xy);
     FRAME_INDEX = uFrame.index;
     TIME = uFrame.time;
+    DELTA_TIME = uFrame.deltaTime;
 
     fragment();
 

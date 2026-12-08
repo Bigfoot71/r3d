@@ -12,16 +12,27 @@
 #include <string.h>
 #include <glad.h>
 
+#include "./modules/r3d_viewport.h"
 #include "./modules/r3d_shader.h"
 #include "./common/r3d_rshade.h"
 #include "./common/r3d_helper.h"
+#include "./common/r3d_array.h"
 #include "./r3d_core_state.h"
+
+// ========================================
+// MODULE STATE
+// ========================================
+
+/* Loaded shaders and aliases, to unbind an unloaded buffer */
+static R3D_ARRAY(R3D_ScreenShader*) loadedShaders;
 
 // ========================================
 // INTERNAL FUNCTIONS
 // ========================================
 
 static bool compile_shader(R3D_ScreenShader* shader);
+static void register_shader(R3D_ScreenShader* shader);
+static void unregister_shader(R3D_ScreenShader* shader);
 
 // ========================================
 // PUBLIC API
@@ -57,7 +68,7 @@ R3D_ScreenShader* R3D_LoadScreenShaderFromMemory(const char* code)
         return NULL;
     }
 
-    R3D_ScreenShader* shader = r3d_shader_custom_alloc();
+    R3D_ScreenShader* shader = r3d_shader_custom_alloc(R3D_SHADER_CUSTOM_SCREEN);
     if (!shader)
     {
         R3D_TRACELOG(LOG_ERROR, "Bad alloc during screen shader loading");
@@ -152,22 +163,37 @@ R3D_ScreenShader* R3D_LoadScreenShaderFromMemory(const char* code)
     R3D_TRACELOG(LOG_INFO, "    > Sampler count: %i", samplerCount);
     R3D_TRACELOG(LOG_INFO, "    > Uniform count: %i", shader->program->uniforms.count);
 
+    register_shader(shader);
+
     return shader;
 }
 
 R3D_ScreenShader* R3D_LoadScreenShaderAlias(R3D_ScreenShader* shader)
 {
+    if (shader == NULL)
+    {
+        R3D_TRACELOG(LOG_WARNING, "Cannot create an alias of a NULL screen shader");
+        return NULL;
+    }
+
     R3D_ScreenShader* alias = r3d_shader_custom_clone(shader);
     if (!alias)
     {
         R3D_TRACELOG(LOG_ERROR, "Bad alloc during screen shader alias loading");
         return NULL;
     }
+
+    register_shader(alias);
+
     return alias;
 }
 
 void R3D_UnloadScreenShader(R3D_ScreenShader* shader)
 {
+    if (shader == NULL) return;
+
+    unregister_shader(shader);
+    r3d_viewport_remove_screen_shader(shader);
     r3d_shader_custom_free(shader);
 }
 
@@ -199,34 +225,112 @@ void R3D_SetScreenShaderSampler(R3D_ScreenShader* shader, const char* name, Text
     }
 }
 
-void R3D_SetScreenShaderChain(R3D_ScreenShaderStage stage, R3D_ScreenShader** shaders, int count)
+void R3D_SetScreenShaderChain(R3D_Viewport* viewport, R3D_ScreenShaderStage stage, R3D_ScreenShader** shaders, int count)
 {
     if (stage < 0 || stage >= R3D_SCREEN_SHADER_STAGE_COUNT)
     {
         R3D_TRACELOG(LOG_WARNING, "Invalid screen shader stage: %d", stage);
+        return;
     }
 
-    size_t maxChain = R3D_ARRAY_SIZE(R3D.screenShaders[stage]);
+    viewport = R3D_VIEWPORT(viewport);
+    R3D_ARRAY_RESIZE(viewport->screenShaders[stage], 0);
+    if (shaders == NULL || count <= 0) return;
 
-    if (count > (int)maxChain)
-    {
-        R3D_TRACELOG(
-            LOG_WARNING,
-            "Too many screen shaders provided for chain: %d / %zu",
-            count,
-            maxChain
-        );
-
-        count = (int)maxChain;
-    }
-
-    memset(R3D.screenShaders[stage], 0, sizeof(R3D.screenShaders[stage]));
-    if (shaders == NULL) return;
-
+    R3D_ARRAY_RESERVE(viewport->screenShaders[stage], count);
     for (int i = 0; i < count; i++)
     {
-        R3D.screenShaders[stage][i] = shaders[i];
+        if (shaders[i] != NULL)
+        {
+            R3D_ARRAY_PUSH(viewport->screenShaders[stage], shaders[i]);
+        }
     }
+}
+
+void R3D_SetScreenShaderOutput(R3D_ScreenShader* shader, R3D_ScreenBuffer* buffer)
+{
+    if (!shader)
+    {
+        R3D_TRACELOG(LOG_WARNING, "Cannot set the output of a NULL screen shader");
+        return;
+    }
+
+    shader->data.output = buffer;
+}
+
+void R3D_SetScreenShaderBuffer(R3D_ScreenShader* shader, const char* name, R3D_ScreenBuffer* buffer)
+{
+    if (!shader)
+    {
+        R3D_TRACELOG(LOG_WARNING, "Cannot set buffer '%s' on NULL screen shader", name);
+        return;
+    }
+
+    for (int i = 0; i < R3D_MAX_SHADER_SAMPLERS && shader->data.samplers[i].name[0] != '\0'; i++)
+    {
+        r3d_rshade_sampler_t* sampler = &shader->data.samplers[i];
+        if (strcmp(sampler->name, name) != 0) continue;
+
+        if (sampler->target != GL_TEXTURE_2D)
+        {
+            R3D_TRACELOG(LOG_WARNING, "Failed to set buffer '%s'; A screen buffer needs a sampler2D", name);
+            return;
+        }
+
+        sampler->buffer = buffer;
+        sampler->texture = 0;
+        return;
+    }
+
+    R3D_TRACELOG(LOG_WARNING, "Failed to set buffer '%s'; Sampler not found", name);
+}
+
+R3D_ScreenBuffer* R3D_LoadScreenBuffer(R3D_ScreenBufferScale scale, R3D_ScreenBufferFormat format, unsigned int flags)
+{
+    if (scale < R3D_SCREEN_BUFFER_SCALE_FULL || scale > R3D_SCREEN_BUFFER_SCALE_EIGHTH)
+    {
+        R3D_TRACELOG(LOG_ERROR, "Failed to load screen buffer; Invalid scale: %d", scale);
+        return NULL;
+    }
+
+    if (format < R3D_SCREEN_BUFFER_FORMAT_RGBA16F || format > R3D_SCREEN_BUFFER_FORMAT_R8)
+    {
+        R3D_TRACELOG(LOG_ERROR, "Failed to load screen buffer; Invalid format: %d", format);
+        return NULL;
+    }
+
+    R3D_ScreenBuffer* buffer = r3d_zalloc(sizeof(*buffer));
+    if (!buffer)
+    {
+        R3D_TRACELOG(LOG_ERROR, "Bad alloc during screen buffer loading");
+        return NULL;
+    }
+
+    buffer->scale = scale;
+    buffer->format = format;
+    buffer->flags = flags;
+
+    return buffer;
+}
+
+void R3D_UnloadScreenBuffer(R3D_ScreenBuffer* buffer)
+{
+    if (buffer == NULL) return;
+
+    // Unbinds it from the shaders, as output and as input
+    R3D_ARRAY_FOR_EACH(loadedShaders, R3D_ScreenShader*, it)
+    {
+        R3D_ScreenShader* shader = *it;
+        if (shader->data.output == buffer) shader->data.output = NULL;
+
+        for (int i = 0; i < R3D_MAX_SHADER_SAMPLERS; i++)
+        {
+            if (shader->data.samplers[i].buffer == buffer) shader->data.samplers[i].buffer = NULL;
+        }
+    }
+
+    r3d_viewport_remove_screen_buffer(buffer);
+    r3d_free(buffer);
 }
 
 // ========================================
@@ -241,4 +345,22 @@ bool compile_shader(R3D_ScreenShader* shader)
         R3D_TRACELOG(LOG_ERROR, "Failed to compile screen shader");
     }
     return ok;
+}
+
+void register_shader(R3D_ScreenShader* shader)
+{
+    R3D_ARRAY_PUSH(loadedShaders, shader);
+}
+
+void unregister_shader(R3D_ScreenShader* shader)
+{
+    size_t kept = 0;
+    R3D_ARRAY_FOR_EACH(loadedShaders, R3D_ScreenShader*, it)
+    {
+        if (*it != shader) loadedShaders.data[kept++] = *it;
+    }
+    loadedShaders.count = kept;
+
+    // Nothing left behind once everything is unloaded
+    if (loadedShaders.count == 0) R3D_ARRAY_FREE(loadedShaders);
 }

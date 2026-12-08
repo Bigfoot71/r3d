@@ -50,6 +50,7 @@ typedef struct {
     char name[R3D_RSHADE_MAX_VAR_NAME_LENGTH];
     GLenum target;
     GLuint texture;
+    struct R3D_ScreenBuffer* buffer;    //< Screen buffer read instead of 'texture', screen shaders only
 } r3d_rshade_sampler_t;
 
 typedef struct {
@@ -565,6 +566,7 @@ static inline bool r3d_rshade_parse_uniform(const char** ptr,
         r3d_string_copy(s->name, sizeof(s->name), name, nameLen);
         s->target = samplerTarget;
         s->texture = 0;
+        s->buffer = NULL;
 
         r3d_rshade_skip_to_semicolon(ptr);
         return true;

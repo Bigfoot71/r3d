@@ -9,12 +9,14 @@
 #ifndef R3D_MODULE_VIEWPORT_H
 #define R3D_MODULE_VIEWPORT_H
 
+#include <r3d/r3d_screen_shader.h>
 #include <r3d/r3d_environment.h>
 #include <r3d/r3d_viewport.h>
 #include <raylib.h>
 #include <stdint.h>
 #include <glad.h>
 
+#include "../common/r3d_array.h"
 #include "./r3d_framebuffer.h"
 
 // ========================================
@@ -101,12 +103,35 @@ typedef struct {
 } r3d_target_pass_t;
 
 // ========================================
+// SCREEN BUFFERS
+// ========================================
+
+/* Description of a screen buffer, each viewport owns its textures */
+struct R3D_ScreenBuffer {
+    R3D_ScreenBufferScale scale;
+    R3D_ScreenBufferFormat format;
+    unsigned int flags;
+};
+
+/* Textures of a screen buffer in a viewport */
+typedef struct {
+    const R3D_ScreenBuffer* buffer;
+    GLuint textures[2];             //< The second one is allocated when a pass reads the buffer it writes
+    int current;                    //< Index of the texture holding the content
+    int renderWidth, renderHeight;  //< Render size of the content, reset to zero when it changes
+} r3d_viewport_screen_buffer_t;
+
+// ========================================
 // VIEWPORT
 // ========================================
 
 struct R3D_Viewport {
     R3D_ViewportSettings settings;      //< Presentation settings
     R3D_Environment environment;        //< Background, lighting and effects
+    R3D_ARRAY(R3D_ScreenShader*)        //< Screen shader chain of each stage, without NULL entries
+        screenShaders[R3D_SCREEN_SHADER_STAGE_COUNT];
+    R3D_ARRAY(r3d_viewport_screen_buffer_t) //< Screen buffers used by this viewport
+        screenBuffers;
     GLuint targets[R3D_TARGET_COUNT];   //< Target textures, 0 until first use
     uint8_t readBase[R3D_TARGET_COUNT]; //< First sampled level of each target
     uint8_t readMax[R3D_TARGET_COUNT];  //< Last sampled level of each target
@@ -146,6 +171,15 @@ R3D_Viewport* r3d_viewport_create(int capacityWidth, int capacityHeight);
 /* Destroys a viewport and its targets */
 void r3d_viewport_destroy(R3D_Viewport* viewport);
 
+/* Seconds since the last render of a viewport, 0 if it was never rendered */
+float r3d_viewport_delta_time(const R3D_Viewport* viewport);
+
+/* Removes a screen shader from the chains of all viewports */
+void r3d_viewport_remove_screen_shader(const R3D_ScreenShader* shader);
+
+/* Releases the textures of a screen buffer in all viewports */
+void r3d_viewport_remove_screen_buffer(const R3D_ScreenBuffer* buffer);
+
 // ========================================
 // TARGET FUNCTIONS
 // ========================================
@@ -179,5 +213,25 @@ void r3d_viewport_bind_targets(R3D_Viewport* viewport, const r3d_target_pass_t* 
 
 /* Returns the shared upscale texture (RGB10_A2), grown to at least the given size */
 GLuint r3d_viewport_upscale_texture(int width, int height);
+
+// ========================================
+// SCREEN BUFFER FUNCTIONS
+// ========================================
+
+/*
+ * Returns the index of a screen buffer in 'viewport->screenBuffers', created on first use.
+ * Its current texture is allocated, and reset to zero if the render size changed.
+ * An index is returned because the array can grow.
+ */
+int r3d_viewport_screen_buffer(R3D_Viewport* viewport, const R3D_ScreenBuffer* buffer);
+
+/* Size of the rendered region of a screen buffer */
+void r3d_viewport_screen_buffer_size(const R3D_Viewport* viewport, const R3D_ScreenBuffer* buffer, int* w, int* h);
+
+/* Binds a screen buffer for writing, into its other texture with 'pingPong', returns the written texture index */
+int r3d_viewport_screen_buffer_bind(R3D_Viewport* viewport, int index, bool pingPong);
+
+/* Makes the written texture the current one and generates its mipmaps if requested */
+void r3d_viewport_screen_buffer_commit(R3D_Viewport* viewport, int index, int written);
 
 #endif // R3D_MODULE_VIEWPORT_H

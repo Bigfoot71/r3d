@@ -77,7 +77,7 @@ R3D_SurfaceShader* R3D_LoadSurfaceShaderFromMemory(const char* code)
         return NULL;
     }
 
-    R3D_SurfaceShader* shader = r3d_shader_custom_alloc();
+    R3D_SurfaceShader* shader = r3d_shader_custom_alloc(R3D_SHADER_CUSTOM_SURFACE);
     if (!shader)
     {
         R3D_TRACELOG(LOG_ERROR, "Bad alloc during surface shader loading");

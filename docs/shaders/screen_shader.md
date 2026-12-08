@@ -10,7 +10,9 @@ Unlike surface shaders, they operate on the final image rather than individual o
 - [Built-in Variables](#built-in-variables)
 - [Helper Functions](#helper-functions)
 - [Uniforms](#uniforms)
+- [Stages](#stages)
 - [Shader Chains](#shader-chains)
+- [Screen Buffers](#screen-buffers)
 - [Best Practices](#best-practices)
 - [Quick Reference](#quick-reference)
 
@@ -18,7 +20,9 @@ Unlike surface shaders, they operate on the final image rather than individual o
 
 ## Overview
 
-Screen shaders process the entire rendered frame as a 2D image. They run after all 3D rendering is complete and can read from depth, color, and geometry buffers to create post-processing effects.
+Screen shaders process the entire rendered frame as a 2D image. They run after all 3D rendering is complete, at one of the [stages](#stages) of the post-processing, and can read from depth, color, and geometry buffers to create post-processing effects.
+
+They run at the render resolution of the viewport, before the upscaling to the output.
 
 ### Basic Example
 
@@ -38,7 +42,10 @@ R3D_ScreenShader* shader = R3D_LoadScreenShader("vignette.glsl");
 const char* code = "void fragment() { COLOR = vec4(1.0 - SampleColor(TEXCOORD).rgb, 1.0); }";
 R3D_ScreenShader* shader = R3D_LoadScreenShaderFromMemory(code);
 
-// Don't forget to unload when done
+// Run it at the output stage of the default viewport
+R3D_SetScreenShaderChain(NULL, R3D_SCREEN_SHADER_STAGE_OUTPUT, &shader, 1);
+
+// Don't forget to unload when done, this also removes it from the chains
 R3D_UnloadScreenShader(shader);
 ```
 
@@ -82,13 +89,14 @@ Screen shaders provide built-in variables for screen-space operations:
 | `PROJECTION_MODE` | `int` | Projection mode (same as raylib's projection type) (read-only) |
 | `NEAR_PLANE` | `float` | Near clipping plane distance (read-only) |
 | `FAR_PLANE` | `float` | Far clipping plane distance (read-only) |
-| `RESOLUTION` | `vec2` | Render resolution in pixels (read-only) |
-| `TEXEL_SIZE` | `vec2` | Size of one texel (1.0 / RESOLUTION) (read-only) |
+| `RESOLUTION` | `vec2` | Resolution of the pass in pixels, the render resolution or the size of the [output buffer](#screen-buffers) (read-only) |
+| `TEXEL_SIZE` | `vec2` | Size of one texel of the pass (1.0 / RESOLUTION) (read-only) |
 | `ASPECT` | `float` | Screen aspect ratio (read-only) |
 | `TEXCOORD` | `vec2` | Normalized texture coordinates (0.0 to 1.0) |
-| `PIXCOORD` | `ivec2` | Integer pixel coordinates (0 to resolution-1) |
-| `FRAME_INDEX` | `int` | Index incremented at each frame |
+| `PIXCOORD` | `ivec2` | Integer pixel coordinates of the pass (0 to RESOLUTION-1) |
+| `FRAME_INDEX` | `int` | Number of frames rendered by the viewport |
 | `TIME` | `float` | Time provided by the raylib's `GetTime()` |
+| `DELTA_TIME` | `float` | Seconds since the last render of the viewport, 0 for its first render |
 | `COLOR` | `vec4` | Output color (write to this) |
 
 ### Usage Examples
@@ -134,8 +142,8 @@ Screen shaders provide convenience functions for accessing frame data. Each func
 ### Color Sampling
 
 ```glsl
-vec3 FetchColor(ivec2 pixCoord);  // Fast, no filtering
-vec3 SampleColor(vec2 texCoord);  // Bilinear filtering
+vec4 FetchColor(ivec2 pixCoord);  // Fast, no filtering
+vec4 SampleColor(vec2 texCoord);  // Bilinear filtering
 ```
 
 **Example:**
@@ -184,6 +192,30 @@ void fragment() {
 }
 ```
 
+### Sky Test
+
+Returns `true` where no opaque surface was rendered, the background (skybox, background color) is visible there.
+
+```glsl
+bool IsSky(float depth);        // From a linear depth already read with FetchDepth() or SampleDepth()
+bool IsSky(ivec2 pixCoord);
+bool IsSky(vec2 texCoord);
+```
+
+**Example:**
+```glsl
+void fragment() {
+    vec3 color = SampleColor(TEXCOORD).rgb;
+
+    // Darkens the background only
+    if (IsSky(TEXCOORD)) color *= 0.5;
+
+    COLOR = vec4(color, 1.0);
+}
+```
+
+Blended surfaces do not count: a pixel covered only by transparent surfaces is still considered as sky.
+
 ### Position Sampling
 
 Returns view-space position (camera-relative coordinates).
@@ -230,6 +262,39 @@ void fragment() {
 }
 ```
 
+### Albedo Sampling
+
+Returns the linear albedo of the surface.
+
+```glsl
+vec3 FetchAlbedo(ivec2 pixCoord);
+vec3 SampleAlbedo(vec2 texCoord);
+```
+
+### Material Sampling
+
+Returns the material properties of the surface: occlusion (`x`), roughness (`y`), metalness (`z`) and specular (`w`).
+
+```glsl
+vec4 FetchORM(ivec2 pixCoord);
+vec4 SampleORM(vec2 texCoord);
+```
+
+**Example:**
+```glsl
+void fragment() {
+    vec3 color = SampleColor(TEXCOORD).rgb;
+
+    // Highlights metallic surfaces in gold
+    float metalness = SampleORM(TEXCOORD).z;
+    vec3 gold = SampleAlbedo(TEXCOORD) * vec3(1.0, 0.8, 0.3);
+
+    COLOR = vec4(mix(color, gold, metalness * 0.5), 1.0);
+}
+```
+
+Albedo, normals and material properties are written by opaque surfaces and decals only, they are zero on the background, and blended surfaces do not write them.
+
 ### Fetch vs Sample
 
 - **`Fetch`**: Uses integer pixel coordinates, no filtering, faster
@@ -239,6 +304,10 @@ void fragment() {
 - **`Sample`**: Uses normalized coordinates, bilinear filtering, smoother
   - Best for: Smooth effects, interpolated values
   - Use with: `TEXCOORD`
+
+Only the color and the screen buffers are filtered, the `Sample` functions of depth, normals, albedo and material properties read the nearest pixel, these data cannot be interpolated between surfaces.
+
+The `Fetch` functions of the scene take pixel coordinates at the render resolution. In a pass writing a [buffer](#screen-buffers) of lower resolution, `PIXCOORD` is in pixels of that buffer, use the `Sample` functions with `TEXCOORD` instead.
 
 ---
 
@@ -314,21 +383,44 @@ R3D_SetScreenShaderSampler(shader, "u_lut", lut);
 
 ---
 
+## Stages
+
+Each screen shader runs at one stage of the post-processing, chosen when it is added to a chain:
+
+| Stage | Runs | Input color |
+|-------|------|-------------|
+| `R3D_SCREEN_SHADER_STAGE_SCENE` | Before the built-in post-processing (DoF, bloom, auto exposure) | Scene-referred HDR linear, before auto exposure |
+| `R3D_SCREEN_SHADER_STAGE_POST` | After the built-in HDR post-processing, before output conversion | Scene-referred HDR linear |
+| `R3D_SCREEN_SHADER_STAGE_OUTPUT` | After tonemapping and output conversion, before anti-aliasing | Display-referred LDR |
+| `R3D_SCREEN_SHADER_STAGE_FINAL` | After anti-aliasing, before the final blit | Final display-referred image |
+
+- **SCENE** is an advanced stage: what is written there affects bloom, auto exposure, and all later passes.
+- **OUTPUT** suits most artistic image effects (color effects, outlines, distortions).
+- **FINAL** suits overlays, grain, scanlines, sharpening, fades, and debug visualization.
+
+---
+
 ## Shader Chains
 
-Screen shaders can be chained, R3D executes them using internal ping-pong buffers, avoiding extra buffers like with a `RenderTexture`.
+Screen shaders are chained, R3D executes them using internal ping-pong buffers, avoiding extra buffers like with a `RenderTexture`.
 
 ### Setting Up a Chain
 
 ```c
-void R3D_SetScreenShaderChain(R3D_ScreenShader** shaders, int count);
+void R3D_SetScreenShaderChain(R3D_Viewport* viewport, R3D_ScreenShaderStage stage, R3D_ScreenShader** shaders, int count);
 ```
 
-- **Maximum shaders:** Defined by `R3D_MAX_SCREEN_SHADERS` (default: 8)
+- Each viewport has its own chain for each stage, `viewport = NULL` sets the chain of the default viewport
+- There is no limit on the number of shaders in a chain
 - Shaders execute in the order specified
 - Each shader receives the output of the previous shader
-- `NULL` entries in the array are safely ignored
-- Passing `shaders = NULL` or `count = 0` disables all screen shaders
+- `NULL` entries in the array are ignored
+- The pointers are copied, the array can be freed after the call
+- Passing `shaders = NULL` or `count = 0` clears the chain of the stage
+- The same shader can be used in several chains, stages, and viewports
+- Unloading a shader removes it from all the chains
+
+To run the same shader several times with different parameters, use aliases (`R3D_LoadScreenShaderAlias`), each alias holds its own uniforms. Aliases must be unloaded before their original shader.
 
 ### Example
 
@@ -338,24 +430,201 @@ R3D_ScreenShader* outline = R3D_LoadScreenShader("outline.glsl");
 R3D_ScreenShader* fisheye = R3D_LoadScreenShader("fisheye.glsl");
 R3D_ScreenShader* grain = R3D_LoadScreenShader("grain.glsl");
 
-// Set up chain
-R3D_ScreenShader* chain[] = {outline, fisheye, grain};
-R3D_SetScreenShaderChain(chain, 3);
+// Set up the chains of the default viewport
+R3D_ScreenShader* chain[] = {outline, fisheye};
+R3D_SetScreenShaderChain(NULL, R3D_SCREEN_SHADER_STAGE_OUTPUT, chain, 2);
+R3D_SetScreenShaderChain(NULL, R3D_SCREEN_SHADER_STAGE_FINAL, &grain, 1);
 
 // Render loop
 while (!WindowShouldClose()) {
-    R3D_Begin();
+    R3D_Begin(camera);
     // ... draw 3D scene ...
     R3D_End(); // Screen shaders execute here
 }
 
-// Disable screen shaders (not mandatory at the end of the program)
-R3D_SetScreenShaderChain(NULL, 0);
+// Disable the output stage effects
+R3D_SetScreenShaderChain(NULL, R3D_SCREEN_SHADER_STAGE_OUTPUT, NULL, 0);
 
-// Cleanup
+// Cleanup, the shaders are removed from the chains
 R3D_UnloadScreenShader(fisheye);
 R3D_UnloadScreenShader(grain);
 R3D_UnloadScreenShader(outline);
+```
+
+### Per Viewport
+
+```c
+R3D_Viewport* minimap = R3D_LoadViewport(256, 256);
+
+// Grain on the main view only, a thermal effect on the minimap
+R3D_SetScreenShaderChain(NULL, R3D_SCREEN_SHADER_STAGE_FINAL, &grain, 1);
+R3D_SetScreenShaderChain(minimap, R3D_SCREEN_SHADER_STAGE_OUTPUT, &thermal, 1);
+```
+
+---
+
+## Screen Buffers
+
+By default, a screen shader writes into the scene. A screen buffer is another render target, a shader can write into it instead, and the next shaders can read it. This allows multi-pass effects, effects at a lower resolution followed by a custom upsampling, or effects using the previous frames.
+
+### Creating a Buffer
+
+```c
+R3D_ScreenBuffer* R3D_LoadScreenBuffer(R3D_ScreenBufferScale scale, R3D_ScreenBufferFormat format, unsigned int flags);
+void R3D_UnloadScreenBuffer(R3D_ScreenBuffer* buffer);
+```
+
+| Scale | Resolution |
+|-------|------------|
+| `R3D_SCREEN_BUFFER_SCALE_FULL` | Render resolution |
+| `R3D_SCREEN_BUFFER_SCALE_HALF` | 1/2 of the render resolution |
+| `R3D_SCREEN_BUFFER_SCALE_QUARTER` | 1/4 of the render resolution |
+| `R3D_SCREEN_BUFFER_SCALE_EIGHTH` | 1/8 of the render resolution |
+
+| Format | Content |
+|--------|---------|
+| `R3D_SCREEN_BUFFER_FORMAT_RGBA16F` | HDR color with alpha |
+| `R3D_SCREEN_BUFFER_FORMAT_RGBA8` | LDR color with alpha |
+| `R3D_SCREEN_BUFFER_FORMAT_R11G11B10F` | Compact HDR color, alpha reads as 1 |
+| `R3D_SCREEN_BUFFER_FORMAT_R16F` | Single channel, e.g. a mask or a distance |
+| `R3D_SCREEN_BUFFER_FORMAT_RG16F` | Two channels, e.g. a vector |
+| `R3D_SCREEN_BUFFER_FORMAT_R8` | Single channel in [0, 1], low precision |
+
+Flags:
+- `R3D_SCREEN_BUFFER_MIPMAPS`: mipmaps are generated after each write, readable with `SampleBufferLod()`
+- `R3D_SCREEN_BUFFER_NEAREST`: nearest filtering instead of linear, for data that must not be interpolated (masks, identifiers) or pixelated effects. With mipmaps the nearest level is read too
+
+A buffer is only a description, each viewport allocates its own texture, at its capacity, the first time a pass uses the buffer in this viewport. The same buffer can be used by several viewports, they never share content.
+
+### Writing and Reading
+
+```c
+// Where the shader writes, NULL = the scene (default)
+void R3D_SetScreenShaderOutput(R3D_ScreenShader* shader, R3D_ScreenBuffer* buffer);
+
+// Binds a buffer to a sampler2D of the shader
+void R3D_SetScreenShaderBuffer(R3D_ScreenShader* shader, const char* name, R3D_ScreenBuffer* buffer);
+```
+
+- A shader writing into a buffer runs at the buffer resolution, and leaves the scene untouched
+- The shaders reading a buffer declare a `sampler2D`, which counts in the `R3D_MAX_SHADER_SAMPLERS` limit
+- The output and the bound buffers belong to the shader instance, an alias can use other buffers
+- `R3D_SetScreenShaderSampler` on the same name replaces the buffer by a texture, and the other way around
+
+In GLSL, a buffer is read with these helpers, they handle the rendered region and the resolution of the buffer:
+
+```glsl
+vec4 SampleBuffer(sampler2D buffer, vec2 texCoord);                 // Filtered, screen coordinates [0..1]
+vec4 SampleBufferLod(sampler2D buffer, vec2 texCoord, float lod);   // Needs R3D_SCREEN_BUFFER_MIPMAPS
+vec4 FetchBuffer(sampler2D buffer, ivec2 pixCoord);                 // In pixels of the buffer, clamped
+vec2 BufferSize(sampler2D buffer);                                  // Size in pixels
+```
+
+`SampleBufferLod` must stay within the mip levels of the buffer.
+
+The coordinates are clamped to the edges. Only the rendered region of a buffer is valid, so there is no hardware repeat, it is done on the coordinates instead:
+
+```glsl
+SampleBuffer(buffer, fract(uv));                        // Repeat
+SampleBuffer(buffer, 1.0 - abs(1.0 - mod(uv, 2.0)));    // Mirror
+```
+
+Unlike a hardware repeat, the filtering does not blend the opposite edges at the seam.
+
+### Content Over Time
+
+- The content is kept until it is written again: reading a buffer before writing it in a frame gives the previous frame
+- A shader reading the buffer it writes gets the content before its pass, this allows iterative passes and accumulation over the frames
+- A buffer starts at zero in each viewport, and is reset to zero when the render size of the viewport changes
+
+### Lifetime
+
+- Unloading a viewport releases its textures
+- Unloading a buffer releases its textures in all viewports, and unbinds it from all shaders: a shader writing it writes into the scene again, a shader reading it reads zero
+
+### Example: Glow at Lower Resolution
+
+```glsl
+// glow_down.glsl, half resolution, keeps the bright parts
+void fragment() {
+    vec3 color = SampleColor(TEXCOORD).rgb;
+    COLOR = vec4(max(color - 1.0, 0.0), 1.0);
+}
+```
+
+```glsl
+// glow_blur.glsl, separable blur, u_dir is (1, 0) or (0, 1)
+uniform sampler2D u_src;
+uniform vec2 u_dir;
+
+void fragment() {
+    vec2 offset = 1.5 * u_dir / BufferSize(u_src);
+    vec3 sum = SampleBuffer(u_src, TEXCOORD).rgb * 0.4;
+    sum += SampleBuffer(u_src, TEXCOORD + offset).rgb * 0.3;
+    sum += SampleBuffer(u_src, TEXCOORD - offset).rgb * 0.3;
+    COLOR = vec4(sum, 1.0);
+}
+```
+
+```glsl
+// glow_comp.glsl, writes into the scene
+uniform sampler2D u_glow;
+
+void fragment() {
+    vec3 glow = SampleBuffer(u_glow, TEXCOORD).rgb;
+    COLOR = vec4(SampleColor(TEXCOORD).rgb + glow, 1.0);
+}
+```
+
+```c
+R3D_ScreenBuffer* half = R3D_LoadScreenBuffer(R3D_SCREEN_BUFFER_SCALE_HALF, R3D_SCREEN_BUFFER_FORMAT_R11G11B10F, 0);
+R3D_ScreenBuffer* quarter = R3D_LoadScreenBuffer(R3D_SCREEN_BUFFER_SCALE_QUARTER, R3D_SCREEN_BUFFER_FORMAT_R11G11B10F, 0);
+
+R3D_ScreenShader* down = R3D_LoadScreenShader("glow_down.glsl");
+R3D_ScreenShader* blurH = R3D_LoadScreenShader("glow_blur.glsl");
+R3D_ScreenShader* blurV = R3D_LoadScreenShaderAlias(blurH);
+R3D_ScreenShader* comp = R3D_LoadScreenShader("glow_comp.glsl");
+
+R3D_SetScreenShaderOutput(down, half);
+
+// Half to quarter, horizontally
+R3D_SetScreenShaderBuffer(blurH, "u_src", half);
+R3D_SetScreenShaderUniform(blurH, "u_dir", &(Vector2){1, 0});
+R3D_SetScreenShaderOutput(blurH, quarter);
+
+// Quarter to quarter, vertically: it reads the content before its pass
+R3D_SetScreenShaderBuffer(blurV, "u_src", quarter);
+R3D_SetScreenShaderUniform(blurV, "u_dir", &(Vector2){0, 1});
+R3D_SetScreenShaderOutput(blurV, quarter);
+
+R3D_SetScreenShaderBuffer(comp, "u_glow", quarter);
+
+R3D_ScreenShader* chain[] = {down, blurH, blurV, comp};
+R3D_SetScreenShaderChain(NULL, R3D_SCREEN_SHADER_STAGE_POST, chain, 4);
+```
+
+### Example: Trails Over Frames
+
+```glsl
+// trails.glsl, writes and reads the same buffer
+uniform sampler2D u_history;
+
+void fragment() {
+    vec3 previous = SampleBuffer(u_history, TEXCOORD).rgb;
+    COLOR = vec4(mix(SampleColor(TEXCOORD).rgb, previous, 0.9), 1.0);
+}
+```
+
+```c
+R3D_ScreenBuffer* history = R3D_LoadScreenBuffer(R3D_SCREEN_BUFFER_SCALE_FULL, R3D_SCREEN_BUFFER_FORMAT_RGBA16F, 0);
+R3D_SetScreenShaderBuffer(trails, "u_history", history);
+R3D_SetScreenShaderOutput(trails, history);
+
+// 'show' copies the history into the scene
+R3D_SetScreenShaderBuffer(show, "u_buffer", history);
+
+R3D_ScreenShader* chain[] = {trails, show};
+R3D_SetScreenShaderChain(NULL, R3D_SCREEN_SHADER_STAGE_POST, chain, 2);
 ```
 
 ---
@@ -417,6 +686,7 @@ void fragment() {
 ```c
 R3D_ScreenShader* R3D_LoadScreenShader(const char* filePath);
 R3D_ScreenShader* R3D_LoadScreenShaderFromMemory(const char* code);
+R3D_ScreenShader* R3D_LoadScreenShaderAlias(R3D_ScreenShader* shader);
 void R3D_UnloadScreenShader(R3D_ScreenShader* shader);
 ```
 
@@ -428,7 +698,15 @@ void R3D_SetScreenShaderSampler(R3D_ScreenShader* shader, const char* name, Text
 
 ### Shader Chain
 ```c
-void R3D_SetScreenShaderChain(R3D_ScreenShader** shaders, int count);
+void R3D_SetScreenShaderChain(R3D_Viewport* viewport, R3D_ScreenShaderStage stage, R3D_ScreenShader** shaders, int count);
+```
+
+### Screen Buffers
+```c
+R3D_ScreenBuffer* R3D_LoadScreenBuffer(R3D_ScreenBufferScale scale, R3D_ScreenBufferFormat format, unsigned int flags);
+void R3D_UnloadScreenBuffer(R3D_ScreenBuffer* buffer);
+void R3D_SetScreenShaderOutput(R3D_ScreenShader* shader, R3D_ScreenBuffer* buffer);
+void R3D_SetScreenShaderBuffer(R3D_ScreenShader* shader, const char* name, R3D_ScreenBuffer* buffer);
 ```
 
 ### Shader Structure
@@ -438,8 +716,8 @@ uniform <type> <name>[N];       // Optional: uniform arrays, N being an integer 
 
 void fragment() {               // Required: fragment stage
     // Read: TEXCOORD, PIXCOORD, RESOLUTION, TEXEL_SIZE, ASPECT
-    // Sample: SampleColor(), SampleDepth(), SamplePosition(), SampleNormal()
-    // Fetch: FetchColor(), FetchDepth(), FetchPosition(), FetchNormal()
+    // Sample: SampleColor(), SampleAlbedo(), SampleORM(), SampleDepth(), SamplePosition(), SampleNormal()
+    // Fetch: FetchColor(), FetchAlbedo(), FetchORM(), FetchDepth(), FetchPosition(), FetchNormal()
     // Write: COLOR
 }
 ```
@@ -449,9 +727,12 @@ void fragment() {               // Required: fragment stage
 // Input (read-only)
 vec2 TEXCOORD;      // Normalized coordinates [0..1]
 ivec2 PIXCOORD;     // Integer pixel coordinates
-vec2 TEXEL_SIZE;    // Size of one pixel (1.0 / RESOLUTION)
-vec2 RESOLUTION;    // Screen resolution
+vec2 TEXEL_SIZE;    // Size of one pixel of the pass (1.0 / RESOLUTION)
+vec2 RESOLUTION;    // Resolution of the pass (render size or output buffer size)
 float ASPECT;       // Screen aspect ratio
+float TIME;         // Time in seconds
+float DELTA_TIME;   // Seconds since the last render of the viewport
+int FRAME_INDEX;    // Number of frames rendered by the viewport
 
 // Output (write)
 vec4 COLOR;         // Final pixel color
@@ -463,6 +744,14 @@ vec4 COLOR;         // Final pixel color
 vec4 FetchColor(ivec2 pixCoord);
 vec4 SampleColor(vec2 texCoord);
 
+// Albedo (linear)
+vec3 FetchAlbedo(ivec2 pixCoord);
+vec3 SampleAlbedo(vec2 texCoord);
+
+// Material properties (occlusion, roughness, metalness, specular)
+vec4 FetchORM(ivec2 pixCoord);
+vec4 SampleORM(vec2 texCoord);
+
 // Depth (linear, near to far)
 float FetchDepth(ivec2 pixCoord);
 float SampleDepth(vec2 texCoord);
@@ -471,6 +760,11 @@ float SampleDepth(vec2 texCoord);
 float FetchDepth01(ivec2 pixCoord);
 float SampleDepth01(vec2 texCoord);
 
+// Sky (no opaque surface)
+bool IsSky(float depth);
+bool IsSky(ivec2 pixCoord);
+bool IsSky(vec2 texCoord);
+
 // Position (view-space)
 vec3 FetchPosition(ivec2 pixCoord);
 vec3 SamplePosition(vec2 texCoord);
@@ -478,4 +772,10 @@ vec3 SamplePosition(vec2 texCoord);
 // Normal (view-space)
 vec3 FetchNormal(ivec2 pixCoord);
 vec3 SampleNormal(vec2 texCoord);
+
+// Screen buffers
+vec4 SampleBuffer(sampler2D buffer, vec2 texCoord);
+vec4 SampleBufferLod(sampler2D buffer, vec2 texCoord, float lod);
+vec4 FetchBuffer(sampler2D buffer, ivec2 pixCoord);
+vec2 BufferSize(sampler2D buffer);
 ```

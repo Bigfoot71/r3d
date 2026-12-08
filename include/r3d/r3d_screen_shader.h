@@ -10,6 +10,7 @@
 #define R3D_SCREEN_SHADER_H
 
 #include "./r3d_platform.h"
+#include "./r3d_viewport.h"
 #include <raylib.h>
 
 /**
@@ -22,6 +23,7 @@
 // ========================================
 
 typedef struct R3D_ShaderCustom R3D_ScreenShader;
+typedef struct R3D_ScreenBuffer R3D_ScreenBuffer;
 
 // ========================================
 // ENUM TYPES
@@ -55,6 +57,36 @@ typedef enum R3D_ScreenShaderStage {
     R3D_SCREEN_SHADER_STAGE_FINAL,  ///< After anti-aliasing, before final blit.
     R3D_SCREEN_SHADER_STAGE_COUNT,  ///< Number of screen shader stages.
 } R3D_ScreenShaderStage;
+
+/**
+ * @brief Resolution of a screen buffer, relative to the render size of the viewport.
+ */
+typedef enum R3D_ScreenBufferScale {
+    R3D_SCREEN_BUFFER_SCALE_FULL,       ///< Render resolution.
+    R3D_SCREEN_BUFFER_SCALE_HALF,       ///< Half of the render resolution.
+    R3D_SCREEN_BUFFER_SCALE_QUARTER,    ///< Quarter of the render resolution.
+    R3D_SCREEN_BUFFER_SCALE_EIGHTH,     ///< Eighth of the render resolution.
+} R3D_ScreenBufferScale;
+
+/**
+ * @brief Pixel format of a screen buffer.
+ */
+typedef enum R3D_ScreenBufferFormat {
+    R3D_SCREEN_BUFFER_FORMAT_RGBA16F,       ///< HDR color with alpha.
+    R3D_SCREEN_BUFFER_FORMAT_RGBA8,         ///< LDR color with alpha.
+    R3D_SCREEN_BUFFER_FORMAT_R11G11B10F,    ///< Compact HDR color, alpha reads as 1.
+    R3D_SCREEN_BUFFER_FORMAT_R16F,          ///< Single channel, e.g. a mask or a distance.
+    R3D_SCREEN_BUFFER_FORMAT_RG16F,         ///< Two channels, e.g. a vector.
+    R3D_SCREEN_BUFFER_FORMAT_R8,            ///< Single channel in [0, 1], low precision.
+} R3D_ScreenBufferFormat;
+
+/**
+ * @brief Options of a screen buffer, combined with a bitwise OR.
+ */
+typedef enum R3D_ScreenBufferFlags {
+    R3D_SCREEN_BUFFER_MIPMAPS = 1 << 0,     ///< Mipmaps generated after each write, readable with SampleBufferLod().
+    R3D_SCREEN_BUFFER_NEAREST = 1 << 1,     ///< Nearest filtering instead of linear, the nearest level too with mipmaps.
+} R3D_ScreenBufferFlags;
 
 // ========================================
 // PUBLIC API
@@ -113,12 +145,14 @@ R3DAPI R3D_ScreenShader* R3D_LoadScreenShaderAlias(R3D_ScreenShader* shader);
 /**
  * @brief Unloads and destroys a screen shader.
  *
+ * The shader is removed from the chains of all viewports.
+ *
  * If the shader owns its program shaders (i.e. it was created with @ref R3D_LoadScreenShader
  * or @ref R3D_LoadScreenShaderFromMemory), they are deleted. Aliases created from this
  * shader via @ref R3D_LoadScreenShaderAlias must be unloaded beforehand, as they
  * share the same programs and will be left with dangling references.
  *
- * @param shader Screen shader to unload.
+ * @param shader Screen shader to unload, ignored if NULL.
  */
 R3DAPI void R3D_UnloadScreenShader(R3D_ScreenShader* shader);
 
@@ -171,23 +205,81 @@ R3DAPI void R3D_SetScreenShaderUniform(R3D_ScreenShader* shader, const char* nam
 R3DAPI void R3D_SetScreenShaderSampler(R3D_ScreenShader* shader, const char* name, Texture texture);
 
 /**
- * @brief Sets the screen shader chain for a given stage.
+ * @brief Sets the screen shader chain of a viewport for a given stage.
  *
- * Screen shaders are executed in the order provided. The maximum number of
- * shaders per stage is `R3D_MAX_SCREEN_SHADERS`; extra entries are ignored
- * and a warning is emitted.
+ * Screen shaders are executed in the order provided, there is no limit
+ * on their number. Each viewport has its own chains.
  *
  * Shader pointers are copied internally, so the original array may be modified
- * or freed after the call. NULL entries are allowed and skipped safely.
+ * or freed after the call. NULL entries are allowed and skipped.
  *
  * Calling this function replaces the previous chain for the selected stage.
  * To clear a stage, pass `shaders = NULL` or `count = 0`.
  *
+ * @param viewport Viewport to configure, NULL for the default one.
  * @param stage Screen shader stage to configure.
  * @param shaders Array of pointers to R3D_ScreenShader objects.
  * @param count Number of shaders in the array.
  */
-R3DAPI void R3D_SetScreenShaderChain(R3D_ScreenShaderStage stage, R3D_ScreenShader** shaders, int count);
+R3DAPI void R3D_SetScreenShaderChain(R3D_Viewport* viewport, R3D_ScreenShaderStage stage, R3D_ScreenShader** shaders, int count);
+
+/**
+ * @brief Sets where a screen shader writes.
+ *
+ * By default (NULL), a screen shader writes into the scene. With a buffer,
+ * it writes into this buffer at the buffer resolution, and leaves the scene
+ * untouched. The written buffer can then be read by the next shaders with
+ * @ref R3D_SetScreenShaderBuffer.
+ *
+ * The output belongs to the shader instance, an alias can write elsewhere.
+ *
+ * @param shader Target screen shader, ignored if NULL.
+ * @param buffer Buffer to write into, NULL for the scene.
+ */
+R3DAPI void R3D_SetScreenShaderOutput(R3D_ScreenShader* shader, R3D_ScreenBuffer* buffer);
+
+/**
+ * @brief Binds a screen buffer to a sampler2D of a screen shader.
+ *
+ * Works like @ref R3D_SetScreenShaderSampler, the sampler reads the buffer
+ * of the viewport being rendered. Use the SampleBuffer() and FetchBuffer()
+ * helpers to read it.
+ *
+ * Reading the buffer the shader writes gives its content before the pass,
+ * e.g. the previous frame, or the previous pass of an iterative blur.
+ *
+ * @param shader Target screen shader, ignored if NULL.
+ * @param name   Name of a sampler2D uniform. Must not be NULL.
+ * @param buffer Buffer to bind, NULL to unbind.
+ */
+R3DAPI void R3D_SetScreenShaderBuffer(R3D_ScreenShader* shader, const char* name, R3D_ScreenBuffer* buffer);
+
+/**
+ * @brief Creates a screen buffer, a render target for screen shaders.
+ *
+ * A buffer is only a description, each viewport allocates its own texture,
+ * at its capacity, the first time a pass uses the buffer in this viewport.
+ *
+ * The content is kept until it is written again: reading a buffer before
+ * writing it in a frame gives the previous frame. It starts at zero, and
+ * is reset to zero when the render size of the viewport changes.
+ *
+ * @param scale  Resolution relative to the render size.
+ * @param format Pixel format.
+ * @param flags  Combination of R3D_ScreenBufferFlags, 0 for none.
+ * @return Pointer to the new buffer, or NULL on failure.
+ */
+R3DAPI R3D_ScreenBuffer* R3D_LoadScreenBuffer(R3D_ScreenBufferScale scale, R3D_ScreenBufferFormat format, unsigned int flags);
+
+/**
+ * @brief Unloads a screen buffer.
+ *
+ * Its textures are released in all viewports, and it is unbound
+ * from all the screen shaders using it as output or input.
+ *
+ * @param buffer Buffer to unload, ignored if NULL.
+ */
+R3DAPI void R3D_UnloadScreenBuffer(R3D_ScreenBuffer* buffer);
 
 #ifdef __cplusplus
 } // extern "C"

@@ -1618,6 +1618,8 @@ bool r3d_shader_load_post_screen(r3d_shader_custom_t* custom)
     SET_UNIFORM_BUFFER(screen, FrameBlock, R3D_SHADER_BLOCK_SLOT_FRAME);
     SET_UNIFORM_BUFFER(screen, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
 
+    GET_LOCATION(screen, uPassSize);
+
     if (strstr(custom->program->userCode, "UserBlock") != NULL)
     {
         SET_UNIFORM_BUFFER(screen, UserBlock, R3D_SHADER_BLOCK_SLOT_USER);
@@ -1625,7 +1627,9 @@ bool r3d_shader_load_post_screen(r3d_shader_custom_t* custom)
 
     USE_SHADER(screen);
     SET_SAMPLER(screen, uSceneTex, R3D_SHADER_SAMPLER_BUFFER_SCENE);
+    SET_SAMPLER(screen, uAlbedoTex, R3D_SHADER_SAMPLER_BUFFER_ALBEDO);
     SET_SAMPLER(screen, uNormalTex, R3D_SHADER_SAMPLER_BUFFER_NORMAL);
+    SET_SAMPLER(screen, uOrmTex, R3D_SHADER_SAMPLER_BUFFER_ORM);
     SET_SAMPLER(screen, uDepthTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH);
 
     set_custom_samplers(screen->id, custom);
@@ -1985,6 +1989,14 @@ void r3d_shader_bind_sampler(r3d_shader_sampler_t sampler, GLuint texture)
     }
 }
 
+void r3d_shader_forget_texture(GLuint texture)
+{
+    for (int i = 0; i < R3D_SHADER_SAMPLER_COUNT; i++)
+    {
+        if (R3D_MOD_SHADER.samplerBindings[i] == texture) R3D_MOD_SHADER.samplerBindings[i] = 0;
+    }
+}
+
 void r3d_shader_set_uniform_block(r3d_shader_block_t block, const void* data, bool orphan)
 {
     R3D_ASSERT(block < R3D_SHADER_BLOCK_COUNT);
@@ -2021,7 +2033,7 @@ void r3d_shader_bind_uniform_block(r3d_shader_block_t block)
     }
 }
 
-r3d_shader_custom_t* r3d_shader_custom_alloc(void)
+r3d_shader_custom_t* r3d_shader_custom_alloc(r3d_shader_custom_kind_t kind)
 {
     size_t programOffset = (sizeof(r3d_shader_custom_t) + alignof(r3d_shader_custom_program_t) - 1) & ~(alignof(r3d_shader_custom_program_t) - 1);
     size_t size = programOffset + sizeof(r3d_shader_custom_program_t);
@@ -2030,6 +2042,7 @@ r3d_shader_custom_t* r3d_shader_custom_alloc(void)
     uintptr_t programAddress = (uintptr_t)shader + programOffset;
 
     shader->program = (r3d_shader_custom_program_t*)programAddress;
+    shader->program->kind = kind;
     shader->programOwner = true;
 
     return shader;
@@ -2043,6 +2056,7 @@ r3d_shader_custom_t* r3d_shader_custom_clone(r3d_shader_custom_t* custom)
     clone->programOwner = false;
 
     memcpy(clone->data.samplers, custom->data.samplers, sizeof(custom->data.samplers));
+    clone->data.output = custom->data.output;
 
     if (custom->data.uniforms.bufferId != 0)
     {
@@ -2077,16 +2091,26 @@ void r3d_shader_custom_free(r3d_shader_custom_t* custom)
         r3d_free(custom->program->uniforms.entries);
         r3d_free(custom->program->uniforms.names);
 
-        DELETE_PROGRAM(custom->program->prepare.cubemapCustomSky.id);
-        DELETE_PROGRAM(custom->program->scene.geometry.id);
-        DELETE_PROGRAM(custom->program->scene.forward.id);
-        DELETE_PROGRAM(custom->program->scene.unlit.id);
-        DELETE_PROGRAM(custom->program->scene.depth.id);
-        DELETE_PROGRAM(custom->program->scene.depthCube.id);
-        DELETE_PROGRAM(custom->program->scene.probeForward.id);
-        DELETE_PROGRAM(custom->program->scene.probeUnlit.id);
-        DELETE_PROGRAM(custom->program->scene.decal.id);
-        DELETE_PROGRAM(custom->program->post.screen.id);
+        // The programs share a union, only the members of this kind are valid
+        switch (custom->program->kind)
+        {
+        case R3D_SHADER_CUSTOM_SKY:
+            DELETE_PROGRAM(custom->program->prepare.cubemapCustomSky.id);
+            break;
+        case R3D_SHADER_CUSTOM_SURFACE:
+            DELETE_PROGRAM(custom->program->scene.geometry.id);
+            DELETE_PROGRAM(custom->program->scene.forward.id);
+            DELETE_PROGRAM(custom->program->scene.unlit.id);
+            DELETE_PROGRAM(custom->program->scene.depth.id);
+            DELETE_PROGRAM(custom->program->scene.depthCube.id);
+            DELETE_PROGRAM(custom->program->scene.probeForward.id);
+            DELETE_PROGRAM(custom->program->scene.probeUnlit.id);
+            DELETE_PROGRAM(custom->program->scene.decal.id);
+            break;
+        case R3D_SHADER_CUSTOM_SCREEN:
+            DELETE_PROGRAM(custom->program->post.screen.id);
+            break;
+        }
     }
 
     r3d_free(custom);
@@ -2172,6 +2196,7 @@ bool r3d_shader_custom_set_sampler(r3d_shader_custom_t* shader, const char* name
         if (strcmp(shader->data.samplers[i].name, name) == 0)
         {
             shader->data.samplers[i].texture = texture.id;
+            shader->data.samplers[i].buffer = NULL;
             return true;
         }
     }
@@ -2204,6 +2229,9 @@ void r3d_shader_custom_bind_samplers(r3d_shader_custom_t* shader)
 
     for (int i = 0; i < R3D_MAX_SHADER_SAMPLERS && shader->data.samplers[i].name[0] != '\0'; i++)
     {
+        // Screen buffers are bound by the screen pass, their texture depends on the viewport
+        if (shader->data.samplers[i].buffer != NULL) continue;
+
         r3d_shader_sampler_t sampler = R3D_SHADER_SAMPLER_CUSTOM_2D;
 
         switch (shader->data.samplers[i].target)

@@ -15,6 +15,7 @@
 #include "../common/r3d_math.h"
 #include "../r3d_core_state.h"
 #include "./r3d_framebuffer.h"
+#include "./r3d_shader.h"
 
 // ========================================
 // MODULE STATE
@@ -97,6 +98,19 @@ static const target_desc_t TARGETS[R3D_TARGET_COUNT] = {
     [R3D_TARGET_LUMINANCE]      = {R16F,       HALF, CHAIN, NEAREST, WHOLE},
     [R3D_TARGET_EXPOSURE_0]     = {RG32F,      UNIT, NEAREST, CLEAR(1.0f, R3D_LOG018, 0.0f, 1.0f)},
     [R3D_TARGET_EXPOSURE_1]     = {RG32F,      UNIT, NEAREST, CLEAR(1.0f, R3D_LOG018, 0.0f, 1.0f)},
+};
+
+// ========================================
+// SCREEN BUFFER FORMATS
+// ========================================
+
+static const target_desc_t SCREEN_BUFFER_FORMATS[] = {
+    [R3D_SCREEN_BUFFER_FORMAT_RGBA16F]    = {RGBA16F},
+    [R3D_SCREEN_BUFFER_FORMAT_RGBA8]      = {RGBA8},
+    [R3D_SCREEN_BUFFER_FORMAT_R11G11B10F] = {R11G11B10F},
+    [R3D_SCREEN_BUFFER_FORMAT_R16F]       = {R16F},
+    [R3D_SCREEN_BUFFER_FORMAT_RG16F]      = {FMT(GL_RG16F, GL_RG, GL_HALF_FLOAT)},
+    [R3D_SCREEN_BUFFER_FORMAT_R8]         = {R8},
 };
 
 // ========================================
@@ -184,14 +198,92 @@ static r3d_attachment_t make_attachment(R3D_Viewport* viewport, const r3d_target
     return attachment;
 }
 
+static void delete_texture(GLuint* texture)
+{
+    if (*texture == 0) return;
+
+    // Deleted names are reused, the caches must not keep them
+    r3d_framebuffer_forget_texture(*texture);
+    r3d_shader_forget_texture(*texture);
+    glDeleteTextures(1, texture);
+    *texture = 0;
+}
+
 static void release_targets(R3D_Viewport* viewport)
 {
     for (int i = 0; i < R3D_TARGET_COUNT; i++)
     {
-        if (viewport->targets[i] == 0) continue;
-        r3d_framebuffer_forget_texture(viewport->targets[i]);
-        glDeleteTextures(1, &viewport->targets[i]);
+        delete_texture(&viewport->targets[i]);
     }
+}
+
+static void release_screen_buffer(r3d_viewport_screen_buffer_t* sb)
+{
+    delete_texture(&sb->textures[0]);
+    delete_texture(&sb->textures[1]);
+}
+
+/* Size of a screen buffer from a full resolution size */
+static void screen_buffer_size(const R3D_ScreenBuffer* buffer, int fullW, int fullH, int* w, int* h)
+{
+    *w = R3D_MAX(fullW >> buffer->scale, 1);
+    *h = R3D_MAX(fullH >> buffer->scale, 1);
+}
+
+static GLuint alloc_screen_buffer_texture(const R3D_Viewport* viewport, const R3D_ScreenBuffer* buffer)
+{
+    const target_desc_t* desc = &SCREEN_BUFFER_FORMATS[buffer->format];
+    bool mipmaps = (buffer->flags & R3D_SCREEN_BUFFER_MIPMAPS) != 0;
+    bool nearest = (buffer->flags & R3D_SCREEN_BUFFER_NEAREST) != 0;
+
+    GLenum magFilter = nearest ? GL_NEAREST : GL_LINEAR;
+    GLenum minFilter = magFilter;
+    if (mipmaps) minFilter = nearest ? GL_NEAREST_MIPMAP_NEAREST : GL_LINEAR_MIPMAP_LINEAR;
+
+    int w = 0, h = 0;
+    screen_buffer_size(buffer, viewport->capacityWidth, viewport->capacityHeight, &w, &h);
+    int levels = mipmaps ? r3d_get_mip_levels_2d(w, h) : 1;
+
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, texture);
+
+    for (int i = 0; i < levels; i++)
+    {
+        glTexImage2D(GL_TEXTURE_2D, i, desc->internalFormat, level_size(w, i), level_size(h, i), 0, desc->format, desc->type, NULL);
+    }
+
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels - 1);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, minFilter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, magFilter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    // Content starts at zero
+    r3d_framebuffer_t fb = {
+        .color[0] = {.texture = texture, .load = R3D_LOAD_OP_CLEAR},
+        .width = w, .height = h,
+    };
+    r3d_framebuffer_bind(&fb);
+
+    return texture;
+}
+
+static void clear_screen_buffer_texture(const R3D_Viewport* viewport, const R3D_ScreenBuffer* buffer, GLuint texture)
+{
+    if (texture == 0) return;
+
+    int w = 0, h = 0;
+    screen_buffer_size(buffer, viewport->capacityWidth, viewport->capacityHeight, &w, &h);
+
+    r3d_framebuffer_t fb = {
+        .color[0] = {.texture = texture, .load = R3D_LOAD_OP_CLEAR},
+        .width = w, .height = h,
+    };
+    r3d_framebuffer_bind(&fb);
 }
 
 /*
@@ -244,12 +336,7 @@ void r3d_viewport_quit(void)
     }
     R3D_MOD_VIEWPORT.defaultViewport = NULL;
 
-    if (R3D_MOD_VIEWPORT.upscaleTexture != 0)
-    {
-        r3d_framebuffer_forget_texture(R3D_MOD_VIEWPORT.upscaleTexture);
-        glDeleteTextures(1, &R3D_MOD_VIEWPORT.upscaleTexture);
-    }
-    R3D_MOD_VIEWPORT.upscaleTexture = 0;
+    delete_texture(&R3D_MOD_VIEWPORT.upscaleTexture);
     R3D_MOD_VIEWPORT.upscaleWidth = 0;
     R3D_MOD_VIEWPORT.upscaleHeight = 0;
 }
@@ -286,8 +373,56 @@ void r3d_viewport_destroy(R3D_Viewport* viewport)
 
     *link = viewport->next;
 
+    for (int i = 0; i < R3D_SCREEN_SHADER_STAGE_COUNT; i++)
+    {
+        R3D_ARRAY_FREE(viewport->screenShaders[i]);
+    }
+
+    R3D_ARRAY_FOR_EACH(viewport->screenBuffers, r3d_viewport_screen_buffer_t, sb)
+    {
+        release_screen_buffer(sb);
+    }
+    R3D_ARRAY_FREE(viewport->screenBuffers);
+
     release_targets(viewport);
     r3d_free(viewport);
+}
+
+float r3d_viewport_delta_time(const R3D_Viewport* viewport)
+{
+    double last = viewport->lastRenderTime;
+    return (last > 0.0) ? (float)(GetTime() - last) : 0.0f;
+}
+
+void r3d_viewport_remove_screen_shader(const R3D_ScreenShader* shader)
+{
+    for (R3D_Viewport* viewport = R3D_MOD_VIEWPORT.list; viewport != NULL; viewport = viewport->next)
+    {
+        for (int i = 0; i < R3D_SCREEN_SHADER_STAGE_COUNT; i++)
+        {
+            // Compacts the chain, keeps the order
+            size_t kept = 0;
+            R3D_ARRAY_FOR_EACH(viewport->screenShaders[i], R3D_ScreenShader*, it)
+            {
+                if (*it != shader) viewport->screenShaders[i].data[kept++] = *it;
+            }
+            viewport->screenShaders[i].count = kept;
+        }
+    }
+}
+
+void r3d_viewport_remove_screen_buffer(const R3D_ScreenBuffer* buffer)
+{
+    for (R3D_Viewport* viewport = R3D_MOD_VIEWPORT.list; viewport != NULL; viewport = viewport->next)
+    {
+        size_t kept = 0;
+        R3D_ARRAY_FOR_EACH(viewport->screenBuffers, r3d_viewport_screen_buffer_t, sb)
+        {
+            if (sb->buffer == buffer) release_screen_buffer(sb);
+            else viewport->screenBuffers.data[kept++] = *sb;
+        }
+        viewport->screenBuffers.count = kept;
+    }
 }
 
 // ========================================
@@ -405,4 +540,78 @@ GLuint r3d_viewport_upscale_texture(int width, int height)
     R3D_MOD_VIEWPORT.upscaleHeight = h;
 
     return R3D_MOD_VIEWPORT.upscaleTexture;
+}
+
+// ========================================
+// SCREEN BUFFER FUNCTIONS
+// ========================================
+
+int r3d_viewport_screen_buffer(R3D_Viewport* viewport, const R3D_ScreenBuffer* buffer)
+{
+    int index = 0;
+    while (index < (int)viewport->screenBuffers.count && viewport->screenBuffers.data[index].buffer != buffer) index++;
+
+    if (index == (int)viewport->screenBuffers.count)
+    {
+        r3d_viewport_screen_buffer_t entry = {.buffer = buffer};
+        R3D_ARRAY_PUSH(viewport->screenBuffers, entry);
+    }
+
+    r3d_viewport_screen_buffer_t* sb = &viewport->screenBuffers.data[index];
+
+    if (sb->textures[sb->current] == 0)
+    {
+        sb->textures[sb->current] = alloc_screen_buffer_texture(viewport, buffer);
+        sb->renderWidth = viewport->renderWidth;
+        sb->renderHeight = viewport->renderHeight;
+    }
+
+    // The content no longer matches the rendered region
+    if (sb->renderWidth != viewport->renderWidth || sb->renderHeight != viewport->renderHeight)
+    {
+        clear_screen_buffer_texture(viewport, buffer, sb->textures[0]);
+        clear_screen_buffer_texture(viewport, buffer, sb->textures[1]);
+        sb->renderWidth = viewport->renderWidth;
+        sb->renderHeight = viewport->renderHeight;
+    }
+
+    return index;
+}
+
+void r3d_viewport_screen_buffer_size(const R3D_Viewport* viewport, const R3D_ScreenBuffer* buffer, int* w, int* h)
+{
+    screen_buffer_size(buffer, viewport->renderWidth, viewport->renderHeight, w, h);
+}
+
+int r3d_viewport_screen_buffer_bind(R3D_Viewport* viewport, int index, bool pingPong)
+{
+    r3d_viewport_screen_buffer_t* sb = &viewport->screenBuffers.data[index];
+
+    int written = pingPong ? 1 - sb->current : sb->current;
+    if (sb->textures[written] == 0)
+    {
+        sb->textures[written] = alloc_screen_buffer_texture(viewport, sb->buffer);
+    }
+
+    r3d_framebuffer_t fb = {
+        .color[0] = {.texture = sb->textures[written], .load = R3D_LOAD_OP_DONT_CARE},
+    };
+    r3d_viewport_screen_buffer_size(viewport, sb->buffer, &fb.width, &fb.height);
+    r3d_framebuffer_bind(&fb);
+
+    return written;
+}
+
+void r3d_viewport_screen_buffer_commit(R3D_Viewport* viewport, int index, int written)
+{
+    r3d_viewport_screen_buffer_t* sb = &viewport->screenBuffers.data[index];
+    sb->current = written;
+
+    if (sb->buffer->flags & R3D_SCREEN_BUFFER_MIPMAPS)
+    {
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, sb->textures[written]);
+        glGenerateMipmap(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
 }
