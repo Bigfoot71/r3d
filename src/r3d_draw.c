@@ -848,6 +848,7 @@ void upload_frame_block(void)
         .uvScale    = (Vector2) {renderW / capW, renderH / capH},
         .time       = (float)GetTime(),
         .index      = R3D.viewport->frameIndex,
+        .deltaTime  = r3d_viewport_delta_time(R3D.viewport),
     };
 
     r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_FRAME, &frame, false);
@@ -2430,8 +2431,7 @@ r3d_target_t pass_post_auto_exposure(r3d_target_t sceneTarget)
         BIND_TARGETS(.color = {R3D_ATTACH_CLEAR(EXPOSURE_SRC, 0)});
     }
 
-    // Elapsed time since the last rendering of this viewport, not of the frame
-    float deltaTime = (viewport->lastRenderTime > 0.0) ? (float)(GetTime() - viewport->lastRenderTime) : 0.0f;
+    float deltaTime = r3d_viewport_delta_time(viewport);
 
     BIND_TARGETS(.color = {R3D_ATTACH_CLEAR(EXPOSURE_DST, 0)});
     R3D_SHADER_USE(prepare.exposureAdapt);

@@ -383,6 +383,12 @@ void r3d_viewport_destroy(R3D_Viewport* viewport)
     r3d_free(viewport);
 }
 
+float r3d_viewport_delta_time(const R3D_Viewport* viewport)
+{
+    double last = viewport->lastRenderTime;
+    return (last > 0.0) ? (float)(GetTime() - last) : 0.0f;
+}
+
 void r3d_viewport_remove_screen_shader(const R3D_ScreenShader* shader)
 {
     for (R3D_Viewport* viewport = R3D_MOD_VIEWPORT.list; viewport != NULL; viewport = viewport->next)

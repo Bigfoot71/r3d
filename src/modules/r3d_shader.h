@@ -449,7 +449,8 @@ typedef struct {
     alignas(8) Vector2 uvScale;
     alignas(4) float time;
     alignas(4) int32_t index;
-    uint8_t _pad[8];
+    alignas(4) float deltaTime;
+    uint8_t _pad[4];
 } r3d_shader_block_frame_t;
 
 typedef struct {

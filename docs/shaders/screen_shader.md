@@ -96,6 +96,7 @@ Screen shaders provide built-in variables for screen-space operations:
 | `PIXCOORD` | `ivec2` | Integer pixel coordinates of the pass (0 to RESOLUTION-1) |
 | `FRAME_INDEX` | `int` | Number of frames rendered by the viewport |
 | `TIME` | `float` | Time provided by the raylib's `GetTime()` |
+| `DELTA_TIME` | `float` | Seconds since the last render of the viewport, 0 for its first render |
 | `COLOR` | `vec4` | Output color (write to this) |
 
 ### Usage Examples
@@ -190,6 +191,30 @@ void fragment() {
     COLOR = vec4(mix(color, vec3(0.0), edge), 1.0);
 }
 ```
+
+### Sky Test
+
+Returns `true` where no opaque surface was rendered, the background (skybox, background color) is visible there.
+
+```glsl
+bool IsSky(float depth);        // From a linear depth already read with FetchDepth() or SampleDepth()
+bool IsSky(ivec2 pixCoord);
+bool IsSky(vec2 texCoord);
+```
+
+**Example:**
+```glsl
+void fragment() {
+    vec3 color = SampleColor(TEXCOORD).rgb;
+
+    // Darkens the background only
+    if (IsSky(TEXCOORD)) color *= 0.5;
+
+    COLOR = vec4(color, 1.0);
+}
+```
+
+Blended surfaces do not count: a pixel covered only by transparent surfaces is still considered as sky.
 
 ### Position Sampling
 
@@ -695,6 +720,9 @@ ivec2 PIXCOORD;     // Integer pixel coordinates
 vec2 TEXEL_SIZE;    // Size of one pixel of the pass (1.0 / RESOLUTION)
 vec2 RESOLUTION;    // Resolution of the pass (render size or output buffer size)
 float ASPECT;       // Screen aspect ratio
+float TIME;         // Time in seconds
+float DELTA_TIME;   // Seconds since the last render of the viewport
+int FRAME_INDEX;    // Number of frames rendered by the viewport
 
 // Output (write)
 vec4 COLOR;         // Final pixel color
@@ -721,6 +749,11 @@ float SampleDepth(vec2 texCoord);
 // Depth (linear normalized, 0 to 1)
 float FetchDepth01(ivec2 pixCoord);
 float SampleDepth01(vec2 texCoord);
+
+// Sky (no opaque surface)
+bool IsSky(float depth);
+bool IsSky(ivec2 pixCoord);
+bool IsSky(vec2 texCoord);
 
 // Position (view-space)
 vec3 FetchPosition(ivec2 pixCoord);

@@ -171,6 +171,9 @@ R3D_Viewport* r3d_viewport_create(int capacityWidth, int capacityHeight);
 /* Destroys a viewport and its targets */
 void r3d_viewport_destroy(R3D_Viewport* viewport);
 
+/* Seconds since the last render of a viewport, 0 if it was never rendered */
+float r3d_viewport_delta_time(const R3D_Viewport* viewport);
+
 /* Removes a screen shader from the chains of all viewports */
 void r3d_viewport_remove_screen_shader(const R3D_ScreenShader* shader);
 

@@ -17,6 +17,7 @@ struct Frame {
     vec2 uvScale;       //< screenSize / targetSize
     float time;
     int index;
+    float deltaTime;    //< Time since the last render of this viewport, 0 for the first one
 };
 
 layout(std140) uniform FrameBlock {

@@ -64,6 +64,7 @@ vec2 TEXCOORD = vec2(0.0);
 ivec2 PIXCOORD = ivec2(0);
 int FRAME_INDEX = 0;
 float TIME = 0.0;
+float DELTA_TIME = 0.0;
 
 // ================================
 // Built-In: Output Variables
@@ -127,6 +128,21 @@ float SampleDepth01(vec2 texCoord)
     return clamp((z - uView.near) / (uView.far - uView.near), 0.0, 1.0);
 }
 
+bool IsSky(float depth)
+{
+    return depth >= uView.far;
+}
+
+bool IsSky(ivec2 pixCoord)
+{
+    return IsSky(FetchDepth(pixCoord));
+}
+
+bool IsSky(vec2 texCoord)
+{
+    return IsSky(SampleDepth(texCoord));
+}
+
 vec3 FetchPosition(ivec2 pixCoord)
 {
     return V_GetViewPosition(uDepthTex, pixCoord);
@@ -185,6 +201,7 @@ void main()
     PIXCOORD = ivec2(gl_FragCoord.xy);
     FRAME_INDEX = uFrame.index;
     TIME = uFrame.time;
+    DELTA_TIME = uFrame.deltaTime;
 
     fragment();
 
