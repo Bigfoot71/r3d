@@ -522,6 +522,15 @@ vec2 BufferSize(sampler2D buffer);                                  // Size in p
 
 `SampleBufferLod` must stay within the mip levels of the buffer.
 
+The coordinates are clamped to the edges. Only the rendered region of a buffer is valid, so there is no hardware repeat, it is done on the coordinates instead:
+
+```glsl
+SampleBuffer(buffer, fract(uv));                        // Repeat
+SampleBuffer(buffer, 1.0 - abs(1.0 - mod(uv, 2.0)));    // Mirror
+```
+
+Unlike a hardware repeat, the filtering does not blend the opposite edges at the seam.
+
 ### Content Over Time
 
 - The content is kept until it is written again: reading a buffer before writing it in a frame gives the previous frame
