@@ -1090,6 +1090,7 @@ typedef struct {
     r3d_shader_uniform_sampler_t uSceneTex;
     r3d_shader_uniform_sampler_t uNormalTex;
     r3d_shader_uniform_sampler_t uDepthTex;
+    r3d_shader_uniform_vec2_t uPassSize;
 } r3d_shader_post_screen_t;
 
 typedef struct {
@@ -1169,7 +1170,15 @@ typedef struct {
 // CUSTOM SHADERS STRUCTURES
 // ========================================
 
+/* Kind of a custom shader, tells which member of the program union is used */
+typedef enum {
+    R3D_SHADER_CUSTOM_SKY,
+    R3D_SHADER_CUSTOM_SURFACE,
+    R3D_SHADER_CUSTOM_SCREEN,
+} r3d_shader_custom_kind_t;
+
 typedef struct {
+    r3d_shader_custom_kind_t kind;
     union {
         // Must follow the same naming pattern as `r3d_shader_loader`
         struct {
@@ -1198,6 +1207,7 @@ typedef struct {
 typedef struct {
     r3d_rshade_sampler_t samplers[R3D_MAX_SHADER_SAMPLERS];
     r3d_rshade_uniform_buffer_t uniforms;
+    struct R3D_ScreenBuffer* output;    //< Screen shaders only, NULL writes into the scene
 } r3d_shader_custom_data_t;
 
 typedef struct R3D_ShaderCustom {
@@ -1565,6 +1575,9 @@ void r3d_shader_quit(void);
  */
 void r3d_shader_bind_sampler(r3d_shader_sampler_t sampler, GLuint texture);
 
+/* Removes a texture from the sampler binding cache, must be called before deleting it */
+void r3d_shader_forget_texture(GLuint texture);
+
 /*
  * Upload and bind the specified uniform block with the provided data.
  */
@@ -1580,7 +1593,7 @@ void r3d_shader_bind_uniform_block(r3d_shader_block_t block);
  * The shader is marked as the program owner and is responsible for freeing it.
  * Returns NULL on allocation failure.
  */
-r3d_shader_custom_t* r3d_shader_custom_alloc(void);
+r3d_shader_custom_t* r3d_shader_custom_alloc(r3d_shader_custom_kind_t kind);
 
 /*
  * Creates a shallow clone of an existing custom shader.

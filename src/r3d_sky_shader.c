@@ -55,7 +55,7 @@ R3D_SkyShader* R3D_LoadSkyShaderFromMemory(const char* code)
         return NULL;
     }
 
-    R3D_SkyShader* shader = r3d_shader_custom_alloc();
+    R3D_SkyShader* shader = r3d_shader_custom_alloc(R3D_SHADER_CUSTOM_SKY);
     if (!shader)
     {
         R3D_TRACELOG(LOG_ERROR, "Bad alloc during sky shader loading");

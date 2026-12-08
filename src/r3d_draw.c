@@ -2467,18 +2467,62 @@ r3d_target_t pass_post_auto_exposure(r3d_target_t sceneTarget)
 
 r3d_target_t pass_post_screen(R3D_ScreenShaderStage stage, r3d_target_t sceneTarget)
 {
-    R3D_ARRAY_FOR_EACH(R3D.viewport->screenShaders[stage], R3D_ScreenShader*, it)
+    R3D_Viewport* viewport = R3D.viewport;
+
+    R3D_ARRAY_FOR_EACH(viewport->screenShaders[stage], R3D_ScreenShader*, it)
     {
         R3D_ScreenShader* shader = *it;
+        const R3D_ScreenBuffer* output = shader->data.output;
 
-        sceneTarget = bind_scene(sceneTarget);
+        // Buffers are resolved before binding the output, a new one is cleared with its own framebuffer
+        int inputs[R3D_MAX_SHADER_SAMPLERS];
+        bool pingPong = false;
+
+        for (int i = 0; i < R3D_MAX_SHADER_SAMPLERS; i++)
+        {
+            const R3D_ScreenBuffer* buffer = shader->data.samplers[i].buffer;
+            inputs[i] = (buffer != NULL) ? r3d_viewport_screen_buffer(viewport, buffer) : -1;
+            pingPong |= (buffer != NULL && buffer == output);
+        }
+
+        // Reading its own output gives the content before the pass, so it writes the other texture
+        int outputIndex = -1, written = -1;
+        r3d_target_t sceneSource = swap_scene(sceneTarget);
+        Vector2 passSize = {(float)viewport->renderWidth, (float)viewport->renderHeight};
+
+        if (output == NULL)
+        {
+            sceneTarget = bind_scene(sceneTarget);
+        }
+        else
+        {
+            int w = 0, h = 0;
+            outputIndex = r3d_viewport_screen_buffer(viewport, output);
+            written = r3d_viewport_screen_buffer_bind(viewport, outputIndex, pingPong);
+            r3d_viewport_screen_buffer_size(viewport, output, &w, &h);
+            passSize = (Vector2) {(float)w, (float)h};
+        }
+
         R3D_SHADER_USE_CUSTOM(shader, post.screen);
 
-        R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uSceneTex, TARGET(sceneTarget));
+        R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uSceneTex, TARGET(sceneSource));
         R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uNormalTex, TARGET(R3D_TARGET_NORMAL));
         R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uDepthTex, TARGET(R3D_TARGET_DEPTH));
+        R3D_SHADER_SET_VEC2_CUSTOM(shader, post.screen, uPassSize, passSize);
+
+        for (int i = 0; i < R3D_MAX_SHADER_SAMPLERS; i++)
+        {
+            if (inputs[i] < 0) continue;
+            const r3d_viewport_screen_buffer_t* sb = &viewport->screenBuffers.data[inputs[i]];
+            r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_CUSTOM_2D + i, sb->textures[sb->current]);
+        }
 
         R3D_GEOMETRY_SCREEN();
+
+        if (output != NULL)
+        {
+            r3d_viewport_screen_buffer_commit(viewport, outputIndex, written);
+        }
     }
 
     return sceneTarget;

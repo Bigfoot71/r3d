@@ -35,6 +35,8 @@ uniform sampler2D uSceneTex;
 uniform sampler2D uNormalTex;
 uniform sampler2D uDepthTex;
 
+uniform vec2 uPassSize;     //< Size of the written region, scene or buffer
+
 // ================================
 // Built-In: Constants
 // ================================
@@ -48,8 +50,8 @@ uniform sampler2D uDepthTex;
 #define PROJECTION_MODE         uView.projMode
 #define NEAR_PLANE              uView.near
 #define FAR_PLANE               uView.far
-#define RESOLUTION              uFrame.screenSize
-#define TEXEL_SIZE              uFrame.texelSize
+#define RESOLUTION              uPassSize
+#define TEXEL_SIZE              (1.0 / uPassSize)
 #define ASPECT                  uView.aspect
 
 // ================================
@@ -121,6 +123,32 @@ vec3 FetchNormal(ivec2 pixCoord)
 vec3 SampleNormal(vec2 texCoord)
 {
     return V_GetViewNormal(uNormalTex, texCoord);
+}
+
+vec2 BufferSize(sampler2D buffer)
+{
+    return F_RegionSize(buffer);
+}
+
+vec4 FetchBuffer(sampler2D buffer, ivec2 pixCoord)
+{
+    ivec2 last = ivec2(F_RegionSize(buffer)) - 1;
+    return texelFetch(buffer, clamp(pixCoord, ivec2(0), last), 0);
+}
+
+vec4 SampleBuffer(sampler2D buffer, vec2 texCoord)
+{
+    return textureLod(buffer, F_TexCoordClamped(buffer, texCoord), 0.0);
+}
+
+vec4 SampleBufferLod(sampler2D buffer, vec2 texCoord, float lod)
+{
+    // Clamped to the region of the coarsest level read
+    int level = int(ceil(lod));
+    vec2 size = vec2(textureSize(buffer, level));
+    vec2 uv = F_TexCoord(buffer, texCoord);
+    uv = clamp(uv, 0.5 / size, (F_RegionSize(buffer, level) - 0.5) / size);
+    return textureLod(buffer, uv, lod);
 }
 
 // ================================
