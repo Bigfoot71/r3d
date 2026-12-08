@@ -12,6 +12,7 @@
 #include <string.h>
 #include <glad.h>
 
+#include "./modules/r3d_viewport.h"
 #include "./modules/r3d_shader.h"
 #include "./common/r3d_rshade.h"
 #include "./common/r3d_helper.h"
@@ -168,6 +169,9 @@ R3D_ScreenShader* R3D_LoadScreenShaderAlias(R3D_ScreenShader* shader)
 
 void R3D_UnloadScreenShader(R3D_ScreenShader* shader)
 {
+    if (shader == NULL) return;
+
+    r3d_viewport_remove_screen_shader(shader);
     r3d_shader_custom_free(shader);
 }
 
@@ -199,33 +203,25 @@ void R3D_SetScreenShaderSampler(R3D_ScreenShader* shader, const char* name, Text
     }
 }
 
-void R3D_SetScreenShaderChain(R3D_ScreenShaderStage stage, R3D_ScreenShader** shaders, int count)
+void R3D_SetScreenShaderChain(R3D_Viewport* viewport, R3D_ScreenShaderStage stage, R3D_ScreenShader** shaders, int count)
 {
     if (stage < 0 || stage >= R3D_SCREEN_SHADER_STAGE_COUNT)
     {
         R3D_TRACELOG(LOG_WARNING, "Invalid screen shader stage: %d", stage);
+        return;
     }
 
-    size_t maxChain = R3D_ARRAY_SIZE(R3D.screenShaders[stage]);
+    viewport = R3D_VIEWPORT(viewport);
+    R3D_ARRAY_RESIZE(viewport->screenShaders[stage], 0);
+    if (shaders == NULL || count <= 0) return;
 
-    if (count > (int)maxChain)
-    {
-        R3D_TRACELOG(
-            LOG_WARNING,
-            "Too many screen shaders provided for chain: %d / %zu",
-            count,
-            maxChain
-        );
-
-        count = (int)maxChain;
-    }
-
-    memset(R3D.screenShaders[stage], 0, sizeof(R3D.screenShaders[stage]));
-    if (shaders == NULL) return;
-
+    R3D_ARRAY_RESERVE(viewport->screenShaders[stage], count);
     for (int i = 0; i < count; i++)
     {
-        R3D.screenShaders[stage][i] = shaders[i];
+        if (shaders[i] != NULL)
+        {
+            R3D_ARRAY_PUSH(viewport->screenShaders[stage], shaders[i]);
+        }
     }
 }
 

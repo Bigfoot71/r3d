@@ -2467,13 +2467,12 @@ r3d_target_t pass_post_auto_exposure(r3d_target_t sceneTarget)
 
 r3d_target_t pass_post_screen(R3D_ScreenShaderStage stage, r3d_target_t sceneTarget)
 {
-    for (int i = 0; i < (int)R3D_ARRAY_SIZE(R3D.screenShaders[stage]); i++)
+    R3D_ARRAY_FOR_EACH(R3D.viewport->screenShaders[stage], R3D_ScreenShader*, it)
     {
-        R3D_ScreenShader* shader = R3D.screenShaders[stage][i];
-        if (shader == NULL) continue;
+        R3D_ScreenShader* shader = *it;
 
         sceneTarget = bind_scene(sceneTarget);
-        R3D_SHADER_USE_CUSTOM(R3D.screenShaders[stage][i], post.screen);
+        R3D_SHADER_USE_CUSTOM(shader, post.screen);
 
         R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uSceneTex, TARGET(sceneTarget));
         R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uNormalTex, TARGET(R3D_TARGET_NORMAL));

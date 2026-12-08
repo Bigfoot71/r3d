@@ -9,12 +9,14 @@
 #ifndef R3D_MODULE_VIEWPORT_H
 #define R3D_MODULE_VIEWPORT_H
 
+#include <r3d/r3d_screen_shader.h>
 #include <r3d/r3d_environment.h>
 #include <r3d/r3d_viewport.h>
 #include <raylib.h>
 #include <stdint.h>
 #include <glad.h>
 
+#include "../common/r3d_array.h"
 #include "./r3d_framebuffer.h"
 
 // ========================================
@@ -107,6 +109,8 @@ typedef struct {
 struct R3D_Viewport {
     R3D_ViewportSettings settings;      //< Presentation settings
     R3D_Environment environment;        //< Background, lighting and effects
+    R3D_ARRAY(R3D_ScreenShader*)        //< Screen shader chain of each stage, without NULL entries
+        screenShaders[R3D_SCREEN_SHADER_STAGE_COUNT];
     GLuint targets[R3D_TARGET_COUNT];   //< Target textures, 0 until first use
     uint8_t readBase[R3D_TARGET_COUNT]; //< First sampled level of each target
     uint8_t readMax[R3D_TARGET_COUNT];  //< Last sampled level of each target
@@ -145,6 +149,9 @@ R3D_Viewport* r3d_viewport_create(int capacityWidth, int capacityHeight);
 
 /* Destroys a viewport and its targets */
 void r3d_viewport_destroy(R3D_Viewport* viewport);
+
+/* Removes a screen shader from the chains of all viewports */
+void r3d_viewport_remove_screen_shader(const R3D_ScreenShader* shader);
 
 // ========================================
 // TARGET FUNCTIONS

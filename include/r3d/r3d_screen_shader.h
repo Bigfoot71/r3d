@@ -10,6 +10,7 @@
 #define R3D_SCREEN_SHADER_H
 
 #include "./r3d_platform.h"
+#include "./r3d_viewport.h"
 #include <raylib.h>
 
 /**
@@ -113,12 +114,14 @@ R3DAPI R3D_ScreenShader* R3D_LoadScreenShaderAlias(R3D_ScreenShader* shader);
 /**
  * @brief Unloads and destroys a screen shader.
  *
+ * The shader is removed from the chains of all viewports.
+ *
  * If the shader owns its program shaders (i.e. it was created with @ref R3D_LoadScreenShader
  * or @ref R3D_LoadScreenShaderFromMemory), they are deleted. Aliases created from this
  * shader via @ref R3D_LoadScreenShaderAlias must be unloaded beforehand, as they
  * share the same programs and will be left with dangling references.
  *
- * @param shader Screen shader to unload.
+ * @param shader Screen shader to unload, ignored if NULL.
  */
 R3DAPI void R3D_UnloadScreenShader(R3D_ScreenShader* shader);
 
@@ -171,23 +174,23 @@ R3DAPI void R3D_SetScreenShaderUniform(R3D_ScreenShader* shader, const char* nam
 R3DAPI void R3D_SetScreenShaderSampler(R3D_ScreenShader* shader, const char* name, Texture texture);
 
 /**
- * @brief Sets the screen shader chain for a given stage.
+ * @brief Sets the screen shader chain of a viewport for a given stage.
  *
- * Screen shaders are executed in the order provided. The maximum number of
- * shaders per stage is `R3D_MAX_SCREEN_SHADERS`; extra entries are ignored
- * and a warning is emitted.
+ * Screen shaders are executed in the order provided, there is no limit
+ * on their number. Each viewport has its own chains.
  *
  * Shader pointers are copied internally, so the original array may be modified
- * or freed after the call. NULL entries are allowed and skipped safely.
+ * or freed after the call. NULL entries are allowed and skipped.
  *
  * Calling this function replaces the previous chain for the selected stage.
  * To clear a stage, pass `shaders = NULL` or `count = 0`.
  *
+ * @param viewport Viewport to configure, NULL for the default one.
  * @param stage Screen shader stage to configure.
  * @param shaders Array of pointers to R3D_ScreenShader objects.
  * @param count Number of shaders in the array.
  */
-R3DAPI void R3D_SetScreenShaderChain(R3D_ScreenShaderStage stage, R3D_ScreenShader** shaders, int count);
+R3DAPI void R3D_SetScreenShaderChain(R3D_Viewport* viewport, R3D_ScreenShaderStage stage, R3D_ScreenShader** shaders, int count);
 
 #ifdef __cplusplus
 } // extern "C"

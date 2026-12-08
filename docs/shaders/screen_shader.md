@@ -10,6 +10,7 @@ Unlike surface shaders, they operate on the final image rather than individual o
 - [Built-in Variables](#built-in-variables)
 - [Helper Functions](#helper-functions)
 - [Uniforms](#uniforms)
+- [Stages](#stages)
 - [Shader Chains](#shader-chains)
 - [Best Practices](#best-practices)
 - [Quick Reference](#quick-reference)
@@ -18,7 +19,9 @@ Unlike surface shaders, they operate on the final image rather than individual o
 
 ## Overview
 
-Screen shaders process the entire rendered frame as a 2D image. They run after all 3D rendering is complete and can read from depth, color, and geometry buffers to create post-processing effects.
+Screen shaders process the entire rendered frame as a 2D image. They run after all 3D rendering is complete, at one of the [stages](#stages) of the post-processing, and can read from depth, color, and geometry buffers to create post-processing effects.
+
+They run at the render resolution of the viewport, before the upscaling to the output.
 
 ### Basic Example
 
@@ -38,7 +41,10 @@ R3D_ScreenShader* shader = R3D_LoadScreenShader("vignette.glsl");
 const char* code = "void fragment() { COLOR = vec4(1.0 - SampleColor(TEXCOORD).rgb, 1.0); }";
 R3D_ScreenShader* shader = R3D_LoadScreenShaderFromMemory(code);
 
-// Don't forget to unload when done
+// Run it at the output stage of the default viewport
+R3D_SetScreenShaderChain(NULL, R3D_SCREEN_SHADER_STAGE_OUTPUT, &shader, 1);
+
+// Don't forget to unload when done, this also removes it from the chains
 R3D_UnloadScreenShader(shader);
 ```
 
@@ -87,7 +93,7 @@ Screen shaders provide built-in variables for screen-space operations:
 | `ASPECT` | `float` | Screen aspect ratio (read-only) |
 | `TEXCOORD` | `vec2` | Normalized texture coordinates (0.0 to 1.0) |
 | `PIXCOORD` | `ivec2` | Integer pixel coordinates (0 to resolution-1) |
-| `FRAME_INDEX` | `int` | Index incremented at each frame |
+| `FRAME_INDEX` | `int` | Number of frames rendered by the viewport |
 | `TIME` | `float` | Time provided by the raylib's `GetTime()` |
 | `COLOR` | `vec4` | Output color (write to this) |
 
@@ -134,8 +140,8 @@ Screen shaders provide convenience functions for accessing frame data. Each func
 ### Color Sampling
 
 ```glsl
-vec3 FetchColor(ivec2 pixCoord);  // Fast, no filtering
-vec3 SampleColor(vec2 texCoord);  // Bilinear filtering
+vec4 FetchColor(ivec2 pixCoord);  // Fast, no filtering
+vec4 SampleColor(vec2 texCoord);  // Bilinear filtering
 ```
 
 **Example:**
@@ -314,21 +320,44 @@ R3D_SetScreenShaderSampler(shader, "u_lut", lut);
 
 ---
 
+## Stages
+
+Each screen shader runs at one stage of the post-processing, chosen when it is added to a chain:
+
+| Stage | Runs | Input color |
+|-------|------|-------------|
+| `R3D_SCREEN_SHADER_STAGE_SCENE` | Before the built-in post-processing (DoF, bloom, auto exposure) | Scene-referred HDR linear, before auto exposure |
+| `R3D_SCREEN_SHADER_STAGE_POST` | After the built-in HDR post-processing, before output conversion | Scene-referred HDR linear |
+| `R3D_SCREEN_SHADER_STAGE_OUTPUT` | After tonemapping and output conversion, before anti-aliasing | Display-referred LDR |
+| `R3D_SCREEN_SHADER_STAGE_FINAL` | After anti-aliasing, before the final blit | Final display-referred image |
+
+- **SCENE** is an advanced stage: what is written there affects bloom, auto exposure, and all later passes.
+- **OUTPUT** suits most artistic image effects (color effects, outlines, distortions).
+- **FINAL** suits overlays, grain, scanlines, sharpening, fades, and debug visualization.
+
+---
+
 ## Shader Chains
 
-Screen shaders can be chained, R3D executes them using internal ping-pong buffers, avoiding extra buffers like with a `RenderTexture`.
+Screen shaders are chained, R3D executes them using internal ping-pong buffers, avoiding extra buffers like with a `RenderTexture`.
 
 ### Setting Up a Chain
 
 ```c
-void R3D_SetScreenShaderChain(R3D_ScreenShader** shaders, int count);
+void R3D_SetScreenShaderChain(R3D_Viewport* viewport, R3D_ScreenShaderStage stage, R3D_ScreenShader** shaders, int count);
 ```
 
-- **Maximum shaders:** Defined by `R3D_MAX_SCREEN_SHADERS` (default: 8)
+- Each viewport has its own chain for each stage, `viewport = NULL` sets the chain of the default viewport
+- There is no limit on the number of shaders in a chain
 - Shaders execute in the order specified
 - Each shader receives the output of the previous shader
-- `NULL` entries in the array are safely ignored
-- Passing `shaders = NULL` or `count = 0` disables all screen shaders
+- `NULL` entries in the array are ignored
+- The pointers are copied, the array can be freed after the call
+- Passing `shaders = NULL` or `count = 0` clears the chain of the stage
+- The same shader can be used in several chains, stages, and viewports
+- Unloading a shader removes it from all the chains
+
+To run the same shader several times with different parameters, use aliases (`R3D_LoadScreenShaderAlias`), each alias holds its own uniforms. Aliases must be unloaded before their original shader.
 
 ### Example
 
@@ -338,24 +367,35 @@ R3D_ScreenShader* outline = R3D_LoadScreenShader("outline.glsl");
 R3D_ScreenShader* fisheye = R3D_LoadScreenShader("fisheye.glsl");
 R3D_ScreenShader* grain = R3D_LoadScreenShader("grain.glsl");
 
-// Set up chain
-R3D_ScreenShader* chain[] = {outline, fisheye, grain};
-R3D_SetScreenShaderChain(chain, 3);
+// Set up the chains of the default viewport
+R3D_ScreenShader* chain[] = {outline, fisheye};
+R3D_SetScreenShaderChain(NULL, R3D_SCREEN_SHADER_STAGE_OUTPUT, chain, 2);
+R3D_SetScreenShaderChain(NULL, R3D_SCREEN_SHADER_STAGE_FINAL, &grain, 1);
 
 // Render loop
 while (!WindowShouldClose()) {
-    R3D_Begin();
+    R3D_Begin(camera);
     // ... draw 3D scene ...
     R3D_End(); // Screen shaders execute here
 }
 
-// Disable screen shaders (not mandatory at the end of the program)
-R3D_SetScreenShaderChain(NULL, 0);
+// Disable the output stage effects
+R3D_SetScreenShaderChain(NULL, R3D_SCREEN_SHADER_STAGE_OUTPUT, NULL, 0);
 
-// Cleanup
+// Cleanup, the shaders are removed from the chains
 R3D_UnloadScreenShader(fisheye);
 R3D_UnloadScreenShader(grain);
 R3D_UnloadScreenShader(outline);
+```
+
+### Per Viewport
+
+```c
+R3D_Viewport* minimap = R3D_LoadViewport(256, 256);
+
+// Grain on the main view only, a thermal effect on the minimap
+R3D_SetScreenShaderChain(NULL, R3D_SCREEN_SHADER_STAGE_FINAL, &grain, 1);
+R3D_SetScreenShaderChain(minimap, R3D_SCREEN_SHADER_STAGE_OUTPUT, &thermal, 1);
 ```
 
 ---
@@ -417,6 +457,7 @@ void fragment() {
 ```c
 R3D_ScreenShader* R3D_LoadScreenShader(const char* filePath);
 R3D_ScreenShader* R3D_LoadScreenShaderFromMemory(const char* code);
+R3D_ScreenShader* R3D_LoadScreenShaderAlias(R3D_ScreenShader* shader);
 void R3D_UnloadScreenShader(R3D_ScreenShader* shader);
 ```
 
@@ -428,7 +469,7 @@ void R3D_SetScreenShaderSampler(R3D_ScreenShader* shader, const char* name, Text
 
 ### Shader Chain
 ```c
-void R3D_SetScreenShaderChain(R3D_ScreenShader** shaders, int count);
+void R3D_SetScreenShaderChain(R3D_Viewport* viewport, R3D_ScreenShaderStage stage, R3D_ScreenShader** shaders, int count);
 ```
 
 ### Shader Structure

@@ -286,8 +286,30 @@ void r3d_viewport_destroy(R3D_Viewport* viewport)
 
     *link = viewport->next;
 
+    for (int i = 0; i < R3D_SCREEN_SHADER_STAGE_COUNT; i++)
+    {
+        R3D_ARRAY_FREE(viewport->screenShaders[i]);
+    }
+
     release_targets(viewport);
     r3d_free(viewport);
+}
+
+void r3d_viewport_remove_screen_shader(const R3D_ScreenShader* shader)
+{
+    for (R3D_Viewport* viewport = R3D_MOD_VIEWPORT.list; viewport != NULL; viewport = viewport->next)
+    {
+        for (int i = 0; i < R3D_SCREEN_SHADER_STAGE_COUNT; i++)
+        {
+            // Compacts the chain, keeps the order
+            size_t kept = 0;
+            R3D_ARRAY_FOR_EACH(viewport->screenShaders[i], R3D_ScreenShader*, it)
+            {
+                if (*it != shader) viewport->screenShaders[i].data[kept++] = *it;
+            }
+            viewport->screenShaders[i].count = kept;
+        }
+    }
 }
 
 // ========================================

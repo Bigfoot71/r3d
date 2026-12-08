@@ -34,11 +34,6 @@
  */
 #define R3D_MAX_SHADER_SAMPLERS @R3D_MAX_SHADER_SAMPLERS@
 
-/*
- * Defines the maximum possible number in the screen shader chain.
- */
-#define R3D_MAX_SCREEN_SHADERS @R3D_MAX_SCREEN_SHADERS@
-
 // ========================================
 // Shader Module
 // ========================================

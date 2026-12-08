@@ -124,8 +124,8 @@ int main(void)
         R3D_SetSurfaceShaderUniform(dissolve, "u_amount", &dissolveAmount);
 
         // A chain is an array of shaders run in order
-        R3D_SetScreenShaderChain(R3D_SCREEN_SHADER_STAGE_OUTPUT, &outline, outlineOn ? 1 : 0);
-        R3D_SetScreenShaderChain(R3D_SCREEN_SHADER_STAGE_FINAL, &film, filmOn ? 1 : 0);
+        R3D_SetScreenShaderChain(NULL, R3D_SCREEN_SHADER_STAGE_OUTPUT, &outline, outlineOn ? 1 : 0);
+        R3D_SetScreenShaderChain(NULL, R3D_SCREEN_SHADER_STAGE_FINAL, &film, filmOn ? 1 : 0);
 
         BeginDrawing();
 
@@ -160,9 +160,7 @@ int main(void)
         EndDrawing();
     }
 
-    // Remove the screen shaders from the chains before unloading them
-    R3D_SetScreenShaderChain(R3D_SCREEN_SHADER_STAGE_OUTPUT, NULL, 0);
-    R3D_SetScreenShaderChain(R3D_SCREEN_SHADER_STAGE_FINAL, NULL, 0);
+    // Unloading also removes the screen shaders from the chains
     R3D_UnloadScreenShader(film);
     R3D_UnloadScreenShader(outline);
     R3D_UnloadSurfaceShader(caustics.shader);
