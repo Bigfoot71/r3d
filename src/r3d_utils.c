@@ -16,7 +16,7 @@
 // PUBLIC API
 // ========================================
 
-Texture2D R3D_GetWhiteTexture(void)
+Texture2D R3D_GetTextureWhite(void)
 {
     Texture2D texture = {0};
     texture.id = r3d_texture_get(R3D_TEXTURE_WHITE);
@@ -27,7 +27,7 @@ Texture2D R3D_GetWhiteTexture(void)
     return texture;
 }
 
-Texture2D R3D_GetBlackTexture(void)
+Texture2D R3D_GetTextureBlack(void)
 {
     Texture2D texture = {0};
     texture.id = r3d_texture_get(R3D_TEXTURE_BLACK);
@@ -38,7 +38,7 @@ Texture2D R3D_GetBlackTexture(void)
     return texture;
 }
 
-Texture2D R3D_GetNormalTexture(void)
+Texture2D R3D_GetTextureNormal(void)
 {
     Texture2D texture = {0};
     texture.id = r3d_texture_get(R3D_TEXTURE_NORMAL);

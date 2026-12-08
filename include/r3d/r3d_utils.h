@@ -34,7 +34,7 @@ extern "C" {
  *
  * @return A white texture.
  */
-R3DAPI Texture2D R3D_GetWhiteTexture(void);
+R3DAPI Texture2D R3D_GetTextureWhite(void);
 
 /**
  * @brief Retrieves a default black texture.
@@ -43,7 +43,7 @@ R3DAPI Texture2D R3D_GetWhiteTexture(void);
  *
  * @return A black texture.
  */
-R3DAPI Texture2D R3D_GetBlackTexture(void);
+R3DAPI Texture2D R3D_GetTextureBlack(void);
 
 /**
  * @brief Retrieves a default normal map texture.
@@ -52,7 +52,7 @@ R3DAPI Texture2D R3D_GetBlackTexture(void);
  *
  * @return A neutral normal texture.
  */
-R3DAPI Texture2D R3D_GetNormalTexture(void);
+R3DAPI Texture2D R3D_GetTextureNormal(void);
 
 // ----------------------------------------
 // UTILS: Render Texture Retrieval Functions
