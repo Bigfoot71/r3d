@@ -128,6 +128,7 @@ do {                                                                            
             R3D_STACK_SCOPE_EXIT(R3D.stack);                                    \
         }                                                                       \
     }                                                                           \
+    if (shader_name->id == 0) return false;                                     \
 } while(0)
 
 #define USE_SHADER(shader_name)                                                 \
@@ -1974,6 +1975,44 @@ void r3d_shader_quit(void)
     UNLOAD_SHADER(blit.upFsrRcas);
     UNLOAD_SHADER(blit.downRgss);
     UNLOAD_SHADER(blit.downPdss);
+}
+
+bool r3d_shader_use_program(GLuint* id, r3d_shader_loader_func loader, r3d_shader_custom_t* custom)
+{
+    if (custom != NULL && custom->program->failed)
+    {
+        return false;
+    }
+
+    if (*id == 0)
+    {
+        if (!loader(custom))
+        {
+            R3D_ASSERT(custom != NULL); //< Built-in shaders must compile
+
+            // Logged once, the shader is then skipped silently
+            if (custom != NULL)
+            {
+                R3D_TRACELOG(LOG_ERROR, "A custom shader failed to compile, everything using it is ignored");
+                custom->program->failed = true;
+            }
+            return false;
+        }
+    }
+
+    if (R3D_MOD_SHADER.currentProgram != *id)
+    {
+        R3D_MOD_SHADER.currentProgram = *id;
+        glUseProgram(*id);
+    }
+
+    if (custom != NULL)
+    {
+        r3d_shader_custom_bind_samplers(custom);
+        r3d_shader_custom_bind_uniforms(custom);
+    }
+
+    return true;
 }
 
 void r3d_shader_bind_sampler(r3d_shader_sampler_t sampler, GLuint texture)

@@ -94,12 +94,12 @@ void R3D_UpdateCustomSky(R3D_Cubemap* cubemap, R3D_SkyShader* shader)
         return;
     }
 
+    if (!R3D_SHADER_USE_CUSTOM(shader, prepare.cubemapCustomSky)) return;
+
     r3d_pipeline_invalidate();
     r3d_framebuffer_save_state();
 
     Matrix matProj = MatrixPerspective(90.0 * DEG2RAD, 1.0, 0.1, 10.0);
-
-    R3D_SHADER_USE_CUSTOM(shader, prepare.cubemapCustomSky);
     r3d_pipeline_apply(&(r3d_pipeline_t) {0});
     r3d_geometry_bind();
 

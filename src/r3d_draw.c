@@ -1041,7 +1041,7 @@ void raster_depth(const r3d_render_call_t* call, const Matrix* viewProj, const r
     /* --- Use shader --- */
 
     R3D_SurfaceShader* shader = call->mesh.material.shader;
-    R3D_SHADER_USE_SELECT(scene.depth, shader);
+    if (!R3D_SHADER_USE_SELECT(scene.depth, shader)) return;
 
     /* --- Send matrices --- */
 
@@ -1104,7 +1104,7 @@ void raster_depth_cube(const r3d_render_call_t* call, const Matrix* viewProj, co
     /* --- Use shader --- */
 
     R3D_SurfaceShader* shader = call->mesh.material.shader;
-    R3D_SHADER_USE_SELECT(scene.depthCube, shader);
+    if (!R3D_SHADER_USE_SELECT(scene.depthCube, shader)) return;
 
     /* --- Set shadow related data --- */
 
@@ -1170,7 +1170,7 @@ void raster_probe_forward(const r3d_render_call_t* call, const r3d_env_probe_job
     /* --- Use shader --- */
 
     R3D_SurfaceShader* shader = call->mesh.material.shader;
-    R3D_SHADER_USE_SELECT(scene.probeForward, shader);
+    if (!R3D_SHADER_USE_SELECT(scene.probeForward, shader)) return;
 
     /* --- Set probe related data --- */
 
@@ -1259,7 +1259,7 @@ void raster_probe_unlit(const r3d_render_call_t* call, const r3d_env_probe_job_t
     /* --- Use shader --- */
 
     R3D_SurfaceShader* shader = call->mesh.material.shader;
-    R3D_SHADER_USE_SELECT(scene.probeUnlit, shader);
+    if (!R3D_SHADER_USE_SELECT(scene.probeUnlit, shader)) return;
 
     /* --- Send matrices --- */
 
@@ -1330,7 +1330,7 @@ void raster_geometry(const r3d_render_call_t* call)
     /* --- Use shader --- */
 
     R3D_SurfaceShader* shader = call->mesh.material.shader;
-    R3D_SHADER_USE_SELECT(scene.geometry, shader);
+    if (!R3D_SHADER_USE_SELECT(scene.geometry, shader)) return;
 
     /* --- Send matrices --- */
 
@@ -1406,7 +1406,7 @@ void raster_decal(const r3d_render_call_t* call)
     /* --- Use shader --- */
 
     R3D_SurfaceShader* shader = call->decal.instance.shader;
-    R3D_SHADER_USE_SELECT(scene.decal, shader);
+    if (!R3D_SHADER_USE_SELECT(scene.decal, shader)) return;
 
     /* --- Bind global textures --- */
 
@@ -1469,7 +1469,7 @@ void raster_forward(const r3d_render_call_t* call)
     /* --- Use shader --- */
 
     R3D_SurfaceShader* shader = call->mesh.material.shader;
-    R3D_SHADER_USE_SELECT(scene.forward, shader);
+    if (!R3D_SHADER_USE_SELECT(scene.forward, shader)) return;
 
     /* --- Set view related data --- */
 
@@ -1552,7 +1552,7 @@ void raster_unlit(const r3d_render_call_t* call, bool opaque)
     /* --- Use shader --- */
 
     R3D_SurfaceShader* shader = call->mesh.material.shader;
-    R3D_SHADER_USE_SELECT(scene.unlit, shader);
+    if (!R3D_SHADER_USE_SELECT(scene.unlit, shader)) return;
 
     /* --- Send matrices --- */
 
@@ -2485,6 +2485,9 @@ r3d_target_t pass_post_screen(R3D_ScreenShaderStage stage, r3d_target_t sceneTar
         R3D_ScreenShader* shader = *it;
         const R3D_ScreenBuffer* output = shader->data.output;
 
+        // Before swapping the scene, a failed shader is skipped as if it was not in the chain
+        if (!R3D_SHADER_USE_CUSTOM(shader, post.screen)) continue;
+
         // Buffers are resolved before binding the output, a new one is cleared with its own framebuffer
         int inputs[R3D_MAX_SHADER_SAMPLERS];
         bool pingPong = false;
@@ -2513,8 +2516,6 @@ r3d_target_t pass_post_screen(R3D_ScreenShaderStage stage, r3d_target_t sceneTar
             r3d_viewport_screen_buffer_size(viewport, output, &w, &h);
             passSize = (Vector2) {(float)w, (float)h};
         }
-
-        R3D_SHADER_USE_CUSTOM(shader, post.screen);
 
         R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uSceneTex, TARGET(sceneSource));
         R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uAlbedoTex, TARGET(R3D_TARGET_ALBEDO));

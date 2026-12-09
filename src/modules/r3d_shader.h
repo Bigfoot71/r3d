@@ -36,33 +36,15 @@
 // Shader usage macros
 // ----------------------------------------
 
+/* Expressions, false if the program failed to compile, then nothing must be drawn with it */
 #define R3D_SHADER__USE_IMPL(target, custom, shader_name)                       \
-do {                                                                            \
-    if ((target)->id == 0)                                                      \
-    {                                                                           \
-        bool ok = R3D_MOD_SHADER_LOADER.shader_name(custom);                    \
-        R3D_ASSERT(ok);                                                         \
-    }                                                                           \
-    if (R3D_MOD_SHADER.currentProgram != (target)->id)                          \
-    {                                                                           \
-        R3D_MOD_SHADER.currentProgram = (target)->id;                           \
-        glUseProgram((target)->id);                                             \
-    }                                                                           \
-    if ((custom) != NULL)                                                       \
-    {                                                                           \
-        r3d_shader_custom_bind_samplers(custom);                                \
-        r3d_shader_custom_bind_uniforms(custom);                                \
-    }                                                                           \
-} while (0)
+    r3d_shader_use_program(&(target)->id, R3D_MOD_SHADER_LOADER.shader_name, (custom))
 
 #define R3D_SHADER_USE(shader_name)                                             \
     R3D_SHADER__USE_IMPL(R3D_SHADER_BASE(shader_name), NULL, shader_name)
 
-#define R3D_SHADER_USE_CUSTOM(custom, shader_name)                              \
-do {                                                                            \
-    R3D_ASSERT((custom) != NULL);                                               \
-    R3D_SHADER__USE_IMPL(R3D_SHADER_CUSTOM(custom, shader_name), custom, shader_name); \
-} while (0)
+#define R3D_SHADER_USE_CUSTOM(custom, shader_name) \
+    R3D_SHADER__USE_IMPL(R3D_SHADER_CUSTOM(custom, shader_name), custom, shader_name)
 
 #define R3D_SHADER_USE_SELECT(shader_name, custom) \
     R3D_SHADER__USE_IMPL(R3D_SHADER_SELECT(shader_name, custom), custom, shader_name)
@@ -1205,6 +1187,7 @@ typedef struct {
     };
     r3d_rshade_uniform_layout_t uniforms;
     char userCode[R3D_MAX_SHADER_CODE_LENGTH];
+    bool failed;    //< A variant failed to compile, the shader is ignored
 } r3d_shader_custom_program_t;
 
 typedef struct {
@@ -1571,6 +1554,13 @@ bool r3d_shader_init(void);
  * Called once during `R3D_Close()`
  */
 void r3d_shader_quit(void);
+
+/*
+ * Uses a program, compiled on first use, false if it failed to compile.
+ * A failed custom shader is not compiled again, and is ignored from then on.
+ * Called by `R3D_SHADER_USE`, no need to call it manually.
+ */
+bool r3d_shader_use_program(GLuint* id, r3d_shader_loader_func loader, r3d_shader_custom_t* custom);
 
 /*
  * Binds the texture to the specified sampler.

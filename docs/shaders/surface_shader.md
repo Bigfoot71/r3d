@@ -520,6 +520,7 @@ void fragment() {
 - Rendering mode separation: `opaque` and `blend` apply to **lit objects** only, while `unlit` applies to **unlit objects** regardless of opacity
 - If no pragma is specified, only `opaque` is pre-compiled
 - Variants not in the pragma can still be used; they just compile lazily
+- A pre-compiled variant that fails to compile makes the loading fail; a variant compiled later that fails is logged once, then the shader is ignored, nothing using it is drawn anymore
 
 ---
 
