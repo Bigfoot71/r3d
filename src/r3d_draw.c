@@ -318,6 +318,9 @@ void R3D_End(void)
 
     pass_scene_background(sceneTarget);
 
+    // Screen passes write the next scene target, the result is then the current one
+    sceneTarget = swap_scene(pass_post_screen(R3D_SCREEN_SHADER_STAGE_OPAQUE, swap_scene(sceneTarget)));
+
     if (env->fog.mode != R3D_FOG_DISABLED)
     {
         pass_deferred_fog(sceneTarget);
@@ -2468,6 +2471,14 @@ r3d_target_t pass_post_auto_exposure(r3d_target_t sceneTarget)
 r3d_target_t pass_post_screen(R3D_ScreenShaderStage stage, r3d_target_t sceneTarget)
 {
     R3D_Viewport* viewport = R3D.viewport;
+
+    if (viewport->screenShaders[stage].count == 0)
+    {
+        return sceneTarget;
+    }
+
+    // The OPAQUE stage runs among the scene passes, which leave depth test or blending on
+    r3d_pipeline_apply(&(r3d_pipeline_t) {0});
 
     R3D_ARRAY_FOR_EACH(viewport->screenShaders[stage], R3D_ScreenShader*, it)
     {

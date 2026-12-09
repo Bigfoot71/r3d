@@ -20,7 +20,7 @@ Unlike surface shaders, they operate on the final image rather than individual o
 
 ## Overview
 
-Screen shaders process the entire rendered frame as a 2D image. They run after all 3D rendering is complete, at one of the [stages](#stages) of the post-processing, and can read from depth, color, and geometry buffers to create post-processing effects.
+Screen shaders process the rendered frame as a 2D image. They run at one of the [stages](#stages) of the frame, most of them after all 3D rendering is complete, and can read from depth, color, and geometry buffers to create post-processing effects.
 
 They run at the render resolution of the viewport, before the upscaling to the output.
 
@@ -385,15 +385,17 @@ R3D_SetScreenShaderSampler(shader, "u_lut", lut);
 
 ## Stages
 
-Each screen shader runs at one stage of the post-processing, chosen when it is added to a chain:
+Each screen shader runs at one stage of the frame, chosen when it is added to a chain:
 
 | Stage | Runs | Input color |
 |-------|------|-------------|
+| `R3D_SCREEN_SHADER_STAGE_OPAQUE` | After the opaque surfaces and the background, before fog and forward rendering | Scene-referred HDR linear, opaque surfaces and background only |
 | `R3D_SCREEN_SHADER_STAGE_SCENE` | Before the built-in post-processing (DoF, bloom, auto exposure) | Scene-referred HDR linear, before auto exposure |
 | `R3D_SCREEN_SHADER_STAGE_POST` | After the built-in HDR post-processing, before output conversion | Scene-referred HDR linear |
 | `R3D_SCREEN_SHADER_STAGE_OUTPUT` | After tonemapping and output conversion, before anti-aliasing | Display-referred LDR |
 | `R3D_SCREEN_SHADER_STAGE_FINAL` | After anti-aliasing, before the final blit | Final display-referred image |
 
+- **OPAQUE** sees an image matching the geometry buffers: each pixel is either an opaque surface or the background.
 - **SCENE** is an advanced stage: what is written there affects bloom, auto exposure, and all later passes.
 - **OUTPUT** suits most artistic image effects (color effects, outlines, distortions).
 - **FINAL** suits overlays, grain, scanlines, sharpening, fades, and debug visualization.
