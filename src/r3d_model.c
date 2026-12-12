@@ -11,6 +11,10 @@
 #include <r3d/r3d_model.h>
 #include <r3d/r3d_mesh.h>
 #include <r3d_config.h>
+#include <stddef.h>
+#include <string.h>
+
+#include "./common/r3d_helper.h"
 
 #ifdef R3D_SUPPORT_ASSIMP
 #   include "./importer/r3d_importer_internal.h"
