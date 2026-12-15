@@ -152,8 +152,9 @@ struct R3D_Viewport {
 extern struct r3d_viewport {
     R3D_Viewport* defaultViewport;      //< Viewport used when NULL is given
     R3D_Viewport* list;                 //< All loaded viewports, including the default one
-    GLuint upscaleTexture;              //< Output size intermediate of the FSR upscaling, shared by all viewports
-    int upscaleWidth, upscaleHeight;    //< Allocated size of the upscale texture
+    GLuint presentTextures[2];          //< Output size ping-pong of the presentation, shared by all viewports, 0 until needed
+    int presentWidth[2];                //< Allocated width of each present texture
+    int presentHeight[2];               //< Allocated height of each present texture
 } R3D_MOD_VIEWPORT;
 
 // ========================================
@@ -212,8 +213,11 @@ void r3d_viewport_target_gen_mipmaps(R3D_Viewport* viewport, r3d_target_t target
 /* Binds viewport targets as framebuffer */
 void r3d_viewport_bind_targets(R3D_Viewport* viewport, const r3d_target_pass_t* pass);
 
-/* Returns the shared upscale texture (RGB10_A2), grown to at least the given size */
-GLuint r3d_viewport_upscale_texture(int width, int height);
+/*
+ * Returns a present texture (RGB10_A2), allocated or grown to at least the given size.
+ * They hold the output size passes after the scaling, only the region of that size is used.
+ */
+GLuint r3d_viewport_present_texture(int index, int width, int height);
 
 // ========================================
 // SCREEN BUFFER FUNCTIONS

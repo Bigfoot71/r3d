@@ -16,22 +16,41 @@
  * @defgroup Viewport
  * @brief Independent rendering contexts.
  *
- * A viewport owns everything specific to a rendering like
+ * A viewport owns everything specific to one view of the scene:
  * its render targets, its history and its presentation settings.
- *
- * Its targets are allocated once at a fixed capacity. Each frame only renders
- * into the part of them matching the render size, which is derived from the
- * output rectangle given to @ref R3D_BeginPro().
  *
  * A default viewport is created by @ref R3D_Init(). Every function taking a
  * viewport accepts NULL to refer to it. Create additional viewports when
  * rendering several independent views in the same frame (split-screen, etc).
  *
+ * ## Sizes
+ *
+ * Three sizes are involved when rendering with a viewport:
+ *
+ * - **Capacity**: the memory allocated by @ref R3D_LoadViewport().
+ *   It is the largest image the viewport can render, and never changes.
+ * - **Render size**: the number of pixels actually rendered, set with
+ *   @ref R3D_SetRenderSize(). It can change at any time, without reallocation.
+ * - **Output rectangle**: the area of the screen or texture where the
+ *   image is displayed, given to @ref R3D_BeginPro().
+ *
+ * By default the render size is 0x0, which means "same as the output rectangle":
+ * the image is rendered at exactly the size it is displayed.
+ *
+ * When the render size is different, R3D_End() resizes the image to the output rectangle:
+ * - Smaller render size: upscaled with the upscale mode (faster, less sharp).
+ * - Larger render size: downscaled with the downscale mode (supersampling, sharper, slower).
+ *
+ * A render size larger than the capacity is reduced to fit in it, keeping its shape.
+ *
  * ## Usage
  *
  * ```c
  * R3D_Viewport* viewport = R3D_LoadViewport(1920, 1080);
- * R3D_SetRenderScale(viewport, 0.5f);
+ *
+ * // Render half as many pixels per axis as the window has, then upscale with FSR
+ * R3D_SetRenderSize(viewport, GetRenderWidth() / 2, GetRenderHeight() / 2);
+ * R3D_SetUpscaleMode(viewport, R3D_UPSCALE_FSR);
  *
  * R3D_BeginPro(viewport, camera, (RenderTexture) {0}, (Rectangle) {0});
  *     // ...
@@ -74,17 +93,19 @@ typedef enum R3D_AntiAliasingPreset {
 } R3D_AntiAliasingPreset;
 
 /**
- * @brief Aspect ratio handling modes for rendering.
+ * @brief How the image is placed when the render size and the output rectangle have different shapes.
+ *
+ * Has no effect while the render size follows the output rectangle (0x0).
  */
 typedef enum R3D_AspectMode {
-    R3D_ASPECT_EXPAND,      ///< Stretches the fixed render size to fill the output rectangle.
-    R3D_ASPECT_KEEP         ///< Preserves the fixed render size aspect ratio, adding empty gaps if necessary.
+    R3D_ASPECT_EXPAND,      ///< Fills the whole output rectangle. The camera uses the output shape, so the scene is not distorted, only the pixels are stretched.
+    R3D_ASPECT_KEEP         ///< Keeps the shape of the render size, centered in the output rectangle with empty bars on the sides (letterboxing).
 } R3D_AspectMode;
 
 /**
  * @brief Upscaling/filtering methods for rendering output.
  *
- * Applied when the output rectangle is larger than the render size.
+ * Applied when the render size is smaller than the output rectangle.
  */
 typedef enum R3D_UpscaleMode {
     R3D_UPSCALE_NEAREST,    ///< Nearest-neighbor upscaling: very fast, but produces blocky pixels.
@@ -96,7 +117,7 @@ typedef enum R3D_UpscaleMode {
 /**
  * @brief Downscaling/filtering methods for rendering output.
  *
- * Applied when the output rectangle is smaller than the render size.
+ * Applied when the render size is larger than the output rectangle.
  */
 typedef enum R3D_DownscaleMode {
     R3D_DOWNSCALE_NEAREST,  ///< Nearest-neighbor downscaling: very fast, but produces aliasing.
@@ -135,15 +156,12 @@ typedef struct R3D_Viewport R3D_Viewport;
 /**
  * @brief Presentation settings of a viewport.
  *
- * The render size is either relative to the output rectangle (renderScale),
- * or fixed when renderWidth and renderHeight are both greater than zero.
- * It is always limited to the viewport capacity.
+ * See the sizes section of the module description for the render size.
  */
 typedef struct R3D_ViewportSettings {
-    float renderScale;                          ///< Render size relative to the output rectangle (default: 1.0f)
-    int renderWidth;                            ///< Fixed render width, 0 to use renderScale (default: 0)
-    int renderHeight;                           ///< Fixed render height, 0 to use renderScale (default: 0)
-    R3D_AspectMode aspectMode;                  ///< Aspect handling, only used with a fixed render size (default: EXPAND)
+    int renderWidth;                            ///< Rendered width in pixels, 0 with renderHeight to follow the output rectangle (default: 0)
+    int renderHeight;                           ///< Rendered height in pixels, 0 with renderWidth to follow the output rectangle (default: 0)
+    R3D_AspectMode aspectMode;                  ///< Placement when the render size and the output have different shapes (default: EXPAND)
     R3D_UpscaleMode upscaleMode;                ///< Filter used when the render size is smaller than the output (default: NEAREST)
     R3D_DownscaleMode downscaleMode;            ///< Filter used when the render size is larger than the output (default: NEAREST)
     R3D_AntiAliasingMode antiAliasingMode;      ///< Anti-aliasing mode (default: NONE)
@@ -157,7 +175,6 @@ typedef struct R3D_ViewportSettings {
 
 #define R3D_VIEWPORT_SETTINGS_BASE                             \
     R3D_LITERAL(R3D_ViewportSettings) {                        \
-        .renderScale        = 1.0f,                            \
         .renderWidth        = 0,                               \
         .renderHeight       = 0,                               \
         .aspectMode         = R3D_ASPECT_EXPAND,               \
@@ -179,8 +196,9 @@ extern "C" {
 /**
  * @brief Creates a viewport with the given capacity.
  *
- * The capacity is the maximum render size, it cannot be changed afterwards.
- * It may be slightly rounded up internally. Targets are allocated on first use.
+ * The capacity is the largest render size the viewport supports, it cannot be changed afterwards.
+ * To render larger images, create a new viewport. It may be slightly rounded up internally.
+ * Targets are allocated on first use.
  *
  * @return The new viewport, or NULL on failure.
  */
@@ -212,24 +230,20 @@ R3DAPI R3D_ViewportSettings* R3D_GetViewportSettings(R3D_Viewport* viewport);
 R3DAPI void R3D_SetViewportSettings(R3D_Viewport* viewport, const R3D_ViewportSettings* settings);
 
 /**
- * @brief Gets the render scale, relative to the output rectangle.
- */
-R3DAPI float R3D_GetRenderScale(const R3D_Viewport* viewport);
-
-/**
- * @brief Sets the render scale, relative to the output rectangle (e.g. 0.5 or 2.0).
- *
- * Only used while no fixed render size is set.
- */
-R3DAPI void R3D_SetRenderScale(R3D_Viewport* viewport, float scale);
-
-/**
- * @brief Gets the fixed render size, zero if the render scale is used.
+ * @brief Gets the render size, 0x0 when it follows the output rectangle.
  */
 R3DAPI void R3D_GetRenderSize(const R3D_Viewport* viewport, int* width, int* height);
 
 /**
- * @brief Sets a fixed render size, or zero to use the render scale again.
+ * @brief Sets the number of pixels to render.
+ *
+ * Give 0x0 to render at the size of the output rectangle (default).
+ * Otherwise both values must be greater than zero.
+ *
+ * To render at a fraction of the output, compute the size from it:
+ * ```c
+ * R3D_SetRenderSize(viewport, (int)(outputWidth * 0.75f), (int)(outputHeight * 0.75f));
+ * ```
  */
 R3DAPI void R3D_SetRenderSize(R3D_Viewport* viewport, int width, int height);
 
@@ -261,7 +275,7 @@ R3DAPI void R3D_SetAntiAliasingPreset(R3D_Viewport* viewport, R3D_AntiAliasingPr
 R3DAPI R3D_AspectMode R3D_GetAspectMode(const R3D_Viewport* viewport);
 
 /**
- * @brief Sets the aspect mode, only used with a fixed render size.
+ * @brief Sets the aspect mode, used when the render size and the output rectangle have different shapes.
  */
 R3DAPI void R3D_SetAspectMode(R3D_Viewport* viewport, R3D_AspectMode mode);
 

@@ -337,9 +337,12 @@ void r3d_viewport_quit(void)
     }
     R3D_MOD_VIEWPORT.defaultViewport = NULL;
 
-    delete_texture(&R3D_MOD_VIEWPORT.upscaleTexture);
-    R3D_MOD_VIEWPORT.upscaleWidth = 0;
-    R3D_MOD_VIEWPORT.upscaleHeight = 0;
+    for (int i = 0; i < 2; i++)
+    {
+        delete_texture(&R3D_MOD_VIEWPORT.presentTextures[i]);
+        R3D_MOD_VIEWPORT.presentWidth[i] = 0;
+        R3D_MOD_VIEWPORT.presentHeight[i] = 0;
+    }
 }
 
 R3D_Viewport* r3d_viewport_create(int capacityWidth, int capacityHeight)
@@ -512,35 +515,43 @@ void r3d_viewport_bind_targets(R3D_Viewport* viewport, const r3d_target_pass_t* 
     r3d_framebuffer_bind(&fb);
 }
 
-GLuint r3d_viewport_upscale_texture(int width, int height)
+GLuint r3d_viewport_present_texture(int index, int width, int height)
 {
-    int w = R3D_MAX(width, R3D_MOD_VIEWPORT.upscaleWidth);
-    int h = R3D_MAX(height, R3D_MOD_VIEWPORT.upscaleHeight);
+    GLuint* texture = &R3D_MOD_VIEWPORT.presentTextures[index];
+    int* allocW = &R3D_MOD_VIEWPORT.presentWidth[index];
+    int* allocH = &R3D_MOD_VIEWPORT.presentHeight[index];
 
-    if (R3D_MOD_VIEWPORT.upscaleTexture != 0 && w == R3D_MOD_VIEWPORT.upscaleWidth && h == R3D_MOD_VIEWPORT.upscaleHeight)
+    if (*texture != 0 && width <= *allocW && height <= *allocH)
     {
-        return R3D_MOD_VIEWPORT.upscaleTexture;
+        return *texture;
     }
 
-    if (R3D_MOD_VIEWPORT.upscaleTexture == 0)
+    // Only grows, rounded up to limit reallocations while a window is resized
+    GLint maxTexSize = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexSize);
+
+    int w = R3D_MIN((R3D_MAX(width, *allocW) + 15) & ~15, maxTexSize);
+    int h = R3D_MIN((R3D_MAX(height, *allocH) + 15) & ~15, maxTexSize);
+
+    if (*texture == 0)
     {
-        glGenTextures(1, &R3D_MOD_VIEWPORT.upscaleTexture);
+        glGenTextures(1, texture);
     }
 
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, R3D_MOD_VIEWPORT.upscaleTexture);
+    glBindTexture(GL_TEXTURE_2D, *texture);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB10_A2, w, h, 0, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV, NULL);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glBindTexture(GL_TEXTURE_2D, 0);
 
-    R3D_MOD_VIEWPORT.upscaleWidth = w;
-    R3D_MOD_VIEWPORT.upscaleHeight = h;
+    *allocW = w;
+    *allocH = h;
 
-    return R3D_MOD_VIEWPORT.upscaleTexture;
+    return *texture;
 }
 
 // ========================================

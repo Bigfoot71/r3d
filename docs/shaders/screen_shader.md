@@ -89,7 +89,7 @@ Screen shaders provide built-in variables for screen-space operations:
 | `PROJECTION_MODE` | `int` | Projection mode (same as raylib's projection type) (read-only) |
 | `NEAR_PLANE` | `float` | Near clipping plane distance (read-only) |
 | `FAR_PLANE` | `float` | Far clipping plane distance (read-only) |
-| `RESOLUTION` | `vec2` | Resolution of the pass in pixels, the render resolution or the size of the [output buffer](#screen-buffers) (read-only) |
+| `RESOLUTION` | `vec2` | Resolution of the pass in pixels: the render resolution, the output resolution in the [FINAL stage](#stages), or the size of the [output buffer](#screen-buffers) (read-only) |
 | `TEXEL_SIZE` | `vec2` | Size of one texel of the pass (1.0 / RESOLUTION) (read-only) |
 | `ASPECT` | `float` | Screen aspect ratio (read-only) |
 | `TEXCOORD` | `vec2` | Normalized texture coordinates (0.0 to 1.0) |
@@ -307,7 +307,7 @@ Albedo, normals and material properties are written by opaque surfaces and decal
 
 Only the color and the screen buffers are filtered, the `Sample` functions of depth, normals, albedo and material properties read the nearest pixel, these data cannot be interpolated between surfaces.
 
-The `Fetch` functions of the scene take pixel coordinates at the render resolution. In a pass writing a [buffer](#screen-buffers) of lower resolution, `PIXCOORD` is in pixels of that buffer, use the `Sample` functions with `TEXCOORD` instead.
+`PIXCOORD` is in pixels of the pass, while each `Fetch` function reads its data at its own resolution, the color at the resolution of the scene (the output resolution in the FINAL stage), the depth, normals, albedo and material properties at the render resolution. When they differ, use the `Sample` functions with `TEXCOORD` instead. This is the case in a pass writing a [buffer](#screen-buffers) of lower resolution, and for the geometry data in the FINAL stage when the render size differs from the output size.
 
 ---
 
@@ -393,12 +393,12 @@ Each screen shader runs at one stage of the frame, chosen when it is added to a 
 | `R3D_SCREEN_SHADER_STAGE_SCENE` | Before the built-in post-processing (DoF, bloom, auto exposure) | Scene-referred HDR linear, before auto exposure |
 | `R3D_SCREEN_SHADER_STAGE_POST` | After the built-in HDR post-processing, before output conversion | Scene-referred HDR linear |
 | `R3D_SCREEN_SHADER_STAGE_OUTPUT` | After tonemapping and output conversion, before anti-aliasing | Display-referred LDR |
-| `R3D_SCREEN_SHADER_STAGE_FINAL` | After anti-aliasing, before the final blit | Final display-referred image |
+| `R3D_SCREEN_SHADER_STAGE_FINAL` | After anti-aliasing and the scaling to the output size | Final display-referred image, at the output resolution |
 
-- **OPAQUE** sees an image matching the geometry buffers: each pixel is either an opaque surface or the background.
-- **SCENE** is an advanced stage: what is written there affects bloom, auto exposure, and all later passes.
-- **OUTPUT** suits most artistic image effects (color effects, outlines, distortions).
-- **FINAL** suits overlays, grain, scanlines, sharpening, fades, and debug visualization.
+- **OPAQUE**: only the opaque surfaces and the background, each pixel matches the geometry buffers. Linear color (proportional to light).
+- **SCENE**: the whole scene, before bloom, depth of field and auto exposure, which all see what is written here. Linear color, for advanced uses.
+- **OUTPUT**: the tonemapped image, before anti-aliasing. Perceptual color (as displayed), the place for most artistic effects: color grading, outlines, distortions.
+- **FINAL**: the finished image, at the output resolution. Perceptual color, for overlays, grain, scanlines and fades, which stay sharp even with a lower render size.
 
 ---
 
@@ -730,7 +730,7 @@ void fragment() {               // Required: fragment stage
 vec2 TEXCOORD;      // Normalized coordinates [0..1]
 ivec2 PIXCOORD;     // Integer pixel coordinates
 vec2 TEXEL_SIZE;    // Size of one pixel of the pass (1.0 / RESOLUTION)
-vec2 RESOLUTION;    // Resolution of the pass (render size or output buffer size)
+vec2 RESOLUTION;    // Resolution of the pass (render size, output size in FINAL, or output buffer size)
 float ASPECT;       // Screen aspect ratio
 float TIME;         // Time in seconds
 float DELTA_TIME;   // Seconds since the last render of the viewport

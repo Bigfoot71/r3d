@@ -112,9 +112,9 @@ int main(void)
         env->colorGrading.saturation = saturation;
 
         // Viewport settings (NULL is the default viewport)
-        // A render scale below 1 renders fewer pixels then upscales them (faster, a bit blurrier)
+        // Rendering fewer pixels than the window has, then upscaling them, is faster but a bit blurrier
         R3D_SetAntiAliasingMode(NULL, aaMode);
-        R3D_SetRenderScale(NULL, renderScale);
+        R3D_SetRenderSize(NULL, (int)(GetRenderWidth() * renderScale), (int)(GetRenderHeight() * renderScale));
         R3D_SetUpscaleMode(NULL, upscale);
 
         BeginDrawing();

@@ -37,7 +37,10 @@ uniform sampler2D uNormalTex;
 uniform sampler2D uOrmTex;
 uniform sampler2D uDepthTex;
 
+uniform sampler2D uDepthStencilTex; //< Hardware depth, written when this pass presents into the final target
+
 uniform vec2 uPassSize;     //< Size of the written region, scene or buffer
+uniform vec2 uSceneSize;    //< Size of the scene region in uSceneTex, the output size after the scaling
 
 // ================================
 // Built-In: Constants
@@ -76,14 +79,18 @@ vec4 COLOR = vec4(0.0);
 // User Callables
 // ================================
 
+// The scene is not always in a viewport target, so its region comes from uSceneSize, not uFrame
+
 vec4 FetchColor(ivec2 pixCoord)
 {
-    return texelFetch(uSceneTex, pixCoord, 0);
+    return texelFetch(uSceneTex, clamp(pixCoord, ivec2(0), ivec2(uSceneSize) - 1), 0);
 }
 
 vec4 SampleColor(vec2 texCoord)
 {
-    return textureLod(uSceneTex, F_TexCoordClamped(uSceneTex, texCoord), 0.0);
+    vec2 size = vec2(textureSize(uSceneTex, 0));
+    vec2 uv = clamp(texCoord * uSceneSize / size, 0.5 / size, (uSceneSize - 0.5) / size);
+    return textureLod(uSceneTex, uv, 0.0);
 }
 
 vec3 FetchAlbedo(ivec2 pixCoord)
@@ -198,7 +205,7 @@ vec4 SampleBufferLod(sampler2D buffer, vec2 texCoord, float lod)
 void main()
 {
     TEXCOORD = vTexCoord;
-    PIXCOORD = ivec2(gl_FragCoord.xy);
+    PIXCOORD = ivec2(vTexCoord * uPassSize);    //< Not gl_FragCoord, the pass can be offset in the final target
     FRAME_INDEX = uFrame.index;
     TIME = uFrame.time;
     DELTA_TIME = uFrame.deltaTime;
@@ -206,4 +213,8 @@ void main()
     fragment();
 
     FragColor = COLOR;
+
+    // Only kept when the pass presents into the final target, so that raylib can draw on top
+    ivec2 depthCoord = clamp(ivec2(vTexCoord * uFrame.screenSize), ivec2(0), ivec2(uFrame.screenSize) - 1);
+    gl_FragDepth = texelFetch(uDepthStencilTex, depthCoord, 0).r;
 }
