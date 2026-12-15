@@ -89,6 +89,7 @@ out vec4 FragColor;
 // ================================
 
 uniform sampler2D uSceneTex;
+uniform sampler2D uDepthTex;    //< Hardware depth, written when this pass presents into the final target
 
 // ================================
 // Main Function
@@ -127,7 +128,10 @@ void main()
     );
 
     // Not a fan of this, but we have to deal with transparent background...
-    float alpha = texelFetch(uSceneTex, ivec2(gl_FragCoord.xy), 0).a;
+    // Pixel coordinates from the texcoord, the pass can be offset in the final target
+    ivec2 pixCoord = clamp(ivec2(vTexCoord * uFrame.screenSize), ivec2(0), ivec2(uFrame.screenSize) - 1);
+    float alpha = texelFetch(uSceneTex, pixCoord, 0).a;
 
     FragColor = vec4(aa.rgb, alpha);
+    gl_FragDepth = texelFetch(uDepthTex, pixCoord, 0).r;
 }

@@ -50,16 +50,16 @@ typedef struct R3D_ScreenBuffer R3D_ScreenBuffer;
  * anti-aliasing. It receives display-referred LDR color and is suitable for
  * most artistic image effects.
  *
- * The FINAL stage runs after anti-aliasing, before the final blit. It receives
- * the final display-referred image and is suitable for overlays, grain,
- * scanlines, sharpening, fades, and debug visualization.
+ * The FINAL stage runs after anti-aliasing and the scaling to the output size,
+ * at the output resolution. It receives the final display-referred image and
+ * is suitable for overlays, grain, scanlines, sharpening, fades, and debug visualization.
  */
 typedef enum R3D_ScreenShaderStage {
     R3D_SCREEN_SHADER_STAGE_OPAQUE, ///< After opaque surfaces and background, before fog and forward rendering.
     R3D_SCREEN_SHADER_STAGE_SCENE,  ///< Before built-in post-processing; advanced HDR scene stage.
     R3D_SCREEN_SHADER_STAGE_POST,   ///< After built-in HDR post-processing, before output conversion.
     R3D_SCREEN_SHADER_STAGE_OUTPUT, ///< After output conversion, before anti-aliasing.
-    R3D_SCREEN_SHADER_STAGE_FINAL,  ///< After anti-aliasing, before final blit.
+    R3D_SCREEN_SHADER_STAGE_FINAL,  ///< After anti-aliasing and scaling, at the output resolution.
     R3D_SCREEN_SHADER_STAGE_COUNT,  ///< Number of screen shader stages.
 } R3D_ScreenShaderStage;
 

@@ -1705,6 +1705,7 @@ bool r3d_shader_load_post_screen(r3d_shader_custom_t* custom)
     SET_UNIFORM_BUFFER(screen, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
 
     GET_LOCATION(screen, uPassSize);
+    GET_LOCATION(screen, uSceneSize);
 
     if (strstr(custom->program->userCode, "UserBlock") != NULL)
     {
@@ -1717,6 +1718,7 @@ bool r3d_shader_load_post_screen(r3d_shader_custom_t* custom)
     SET_SAMPLER(screen, uNormalTex, R3D_SHADER_SAMPLER_BUFFER_NORMAL);
     SET_SAMPLER(screen, uOrmTex, R3D_SHADER_SAMPLER_BUFFER_ORM);
     SET_SAMPLER(screen, uDepthTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH);
+    SET_SAMPLER(screen, uDepthStencilTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH_STENCIL);
 
     set_custom_samplers(screen->id, custom);
 
@@ -1761,6 +1763,7 @@ static bool load_post_fxaa(r3d_shader_custom_t* custom, int index)
 
     USE_SHADER(fxaa);
     SET_SAMPLER(fxaa, uSceneTex, R3D_SHADER_SAMPLER_BUFFER_SCENE);
+    SET_SAMPLER(fxaa, uDepthTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH);
 
     return true;
 }
@@ -1812,6 +1815,7 @@ static bool load_post_smaa(r3d_shader_custom_t* custom, int index)
     USE_SHADER(smaa);
     SET_SAMPLER(smaa, uSceneTex, R3D_SHADER_SAMPLER_BUFFER_SCENE);
     SET_SAMPLER(smaa, uBlendTex, R3D_SHADER_SAMPLER_BUFFER_SMAA_BLEND);
+    SET_SAMPLER(smaa, uDepthTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH);
 
     return true;
 }
@@ -1857,6 +1861,8 @@ bool r3d_shader_load_blit_common_copy(r3d_shader_custom_t* custom)
 
     DECL_SHADER(r3d_shader_blit_common_copy_t, blit, commonCopy);
     LOAD_SHADER(commonCopy, SCREEN_VERT, COMMON_COPY_FRAG);
+
+    GET_LOCATION(commonCopy, uSourceSize);
 
     USE_SHADER(commonCopy);
     SET_SAMPLER(commonCopy, uSourceTex, R3D_SHADER_SAMPLER_SOURCE_2D_0);

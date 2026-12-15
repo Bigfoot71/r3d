@@ -282,6 +282,9 @@ typedef enum {
     // Scene miscs
     R3D_SHADER_SAMPLER_BONE_MATRICES        = 16,
 
+    // Hardware depth, when another depth is already bound
+    R3D_SHADER_SAMPLER_BUFFER_DEPTH_STENCIL = 17,
+
     // Buffers
     R3D_SHADER_SAMPLER_BUFFER_DEPTH_HALF    = 19,
     R3D_SHADER_SAMPLER_BUFFER_SCENE         = 20,
@@ -351,6 +354,7 @@ static const GLenum R3D_MOD_SHADER_SAMPLER_TYPES[R3D_SHADER_SAMPLER_COUNT] =
     [R3D_SHADER_SAMPLER_BUFFER_ORM]             = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_DEPTH]           = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_DEPTH_HALF]      = GL_TEXTURE_2D,
+    [R3D_SHADER_SAMPLER_BUFFER_DEPTH_STENCIL]   = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_SELECTOR]        = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_RADIANCE]        = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_SPECULAR]        = GL_TEXTURE_2D,
@@ -1069,7 +1073,9 @@ typedef struct {
     r3d_shader_uniform_sampler_t uNormalTex;
     r3d_shader_uniform_sampler_t uOrmTex;
     r3d_shader_uniform_sampler_t uDepthTex;
+    r3d_shader_uniform_sampler_t uDepthStencilTex;
     r3d_shader_uniform_vec2_t uPassSize;
+    r3d_shader_uniform_vec2_t uSceneSize;
 } r3d_shader_post_screen_t;
 
 typedef struct {
@@ -1080,12 +1086,14 @@ typedef struct {
 typedef struct {
     GLuint id;
     r3d_shader_uniform_sampler_t uSceneTex;
+    r3d_shader_uniform_sampler_t uDepthTex;
 } r3d_shader_post_fxaa_t;
 
 typedef struct {
     GLuint id;
     r3d_shader_uniform_sampler_t uSceneTex;
     r3d_shader_uniform_sampler_t uBlendTex;
+    r3d_shader_uniform_sampler_t uDepthTex;
 } r3d_shader_post_smaa_t;
 
 typedef struct {
@@ -1098,6 +1106,7 @@ typedef struct {
     GLuint id;
     r3d_shader_uniform_sampler_t uSourceTex;
     r3d_shader_uniform_sampler_t uDepthTex;
+    r3d_shader_uniform_vec2_t uSourceSize;
 } r3d_shader_blit_common_copy_t;
 
 typedef struct {

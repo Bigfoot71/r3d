@@ -6,7 +6,7 @@
  * For conditions of distribution and use, see accompanying LICENSE file.
  */
 
-// NOTE: Must only be used between two targets of the same dimensions
+// NOTE: Must only be used between two regions of the same dimensions
 
 #version 330 core
 
@@ -16,12 +16,14 @@ noperspective in vec2 vTexCoord;
 
 uniform sampler2D uSourceTex;
 uniform sampler2D uDepthTex;
+uniform vec2 uSourceSize;   //< Size of the copied region of the source
 
 out vec4 FragColor;
 
 void main()
 {
-    ivec2 pixCoord = clamp(ivec2(vTexCoord * uFrame.screenSize), ivec2(0), ivec2(uFrame.screenSize) - 1);
-    FragColor = texelFetch(uSourceTex, pixCoord, 0);
-    gl_FragDepth = texelFetch(uDepthTex, pixCoord, 0).r;
+    ivec2 srcCoord = clamp(ivec2(vTexCoord * uSourceSize), ivec2(0), ivec2(uSourceSize) - 1);
+    ivec2 depthCoord = clamp(ivec2(vTexCoord * uFrame.screenSize), ivec2(0), ivec2(uFrame.screenSize) - 1);
+    FragColor = texelFetch(uSourceTex, srcCoord, 0);
+    gl_FragDepth = texelFetch(uDepthTex, depthCoord, 0).r;
 }

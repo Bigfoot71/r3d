@@ -15,6 +15,7 @@
 
 uniform sampler2D uSceneTex;
 uniform sampler2D uBlendTex;
+uniform sampler2D uDepthTex;    //< Hardware depth, written when this pass presents into the final target
 
 noperspective in vec2 vTexCoord;
 noperspective in vec4 vOffset;
@@ -24,4 +25,8 @@ out vec4 FragColor;
 void main()
 {
     FragColor = SMAANeighborhoodBlendingPS(vTexCoord, vOffset, uSceneTex, uBlendTex);
+
+    // vTexCoord is in texture space here
+    ivec2 pixCoord = clamp(ivec2(vTexCoord * uFrame.targetSize), ivec2(0), ivec2(uFrame.screenSize) - 1);
+    gl_FragDepth = texelFetch(uDepthTex, pixCoord, 0).r;
 }

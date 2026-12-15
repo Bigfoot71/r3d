@@ -111,10 +111,8 @@ static r3d_target_t pass_post_bloom(r3d_target_t sceneTarget);
 static r3d_target_t pass_post_auto_exposure(r3d_target_t sceneTarget);
 static r3d_target_t pass_post_screen(R3D_ScreenShaderStage stage, r3d_target_t sceneTarget);
 static r3d_target_t pass_post_output(r3d_target_t sceneTarget);
-static r3d_target_t pass_post_fxaa(r3d_target_t sceneTarget);
-static r3d_target_t pass_post_smaa(r3d_target_t sceneTarget);
 
-static void blit_to_screen(r3d_target_t source);
+static void present_scene(r3d_target_t sceneTarget);
 static void visualize_to_screen(r3d_target_t source);
 
 static void cleanup_after_render(void);
@@ -134,6 +132,91 @@ static r3d_target_t bind_scene(r3d_target_t scene)
 {
     BIND_TARGETS(.color = {R3D_ATTACH_LOAD(scene, 0)});
     return swap_scene(scene);
+}
+
+// ========================================
+// PASS CHAIN HELPERS
+// ========================================
+
+/*
+ * Ping pong followed by the screen shaders and the presentation passes.
+ * Before the scaling it goes through the scene targets (render size),
+ * after it through the present textures (output size). The last pass
+ * of the presentation writes into the final target instead.
+ */
+typedef struct {
+    r3d_target_t scene;     //< Scene target written next, until scaled
+    int present;            //< Present texture written next, once scaled
+    int width, height;      //< Size of the current content
+    bool scaled;            //< The content is at the output size, in the present textures
+    bool presented;         //< The content has been written into the final target
+} r3d_chain_t;
+
+static r3d_chain_t chain_from_scene(r3d_target_t sceneTarget)
+{
+    return (r3d_chain_t) {
+        .scene = sceneTarget,
+        .width = R3D.viewport->renderWidth,
+        .height = R3D.viewport->renderHeight,
+    };
+}
+
+/* Texture holding the current content */
+static GLuint chain_source(const r3d_chain_t* chain)
+{
+    if (chain->scaled) return R3D_MOD_VIEWPORT.presentTextures[chain->present ^ 1];
+    return TARGET(swap_scene(chain->scene));
+}
+
+/*
+ * Presented area in GL window coordinates (bottom-left origin).
+ */
+static void get_present_rect(int* x, int* y, int* w, int* h)
+{
+    int targetH = R3D.screen.id ? R3D.screen.texture.height : GetRenderHeight();
+    Rectangle rect = R3D.viewState.outputRect;
+
+    *x = (int)(rect.x + 0.5f);
+    *w = (int)(rect.width + 0.5f);
+    *h = (int)(rect.height + 0.5f);
+    *y = targetH - (int)(rect.y + 0.5f) - *h;
+}
+
+/*
+ * Binds where the next pass writes, the final target with 'last'.
+ * The final target also receives the depth, so that raylib can draw on top.
+ */
+static void chain_bind(r3d_chain_t* chain, bool last)
+{
+    if (last)
+    {
+        int x = 0, y = 0, w = 0, h = 0;
+        get_present_rect(&x, &y, &w, &h);
+
+        r3d_framebuffer_bind_external(R3D.screen.id);
+        glViewport(x, y, w, h);
+        r3d_pipeline_apply(&(r3d_pipeline_t) {.depth = {.func = GL_ALWAYS, .write = true}});
+
+        chain->presented = true;
+        return;
+    }
+
+    r3d_pipeline_apply(&(r3d_pipeline_t) {0});
+
+    if (!chain->scaled)
+    {
+        chain->scene = bind_scene(chain->scene);
+        return;
+    }
+
+    GLuint texture = r3d_viewport_present_texture(chain->present, chain->width, chain->height);
+
+    r3d_framebuffer_bind(&(r3d_framebuffer_t) {
+        .color = {{.texture = texture, .load = R3D_LOAD_OP_DONT_CARE}},
+        .width = chain->width, .height = chain->height,
+    });
+
+    chain->present ^= 1;
 }
 
 // ========================================
@@ -330,7 +413,7 @@ void R3D_End(void)
 
     pass_scene_forward(sceneTarget);
 
-    /* --- Applying effects over the scene and final blit --- */
+    /* --- Applying effects over the scene --- */
 
     sceneTarget = pass_post_setup(sceneTarget);
     sceneTarget = pass_post_screen(R3D_SCREEN_SHADER_STAGE_SCENE, sceneTarget);
@@ -355,23 +438,11 @@ void R3D_End(void)
 
     sceneTarget = pass_post_screen(R3D_SCREEN_SHADER_STAGE_OUTPUT, sceneTarget);
 
-    switch (settings->antiAliasingMode)
-    {
-    case R3D_ANTI_ALIASING_MODE_FXAA:
-        sceneTarget = pass_post_fxaa(sceneTarget);
-        break;
-    case R3D_ANTI_ALIASING_MODE_SMAA:
-        sceneTarget = pass_post_smaa(sceneTarget);
-        break;
-    default:
-        break;
-    }
-
-    sceneTarget = pass_post_screen(R3D_SCREEN_SHADER_STAGE_FINAL, sceneTarget);
+    /* --- Presentation into the final target, with anti-aliasing, scaling and FINAL screen shaders --- */
 
     switch (settings->outputMode)
     {
-    case R3D_OUTPUT_SCENE:    blit_to_screen(swap_scene(sceneTarget)); break;
+    case R3D_OUTPUT_SCENE:    present_scene(sceneTarget); break;
     case R3D_OUTPUT_ALBEDO:   visualize_to_screen(R3D_TARGET_ALBEDO); break;
     case R3D_OUTPUT_NORMAL:   visualize_to_screen(R3D_TARGET_NORMAL); break;
     case R3D_OUTPUT_ORM:      visualize_to_screen(R3D_TARGET_ORM); break;
@@ -2418,24 +2489,34 @@ r3d_target_t pass_post_auto_exposure(r3d_target_t sceneTarget)
     return sceneTarget;
 }
 
-r3d_target_t pass_post_screen(R3D_ScreenShaderStage stage, r3d_target_t sceneTarget)
+/*
+ * Runs the screen shader chain of a stage. With 'present' the last usable
+ * shader writes into the final target, unless it writes a screen buffer.
+ */
+static void run_screen_chain(R3D_ScreenShaderStage stage, r3d_chain_t* chain, bool present)
 {
     R3D_Viewport* viewport = R3D.viewport;
 
-    if (viewport->screenShaders[stage].count == 0)
+    int count = viewport->screenShaders[stage].count;
+    R3D_ScreenShader** shaders = viewport->screenShaders[stage].data;
+
+    // A failed shader is skipped as if it was not in the chain (using it compiles it if needed)
+    int last = -1;
+    for (int i = count - 1; present && i >= 0; i--)
     {
-        return sceneTarget;
+        if (!R3D_SHADER_USE_CUSTOM(shaders[i], post.screen)) continue;
+        if (shaders[i]->data.output == NULL) last = i;
+        break;
     }
 
     // The OPAQUE stage runs among the scene passes, which leave depth test or blending on
     r3d_pipeline_apply(&(r3d_pipeline_t) {0});
 
-    R3D_ARRAY_FOR_EACH(viewport->screenShaders[stage], R3D_ScreenShader*, it)
+    for (int s = 0; s < count; s++)
     {
-        R3D_ScreenShader* shader = *it;
+        R3D_ScreenShader* shader = shaders[s];
         const R3D_ScreenBuffer* output = shader->data.output;
 
-        // Before swapping the scene, a failed shader is skipped as if it was not in the chain
         if (!R3D_SHADER_USE_CUSTOM(shader, post.screen)) continue;
 
         // Buffers are resolved before binding the output, a new one is cleared with its own framebuffer
@@ -2451,12 +2532,13 @@ r3d_target_t pass_post_screen(R3D_ScreenShaderStage stage, r3d_target_t sceneTar
 
         // Reading its own output gives the content before the pass, so it writes the other texture
         int outputIndex = -1, written = -1;
-        r3d_target_t sceneSource = swap_scene(sceneTarget);
-        Vector2 passSize = {(float)viewport->renderWidth, (float)viewport->renderHeight};
+        GLuint sceneSource = chain_source(chain);
+        Vector2 sceneSize = {(float)chain->width, (float)chain->height};
+        Vector2 passSize = sceneSize;
 
         if (output == NULL)
         {
-            sceneTarget = bind_scene(sceneTarget);
+            chain_bind(chain, s == last);
         }
         else
         {
@@ -2467,12 +2549,14 @@ r3d_target_t pass_post_screen(R3D_ScreenShaderStage stage, r3d_target_t sceneTar
             passSize = (Vector2) {(float)w, (float)h};
         }
 
-        R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uSceneTex, TARGET(sceneSource));
+        R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uSceneTex, sceneSource);
         R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uAlbedoTex, TARGET(R3D_TARGET_ALBEDO));
         R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uNormalTex, TARGET(R3D_TARGET_NORMAL));
         R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uOrmTex, TARGET(R3D_TARGET_ORM));
         R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uDepthTex, TARGET(R3D_TARGET_DEPTH));
+        R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uDepthStencilTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
         R3D_SHADER_SET_VEC2_CUSTOM(shader, post.screen, uPassSize, passSize);
+        R3D_SHADER_SET_VEC2_CUSTOM(shader, post.screen, uSceneSize, sceneSize);
 
         for (int i = 0; i < R3D_MAX_SHADER_SAMPLERS; i++)
         {
@@ -2488,8 +2572,20 @@ r3d_target_t pass_post_screen(R3D_ScreenShaderStage stage, r3d_target_t sceneTar
             r3d_viewport_screen_buffer_commit(viewport, outputIndex, written);
         }
     }
+}
 
-    return sceneTarget;
+/* Screen shader chain of a stage before the presentation, the scene stays in the scene targets */
+r3d_target_t pass_post_screen(R3D_ScreenShaderStage stage, r3d_target_t sceneTarget)
+{
+    if (R3D.viewport->screenShaders[stage].count == 0)
+    {
+        return sceneTarget;
+    }
+
+    r3d_chain_t chain = chain_from_scene(sceneTarget);
+    run_screen_chain(stage, &chain, false);
+
+    return chain.scene;
 }
 
 r3d_target_t pass_post_output(r3d_target_t sceneTarget)
@@ -2503,28 +2599,32 @@ r3d_target_t pass_post_output(r3d_target_t sceneTarget)
     return sceneTarget;
 }
 
-r3d_target_t pass_post_fxaa(r3d_target_t sceneTarget)
+// ========================================
+// PRESENTATION PASSES
+// ========================================
+
+static void present_fxaa(r3d_chain_t* chain, bool last)
 {
     R3D_AntiAliasingPreset preset = R3D.viewport->settings.antiAliasingPreset;
 
-    sceneTarget = bind_scene(sceneTarget);
+    GLuint source = chain_source(chain);
+    chain_bind(chain, last);
+
     R3D_SHADER_USE(post.fxaa[preset]);
-
-    R3D_SHADER_BIND_SAMPLER(post.fxaa[preset], uSceneTex, TARGET(sceneTarget));
+    R3D_SHADER_BIND_SAMPLER(post.fxaa[preset], uSceneTex, source);
+    R3D_SHADER_BIND_SAMPLER(post.fxaa[preset], uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
     R3D_GEOMETRY_SCREEN();
-
-    return sceneTarget;
 }
 
-r3d_target_t pass_post_smaa(r3d_target_t sceneTarget)
+static void present_smaa(r3d_chain_t* chain, bool last)
 {
     R3D_AntiAliasingPreset preset = R3D.viewport->settings.antiAliasingPreset;
 
-    r3d_target_t sceneSource = swap_scene(sceneTarget);
+    GLuint source = chain_source(chain);
 
     // The stencil marks edge pixels (others are discarded by the edge detection),
-    // so the blending weights are only computed there. AA being the last pass,
-    // the stencil can be cleared, the depth must be kept for the final blit.
+    // so the blending weights are only computed there. AA running after every
+    // scene pass, the stencil can be cleared, the depth must be kept for the presentation.
 
     /* --- Edge detection ---  */
 
@@ -2540,7 +2640,7 @@ r3d_target_t pass_post_smaa(r3d_target_t sceneTarget)
 
     R3D_SHADER_USE(prepare.smaaEdgeDetection[preset]);
 
-    R3D_SHADER_BIND_SAMPLER(prepare.smaaEdgeDetection[preset], uSceneTex, TARGET(sceneSource));
+    R3D_SHADER_BIND_SAMPLER(prepare.smaaEdgeDetection[preset], uSceneTex, source);
 
     R3D_GEOMETRY_SCREEN();
 
@@ -2564,138 +2664,75 @@ r3d_target_t pass_post_smaa(r3d_target_t sceneTarget)
 
     /* --- Apply anti aliasing to the scene --- */
 
-    r3d_pipeline_apply(&(r3d_pipeline_t) {0});
-
-    sceneTarget = bind_scene(sceneTarget);
+    chain_bind(chain, last);
     R3D_SHADER_USE(post.smaa[preset]);
 
-    R3D_SHADER_BIND_SAMPLER(post.smaa[preset], uSceneTex, TARGET(sceneTarget));
+    R3D_SHADER_BIND_SAMPLER(post.smaa[preset], uSceneTex, source);
     R3D_SHADER_BIND_SAMPLER(post.smaa[preset], uBlendTex, TARGET(R3D_TARGET_SMAA_BLEND));
+    R3D_SHADER_BIND_SAMPLER(post.smaa[preset], uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
 
     R3D_GEOMETRY_SCREEN();
-
-    return sceneTarget;
 }
 
 /*
- * Presented area in GL window coordinates (bottom-left origin).
+ * Resizes the content from the render size to the output size, with the upscale
+ * filter when the output has more pixels, the downscale filter otherwise.
  */
-static void get_present_rect(int* x, int* y, int* w, int* h)
+static void present_scale(r3d_chain_t* chain, bool last)
 {
-    int targetH = R3D.screen.id ? R3D.screen.texture.height : GetRenderHeight();
-    Rectangle rect = R3D.viewState.outputRect;
-
-    *x = (int)(rect.x + 0.5f);
-    *w = (int)(rect.width + 0.5f);
-    *h = (int)(rect.height + 0.5f);
-    *y = targetH - (int)(rect.y + 0.5f) - *h;
-}
-
-/*
- * FSR 1: EASU upscales into the shared upscale texture, RCAS sharpens it to the screen.
- */
-static void upscale_fsr(r3d_target_t source, int dstX, int dstY, int dstW, int dstH)
-{
-    Vector2 outputSize = {(float)dstW, (float)dstH};
-
-    r3d_framebuffer_bind(&(r3d_framebuffer_t) {
-        .color = {{.texture = r3d_viewport_upscale_texture(dstW, dstH), .load = R3D_LOAD_OP_DONT_CARE}},
-        .width = dstW, .height = dstH,
-    });
-    r3d_pipeline_apply(&(r3d_pipeline_t) {0});
-
-    R3D_SHADER_USE(blit.upFsrEasu);
-    R3D_SHADER_SET_VEC2(blit.upFsrEasu, uOutputSize, outputSize);
-    R3D_SHADER_BIND_SAMPLER(blit.upFsrEasu, uSourceTex, TARGET(source));
-    R3D_GEOMETRY_SCREEN();
-
-    r3d_framebuffer_bind_external(R3D.screen.id);
-    glViewport(dstX, dstY, dstW, dstH);
-    r3d_pipeline_apply(&(r3d_pipeline_t) {.depth = {.func = GL_ALWAYS, .write = true}});
-
-    R3D_SHADER_USE(blit.upFsrRcas);
-    R3D_SHADER_SET_VEC2(blit.upFsrRcas, uOutputSize, outputSize);
-    R3D_SHADER_BIND_SAMPLER(blit.upFsrRcas, uSourceTex, R3D_MOD_VIEWPORT.upscaleTexture);
-    R3D_SHADER_BIND_SAMPLER(blit.upFsrRcas, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
-    R3D_GEOMETRY_SCREEN();
-}
-
-void blit_to_screen(r3d_target_t source)
-{
-    if (TARGET_IF_EXISTS(source) == 0) return;
-
     const R3D_ViewportSettings* settings = &R3D.viewport->settings;
 
-    int dstX = 0, dstY = 0, dstW = 0, dstH = 0;
-    get_present_rect(&dstX, &dstY, &dstW, &dstH);
-    if (dstW <= 0 || dstH <= 0) return;
+    GLuint source = chain_source(chain);
+    GLuint depth = TARGET(R3D_TARGET_DEPTH_STENCIL);
+    int srcSq = chain->width * chain->height;
 
-    int dstSq = dstW * dstH;
-    int srcSq = R3D.viewport->renderWidth * R3D.viewport->renderHeight;
-    int sign = (dstSq > srcSq) - (dstSq < srcSq);
+    // From now on the chain is at the output size, in the present textures
+    int x = 0, y = 0, w = 0, h = 0;
+    get_present_rect(&x, &y, &w, &h);
 
-    r3d_framebuffer_bind_external(R3D.screen.id);
-    glViewport(dstX, dstY, dstW, dstH);
+    chain->scaled = true;
+    chain->present = 0;
+    chain->width = w;
+    chain->height = h;
 
-    r3d_pipeline_apply(&(r3d_pipeline_t) {.depth = {.func = GL_ALWAYS, .write = true}});
-
-    if (sign > 0)
+    if (w * h > srcSq)
     {
         switch (settings->upscaleMode)
         {
         case R3D_UPSCALE_NEAREST:
+            chain_bind(chain, last);
             R3D_SHADER_USE(blit.commonNearest);
-            R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uSourceTex, TARGET(source));
-            R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
+            R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uSourceTex, source);
+            R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uDepthTex, depth);
             R3D_GEOMETRY_SCREEN();
             break;
         case R3D_UPSCALE_LINEAR:
+            chain_bind(chain, last);
             R3D_SHADER_USE(blit.commonLinear);
-            R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uSourceTex, TARGET(source));
-            R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
+            R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uSourceTex, source);
+            R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uDepthTex, depth);
             R3D_GEOMETRY_SCREEN();
             break;
         case R3D_UPSCALE_BICUBIC:
+            chain_bind(chain, last);
             R3D_SHADER_USE(blit.upBicubic);
-            R3D_SHADER_BIND_SAMPLER(blit.upBicubic, uSourceTex, TARGET(source));
-            R3D_SHADER_BIND_SAMPLER(blit.upBicubic, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
+            R3D_SHADER_BIND_SAMPLER(blit.upBicubic, uSourceTex, source);
+            R3D_SHADER_BIND_SAMPLER(blit.upBicubic, uDepthTex, depth);
             R3D_GEOMETRY_SCREEN();
             break;
         case R3D_UPSCALE_FSR:
-            upscale_fsr(source, dstX, dstY, dstW, dstH);
-            break;
-        default:
-            break;
-        }
-    }
-    else if (sign < 0)
-    {
-        switch (settings->downscaleMode)
-        {
-        case R3D_DOWNSCALE_NEAREST:
-            R3D_SHADER_USE(blit.commonNearest);
-            R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uSourceTex, TARGET(source));
-            R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
+            // FSR 1: EASU upscales into a present texture, RCAS sharpens it
+            chain_bind(chain, false);
+            R3D_SHADER_USE(blit.upFsrEasu);
+            R3D_SHADER_SET_VEC2(blit.upFsrEasu, uOutputSize, ((Vector2) {(float)w, (float)h}));
+            R3D_SHADER_BIND_SAMPLER(blit.upFsrEasu, uSourceTex, source);
             R3D_GEOMETRY_SCREEN();
-            break;
-        case R3D_DOWNSCALE_LINEAR:
-            R3D_SHADER_USE(blit.commonLinear);
-            R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uSourceTex, TARGET(source));
-            R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
-            R3D_GEOMETRY_SCREEN();
-            break;
-        case R3D_DOWNSCALE_RGSS:
-            R3D_SHADER_USE(blit.downRgss);
-            R3D_SHADER_SET_VEC2(blit.downRgss, uDestTexel, (Vector2) {1.0f / dstW, 1.0f / dstH});
-            R3D_SHADER_BIND_SAMPLER(blit.downRgss, uSourceTex, TARGET(source));
-            R3D_SHADER_BIND_SAMPLER(blit.downRgss, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
-            R3D_GEOMETRY_SCREEN();
-            break;
-        case R3D_DOWNSCALE_PDSS:
-            R3D_SHADER_USE(blit.downPdss);
-            R3D_SHADER_SET_VEC2(blit.downPdss, uDestTexel, (Vector2) {1.0f / dstW, 1.0f / dstH});
-            R3D_SHADER_BIND_SAMPLER(blit.downPdss, uSourceTex, TARGET(source));
-            R3D_SHADER_BIND_SAMPLER(blit.downPdss, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
+            source = chain_source(chain);
+            chain_bind(chain, last);
+            R3D_SHADER_USE(blit.upFsrRcas);
+            R3D_SHADER_SET_VEC2(blit.upFsrRcas, uOutputSize, ((Vector2) {(float)w, (float)h}));
+            R3D_SHADER_BIND_SAMPLER(blit.upFsrRcas, uSourceTex, source);
+            R3D_SHADER_BIND_SAMPLER(blit.upFsrRcas, uDepthTex, depth);
             R3D_GEOMETRY_SCREEN();
             break;
         default:
@@ -2704,10 +2741,110 @@ void blit_to_screen(r3d_target_t source)
     }
     else
     {
-        R3D_SHADER_USE(blit.commonCopy);
-        R3D_SHADER_BIND_SAMPLER(blit.commonCopy, uSourceTex, TARGET(source));
-        R3D_SHADER_BIND_SAMPLER(blit.commonCopy, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
-        R3D_GEOMETRY_SCREEN();
+        chain_bind(chain, last);
+
+        switch (settings->downscaleMode)
+        {
+        case R3D_DOWNSCALE_NEAREST:
+            R3D_SHADER_USE(blit.commonNearest);
+            R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uSourceTex, source);
+            R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uDepthTex, depth);
+            R3D_GEOMETRY_SCREEN();
+            break;
+        case R3D_DOWNSCALE_LINEAR:
+            R3D_SHADER_USE(blit.commonLinear);
+            R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uSourceTex, source);
+            R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uDepthTex, depth);
+            R3D_GEOMETRY_SCREEN();
+            break;
+        case R3D_DOWNSCALE_RGSS:
+            R3D_SHADER_USE(blit.downRgss);
+            R3D_SHADER_SET_VEC2(blit.downRgss, uDestTexel, ((Vector2) {1.0f / w, 1.0f / h}));
+            R3D_SHADER_BIND_SAMPLER(blit.downRgss, uSourceTex, source);
+            R3D_SHADER_BIND_SAMPLER(blit.downRgss, uDepthTex, depth);
+            R3D_GEOMETRY_SCREEN();
+            break;
+        case R3D_DOWNSCALE_PDSS:
+            R3D_SHADER_USE(blit.downPdss);
+            R3D_SHADER_SET_VEC2(blit.downPdss, uDestTexel, ((Vector2) {1.0f / w, 1.0f / h}));
+            R3D_SHADER_BIND_SAMPLER(blit.downPdss, uSourceTex, source);
+            R3D_SHADER_BIND_SAMPLER(blit.downPdss, uDepthTex, depth);
+            R3D_GEOMETRY_SCREEN();
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+/* Copies the content into the final target, when no other pass did */
+static void present_copy(r3d_chain_t* chain)
+{
+    GLuint source = chain_source(chain);
+    Vector2 size = {(float)chain->width, (float)chain->height};
+
+    chain_bind(chain, true);
+
+    R3D_SHADER_USE(blit.commonCopy);
+    R3D_SHADER_SET_VEC2(blit.commonCopy, uSourceSize, size);
+    R3D_SHADER_BIND_SAMPLER(blit.commonCopy, uSourceTex, source);
+    R3D_SHADER_BIND_SAMPLER(blit.commonCopy, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
+    R3D_GEOMETRY_SCREEN();
+}
+
+/* True if a screen shader of the stage can run, compiling them if needed */
+static bool has_screen_shaders(R3D_ScreenShaderStage stage)
+{
+    R3D_ARRAY_FOR_EACH(R3D.viewport->screenShaders[stage], R3D_ScreenShader*, it)
+    {
+        if (R3D_SHADER_USE_CUSTOM(*it, post.screen)) return true;
+    }
+    return false;
+}
+
+/*
+ * Presents the scene with anti-aliasing at the render size, scaling to the output
+ * size, then the FINAL screen shaders at the output size. Whichever pass comes
+ * last writes into the final target, a copy is only made when there is none.
+ */
+void present_scene(r3d_target_t sceneTarget)
+{
+    const R3D_ViewportSettings* settings = &R3D.viewport->settings;
+
+    int x = 0, y = 0, w = 0, h = 0;
+    get_present_rect(&x, &y, &w, &h);
+    if (w <= 0 || h <= 0) return;
+
+    r3d_chain_t chain = chain_from_scene(sceneTarget);
+
+    bool scale = (w != chain.width || h != chain.height);
+    bool final = has_screen_shaders(R3D_SCREEN_SHADER_STAGE_FINAL);
+
+    switch (settings->antiAliasingMode)
+    {
+    case R3D_ANTI_ALIASING_MODE_FXAA:
+        present_fxaa(&chain, !scale && !final);
+        break;
+    case R3D_ANTI_ALIASING_MODE_SMAA:
+        present_smaa(&chain, !scale && !final);
+        break;
+    default:
+        break;
+    }
+
+    if (scale)
+    {
+        present_scale(&chain, !final);
+    }
+
+    if (final)
+    {
+        run_screen_chain(R3D_SCREEN_SHADER_STAGE_FINAL, &chain, true);
+    }
+
+    if (!chain.presented)
+    {
+        present_copy(&chain);
     }
 }
 
