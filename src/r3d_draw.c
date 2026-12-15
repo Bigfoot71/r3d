@@ -2497,7 +2497,7 @@ static void run_screen_chain(R3D_ScreenShaderStage stage, r3d_chain_t* chain, bo
 {
     R3D_Viewport* viewport = R3D.viewport;
 
-    int count = viewport->screenShaders[stage].count;
+    int count = (int)viewport->screenShaders[stage].count;
     R3D_ScreenShader** shaders = viewport->screenShaders[stage].data;
 
     // A failed shader is skipped as if it was not in the chain (using it compiles it if needed)
