@@ -18,9 +18,8 @@
  * @defgroup Environment
  * @brief Scene rendering and post-processing configuration.
  *
- * Controls background, lighting, and visual effects through the R3D_Environment structure.
- * Includes skybox, ambient light, SSAO, bloom, SSR, fog, depth of field, tone mapping,
- * and color grading.
+ * Background, ambient light and visual effects of a viewport: skybox, SSAO, SSGI, SSR,
+ * fog, volumetric fog, depth of field, bloom, auto exposure, tone mapping and color grading.
  *
  * Each viewport has its own environment, so two views can render with different
  * effects. Functions take the viewport, NULL being the default one.
@@ -69,24 +68,14 @@
 /** @brief Default SSAO settings, disabled. */
 #define R3D_ENV_SSAO_BASE                               \
     R3D_LITERAL(R3D_EnvSSAO) {                          \
-        .sampleCount = 16,                              \
-        .intensity   = 1.0f,                            \
-        .power       = 1.0f,                            \
-        .radius      = 1.0f,                            \
-        .bias        = 0.03f,                           \
-        .enabled     = false,                           \
-    }
-
-/** @brief Default SSIL settings, disabled. */
-#define R3D_ENV_SSIL_BASE                               \
-    R3D_LITERAL(R3D_EnvSSIL) {                          \
-        .sampleCount = 16,                              \
-        .giIntensity = 1.0f,                            \
-        .aoIntensity = 1.0f,                            \
-        .aoPower     = 1.0f,                            \
-        .radius      = 4.0f,                            \
-        .bias        = 0.03f,                           \
-        .enabled     = false,                           \
+        .sliceCount       = 4,                          \
+        .stepCount        = 3,                          \
+        .radius           = 1.0f,                       \
+        .thinCompensation = 0.0f,                       \
+        .intensity        = 1.0f,                       \
+        .power            = 1.0f,                       \
+        .denoisePasses    = 2,                          \
+        .enabled          = false,                      \
     }
 
 /** @brief Default SSGI settings, disabled. */
@@ -97,7 +86,9 @@
         .distanceFalloff = 1.0f,                        \
         .normalRejection = 0.0f,                        \
         .intensity       = 1.0f,                        \
-        .denoiseSteps    = 4,                           \
+        .aoIntensity     = 1.0f,                        \
+        .aoPower         = 1.0f,                        \
+        .blurPasses      = 4,                           \
         .enabled         = false,                       \
     }
 
@@ -195,7 +186,6 @@
         .background    = R3D_ENV_BACKGROUND_BASE,       \
         .ambient       = R3D_ENV_AMBIENT_BASE,          \
         .ssao          = R3D_ENV_SSAO_BASE,             \
-        .ssil          = R3D_ENV_SSIL_BASE,             \
         .ssgi          = R3D_ENV_SSGI_BASE,             \
         .ssr           = R3D_ENV_SSR_BASE,              \
         .fog           = R3D_ENV_FOG_BASE,              \
@@ -212,9 +202,7 @@
 // ========================================
 
 /**
- * @brief Bloom effect modes.
- *
- * Different blending methods for the bloom glow effect.
+ * @brief How the bloom glow is blended with the scene.
  */
 typedef enum R3D_Bloom {
     R3D_BLOOM_DISABLED,     ///< No bloom effect applied
@@ -224,9 +212,7 @@ typedef enum R3D_Bloom {
 } R3D_Bloom;
 
 /**
- * @brief Fog effect modes.
- *
- * Distance-based fog density distribution methods.
+ * @brief How the fog thickens with distance.
  */
 typedef enum R3D_Fog {
     R3D_FOG_DISABLED,       ///< No fog effect
@@ -244,9 +230,7 @@ typedef enum R3D_DoF {
 } R3D_DoF;
 
 /**
- * @brief Tone mapping algorithms.
- *
- * HDR to LDR color compression methods.
+ * @brief Tone mapping curves.
  */
 typedef enum R3D_Tonemap {
     R3D_TONEMAP_LINEAR,     ///< Direct linear mapping (no compression)
@@ -262,204 +246,187 @@ typedef enum R3D_Tonemap {
 // ========================================
 
 /**
- * @brief Background and skybox configuration.
+ * @brief Background behind the scene: a color or a skybox.
  *
- * @note A transparent or semi-transparent background color is supported,
- * but effects that blur/spread geometry (like bloom or DoF) will bleed
- * or fade at silhouettes instead of blending with real content behind.
+ * @note A transparent background works, but blurring effects like bloom or DoF
+ * fade at the edges of objects instead of blending with what is behind.
  */
 typedef struct R3D_EnvBackground {
-    Color color;            ///< Background color when there is no skybox
-    float energy;           ///< Energy multiplier applied to background (skybox or color)
-    float skyBlur;          ///< Sky blur factor [0,1], based on mipmaps, very fast
-    R3D_Cubemap sky;        ///< Skybox asset (used if ID is non-zero)
-    Quaternion rotation;    ///< Skybox rotation (pitch, yaw, roll as quaternion)
+    Color color;            ///< Background color, used when there is no skybox (default: GRAY)
+    float energy;           ///< Brightness of the background (default: 1.0)
+    float skyBlur;          ///< Blurs the skybox [0-1], cheap (default: 0.0)
+    R3D_Cubemap sky;        ///< Skybox, none if zeroed (default: none)
+    Quaternion rotation;    ///< Skybox rotation (default: identity)
 } R3D_EnvBackground;
 
 /**
- * @brief Ambient lighting configuration.
+ * @brief Ambient light, the base light received everywhere, even in shadow.
+ *
+ * @note An ambient map generated from the skybox gives much more natural lighting than a plain color.
  */
 typedef struct R3D_EnvAmbient {
-    Color color;            ///< Ambient light color when there is no ambient map
-    float energy;           ///< Energy multiplier for ambient light (map or color)
-    R3D_AmbientMap map;     ///< IBL environment map, can be generated from skybox
+    Color color;            ///< Ambient color, used when there is no ambient map (default: BLACK)
+    float energy;           ///< Brightness of the ambient light (default: 1.0)
+    R3D_AmbientMap map;     ///< Lighting and reflections taken from an environment (default: none)
 } R3D_EnvAmbient;
 
 /**
- * @brief Screen Space Ambient Occlusion (SSAO) settings.
+ * @brief Screen space ambient occlusion (SSAO).
  *
- * Darkens areas where surfaces are close together, such as corners and crevices.
+ * Darkens corners, crevices and contacts between objects, where the ambient light hardly reaches.
+ *
+ * @note Only the ambient light is darkened, so the effect is subtle in scenes lit mostly by lights.
  */
 typedef struct R3D_EnvSSAO {
-    int sampleCount;        ///< Number of samples to compute SSAO (default: 16)
-    float intensity;        ///< Base occlusion strength multiplier (default: 1.0)
-    float power;            ///< Exponential falloff for sharper darkening (default: 1.0)
-    float radius;           ///< Sampling radius in world space (default: 1.0)
-    float bias;             ///< Depth bias to prevent self-occlusion artifacts, in world-space units (default: 0.03)
-    bool enabled;           ///< Enable/disable SSAO effect (default: false)
+    int sliceCount;         ///< Directions searched per pixel, more = less noise, slower (default: 4)
+    int stepCount;          ///< Samples per direction, more = catches small details, slower (default: 3)
+    float radius;           ///< Reach of the occlusion in world units (default: 1.0)
+    float thinCompensation; ///< Lightens the occlusion behind thin objects like poles or foliage [0-1] (default: 0.0)
+    float intensity;        ///< Strength of the darkening, 0 = none (default: 1.0)
+    float power;            ///< Contrast of the occlusion, higher = darker and tighter, but shows more noise (default: 1.0)
+    int denoisePasses;      ///< Smoothing passes, more = smoother but blurrier, 0 = none (default: 2)
+    bool enabled;           ///< Enables SSAO (default: false)
 } R3D_EnvSSAO;
 
 /**
- * @brief Screen Space Indirect Lighting (SSIL) settings.
+ * @brief Screen space global illumination (SSGI).
  *
- * Extends the SSAO algorithm with a global illumination component: occluding
- * surfaces not only darken the fragment (ambient occlusion) but also transfer
- * their color to it (indirect light bounce). A larger radius than SSAO is
- * generally preferable to capture meaningful indirect lighting contributions.
- */
-typedef struct R3D_EnvSSIL {
-    int sampleCount;        ///< Number of samples to compute SSIL (default: 16)
-    float giIntensity;      ///< Indirect light strength multiplier (default: 1.0)
-    float aoIntensity;      ///< Ambient occlusion strength multiplier (default: 1.0)
-    float aoPower;          ///< Exponential falloff for sharper occlusion darkening (default: 1.0)
-    float radius;           ///< Sampling radius in world space (default: 4.0)
-    float bias;             ///< Depth bias to prevent self-occlusion artifacts, in world-space units (default: 0.03)
-    bool enabled;           ///< Enable/disable SSIL effect (default: false)
-} R3D_EnvSSIL;
-
-/**
- * @brief Screen Space Global Illumination (SSGI) settings.
+ * Light bouncing off visible surfaces onto their surroundings, like a red wall tinting
+ * the floor, with the ambient occlusion that goes with it.
  *
- * Computes indirect lighting from the scene's visible surfaces in real time.
+ * @note Only what is on screen can bounce light. Can be combined with SSAO for small contact shadows.
  */
 typedef struct R3D_EnvSSGI {
-    int sliceCount;         ///< Number of directions sampled per pixel. Higher = fewer noise streaks, higher cost. (default: 4)
-    float edgeFade;         ///< Fades out GI near screen edges to hide emissive objects partially off-screen. (default: 0.1)
-    float distanceFalloff;  ///< How quickly indirect light fades with distance. Higher = shorter reach, darker result. (default: 1.0)
-    float normalRejection;  ///< Prevents surfaces from receiving light through their own backside. 0 = off, 1 = physically correct. May look inconsistent with non-directional emissives. (default: 0.0)
-    float intensity;        ///< Brightness of the indirect lighting. Dimly lit scenes may require significantly higher values to show probable contribution. (default: 1.0)
-    int denoiseSteps;       ///< Number of denoiser passes. Higher = smoother result, slightly higher cost. (default: 4)
-    bool enabled;           ///< Enable or disable SSGI entirely. (default: false)
+    int sliceCount;         ///< Directions searched per pixel, more = less noise, slower (default: 4)
+    float edgeFade;         ///< Fades the effect near the screen edges, where light sources leave the screen (default: 0.1)
+    float distanceFalloff;  ///< How fast bounced light and occlusion fade with distance, higher = shorter reach (default: 1.0)
+    float normalRejection;  ///< Stops light from passing through the back of surfaces, 0 = off, 1 = full (default: 0.0)
+    float intensity;        ///< Brightness of the bounced light, dark scenes may need much higher values (default: 1.0)
+    float aoIntensity;      ///< Strength of the ambient occlusion, 0 = none (default: 1.0)
+    float aoPower;          ///< Contrast of the occlusion, higher = darker and tighter (default: 1.0)
+    int blurPasses;         ///< Blur passes [0-8], more = softer, more natural light but blurrier occlusion, 0 = none (default: 4)
+    bool enabled;           ///< Enables SSGI (default: false)
 } R3D_EnvSSGI;
 
 /**
- * @brief Screen Space Reflections (SSR) settings.
+ * @brief Screen space reflections (SSR).
  *
- * Real-time reflections calculated in screen space.
+ * Reflections of the visible scene on smooth surfaces, like wet floors or polished metal.
+ *
+ * @note Objects off screen or hidden behind others cannot appear in the reflections.
  */
 typedef struct R3D_EnvSSR {
-    int maxIterations;      ///< Maximum ray marching iterations (default: 64)
-    float thickness;        ///< Depth tolerance for valid hits (default: 0.5)
-    float edgeFade;         ///< Screen edge fade start [0,1] (default: 0.25)
-    bool enabled;           ///< Enable/disable SSR (default: false)
+    int maxIterations;      ///< Search steps per reflection, more = reaches further, slower (default: 64)
+    float thickness;        ///< Assumed thickness of objects, too low leaves holes, too high gives wrong reflections (default: 0.5)
+    float edgeFade;         ///< Fades the reflections near the screen edges [0-1] (default: 0.25)
+    bool enabled;           ///< Enables SSR (default: false)
 } R3D_EnvSSR;
 
 /**
- * @brief Atmospheric fog effect settings.
+ * @brief Distance fog, objects fade into a color as they get farther.
  */
 typedef struct R3D_EnvFog {
-    R3D_Fog mode;           ///< Fog distribution mode (default: R3D_FOG_DISABLED)
-    Color color;            ///< Fog tint color (default: white)
-    float start;            ///< Linear mode: distance where fog begins (default: 1.0)
-    float end;              ///< Linear mode: distance of full fog density (default: 50.0)
-    float density;          ///< Exponential modes: fog thickness factor (default: 0.05)
-    float skyAffect;        ///< Fog influence on skybox [0-1] (default: 0.5)
+    R3D_Fog mode;           ///< How the fog thickens with distance (default: R3D_FOG_DISABLED)
+    Color color;            ///< Fog color (default: WHITE)
+    float start;            ///< Linear mode: distance where the fog begins (default: 1.0)
+    float end;              ///< Linear mode: distance where the fog is full (default: 50.0)
+    float density;          ///< Exponential modes: fog thickness (default: 0.05)
+    float skyAffect;        ///< How much the fog covers the sky [0-1] (default: 0.5)
 } R3D_EnvFog;
 
 /**
- * @brief Volumetric fog effect settings.
+ * @brief Volumetric fog, fog lit by the scene lights, showing light shafts.
+ *
+ * @note More expensive than the distance fog, raise stepSize or lower length to speed it up.
  */
 typedef struct R3D_EnvVolumetricFog {
-    float scatteringDensity;    ///< Light scattering thickness; higher = more visible light rays (default: 0.01)
-    float absorptionDensity;    ///< Light absorption thickness; higher = darker scene (default: 0.03)
-    Color scatteringColor;      ///< Tint color of scattered light rays (default: WHITE)
-    float anisotropy;           ///< Scattering direction: 0 = uniform, >0 = forward (haze), <0 = backward (default: 0.5)
-    Color emissionColor;        ///< Color emitted by the fog regardless of lighting (default: WHITE)
-    float emissionEnergy;       ///< Emission brightness; 0 disables emission (default: 0.0)
-    float skyAffect;            ///< Fog influence on the skybox [0-1] (default: 0.5)
-    float length;               ///< Maximum fog render distance in world units (default: 50.0)
-    float stepSize;             ///< Ray-march step size; smaller = higher quality, lower performance (default: 1.0)
-    bool enabled;               ///< Enables or disables the volumetric fog (default: false)
+    float scatteringDensity;    ///< Light reflected by the fog, higher = brighter fog and more visible light shafts (default: 0.01)
+    float absorptionDensity;    ///< Light absorbed by the fog, higher = darker and thicker fog (default: 0.03)
+    Color scatteringColor;      ///< Color of the lit fog (default: WHITE)
+    float anisotropy;           ///< 0 = lit evenly, >0 = brighter when looking toward lights, <0 = away from them (default: 0.5)
+    Color emissionColor;        ///< Color the fog glows by itself, without lights (default: WHITE)
+    float emissionEnergy;       ///< Brightness of that glow, 0 = none (default: 0.0)
+    float skyAffect;            ///< How much the fog covers the sky [0-1] (default: 0.5)
+    float length;               ///< Distance covered by the fog, in world units (default: 50.0)
+    float stepSize;             ///< Distance between samples, smaller = better quality, slower (default: 1.0)
+    bool enabled;               ///< Enables the volumetric fog (default: false)
 } R3D_EnvVolumetricFog;
 
 /**
- * @brief Depth of Field (DoF) camera focus settings.
- *
- * Blurs objects outside the focal plane.
+ * @brief Depth of field (DoF), blurs what is out of focus, like a camera lens.
  */
 typedef struct R3D_EnvDoF {
-    R3D_DoF mode;           ///< Enable/disable state (default: R3D_DOF_DISABLED)
-    float focusPoint;       ///< Focus distance in meters from camera (default: 10.0)
-    float focusScale;       ///< Depth of field depth: lower = shallower (default: 1.0)
-    float nearScale;        ///< Near blur intensity: 0.0 = disabled, 1.0 = symmetric to far (default: 1.0)
-    float maxBlurSize;      ///< Maximum blur radius, similar to aperture (default: 20.0)
+    R3D_DoF mode;           ///< Enables the depth of field (default: R3D_DOF_DISABLED)
+    float focusPoint;       ///< Distance in focus, from the camera (default: 10.0)
+    float focusScale;       ///< Depth of the sharp zone, lower = shallower (default: 1.0)
+    float nearScale;        ///< Blur in front of the focus, 0 = none, 1 = same as behind (default: 1.0)
+    float maxBlurSize;      ///< Maximum blur size, like the lens aperture (default: 20.0)
 } R3D_EnvDoF;
 
 /**
- * @brief Bloom post-processing settings.
+ * @brief Bloom, glow around bright areas like lights, emissive objects or the sun.
  *
- * Glow effect around bright areas in the scene.
+ * @note Works best with HDR values above 1, like emissive materials with a high energy.
  */
 typedef struct R3D_EnvBloom {
-    R3D_Bloom mode;         ///< Bloom blending mode (default: R3D_BLOOM_DISABLED)
-    float levels;           ///< Mipmap spread factor [0-1]: higher = wider glow (default: 0.5)
-    float intensity;        ///< Bloom strength multiplier (default: 0.05)
-    float threshold;        ///< Minimum brightness to trigger bloom (default: 0.0)
-    float softThreshold;    ///< Softness of brightness cutoff transition (default: 0.5)
-    float filterRadius;     ///< Blur filter radius during upscaling (default: 1.0)
+    R3D_Bloom mode;         ///< How the glow is blended with the scene (default: R3D_BLOOM_DISABLED)
+    float levels;           ///< Spread of the glow [0-1], higher = wider (default: 0.5)
+    float intensity;        ///< Strength of the glow (default: 0.05)
+    float threshold;        ///< Brightness from which areas glow (default: 0.0)
+    float softThreshold;    ///< Smoothness of that threshold [0-1] (default: 0.5)
+    float filterRadius;     ///< Blur radius of the glow (default: 1.0)
 } R3D_EnvBloom;
 
 /**
- * @brief Auto exposure post-processing settings.
+ * @brief Auto exposure, adjusts the brightness to the scene, like eyes adapting to light or darkness.
  *
- * Automatically adjusts scene exposure from average luminance,
- * simulating eye adaptation. Adaptation should physically be
- * faster toward bright scenes than toward dark scenes,
- * as dark adaptation is slower.
- *
- * @note The adaptation history is kept per viewport, render a viewport using auto exposure at most once per frame.
+ * @note The adaptation is tracked per viewport, render a viewport using it at most once per frame.
  */
 typedef struct R3D_EnvAutoExposure {
-    float minEV;                ///< Minimum measured luminance in EV stops, relative to middle gray (default: -1.0)
-    float maxEV;                ///< Maximum measured luminance in EV stops, relative to middle gray (default:  1.0)
-    float exposureCompensation; ///< Artistic exposure bias in EV stops: +1 = one stop brighter (default: 0.0)
-    float adaptationToBright;   ///< Time constant in seconds when scene luminance increases; lower = faster (default: 0.5)
-    float adaptationToDark;     ///< Time constant in seconds when scene luminance decreases; lower = faster (default: 1.0)
-    bool enabled;               ///< Enable auto exposure (default: false)
+    float minEV;                ///< Darkest scene brightness compensated, in EV stops (default: -1.0)
+    float maxEV;                ///< Brightest scene brightness compensated, in EV stops (default:  1.0)
+    float exposureCompensation; ///< Extra brightness in EV stops, +1 = twice as bright (default: 0.0)
+    float adaptationToBright;   ///< Time in seconds to adapt to a brighter scene (default: 0.5)
+    float adaptationToDark;     ///< Time in seconds to adapt to a darker scene, usually slower (default: 1.0)
+    bool enabled;               ///< Enables auto exposure (default: false)
 } R3D_EnvAutoExposure;
 
 /**
- * @brief Tone mapping and exposure settings.
+ * @brief Tone mapping, converts the scene colors to the range the screen can show.
  *
- * Converts HDR colors to displayable LDR range.
+ * @note ACES or AGX are good choices for realistic rendering.
  */
 typedef struct R3D_EnvTonemap {
-    R3D_Tonemap mode;       ///< Tone mapping algorithm (default: R3D_TONEMAP_LINEAR)
-    float exposure;         ///< Scene brightness multiplier (default: 1.0)
-    float white;            ///< Reference white point (not used for AGX) (default: 1.0)
+    R3D_Tonemap mode;       ///< Tone mapping curve (default: R3D_TONEMAP_LINEAR)
+    float exposure;         ///< Brightness multiplier applied before the curve (default: 1.0)
+    float white;            ///< Brightness shown as pure white, unused by AGX (default: 1.0)
 } R3D_EnvTonemap;
 
 /**
- * @brief Color grading adjustments.
- *
- * Final color correction applied after all other effects.
+ * @brief Color grading, final color adjustments applied after all other effects.
  */
 typedef struct R3D_EnvColorGrading {
-    float brightness;       ///< Overall brightness multiplier (default: 1.0)
-    float contrast;         ///< Contrast between dark and bright areas (default: 1.0)
-    float saturation;       ///< Color intensity (default: 1.0)
+    float brightness;       ///< Overall brightness, 1 = unchanged (default: 1.0)
+    float contrast;         ///< Contrast between dark and bright areas, 1 = unchanged (default: 1.0)
+    float saturation;       ///< Color intensity, 0 = grayscale, 1 = unchanged (default: 1.0)
 } R3D_EnvColorGrading;
 
 /**
- * @brief Complete environment configuration structure.
- *
- * Contains all rendering environment parameters: background, lighting, and post-processing effects.
- * Initialize with R3D_ENVIRONMENT_BASE for default values.
+ * @brief All the rendering settings of a viewport, start from R3D_ENVIRONMENT_BASE.
  */
 typedef struct R3D_Environment {
-    R3D_EnvBackground    background;     ///< Background and skybox settings
-    R3D_EnvAmbient       ambient;        ///< Ambient lighting configuration
+    R3D_EnvBackground    background;     ///< Background color or skybox
+    R3D_EnvAmbient       ambient;        ///< Ambient light
     R3D_EnvSSAO          ssao;           ///< Screen space ambient occlusion
-    R3D_EnvSSIL          ssil;           ///< Screen space indirect lighting
     R3D_EnvSSGI          ssgi;           ///< Screen space global illumination
     R3D_EnvSSR           ssr;            ///< Screen space reflections
-    R3D_EnvFog           fog;            ///< Atmospheric fog
+    R3D_EnvFog           fog;            ///< Distance fog
     R3D_EnvVolumetricFog volumetricFog;  ///< Volumetric fog
-    R3D_EnvDoF           dof;            ///< Depth of field focus effect
-    R3D_EnvBloom         bloom;          ///< Bloom glow effect
-    R3D_EnvAutoExposure  autoExposure;   ///< Auto exposure effect
-    R3D_EnvTonemap       tonemap;        ///< HDR tone mapping
-    R3D_EnvColorGrading  colorGrading;   ///< Color grading adjustments
+    R3D_EnvDoF           dof;            ///< Depth of field
+    R3D_EnvBloom         bloom;          ///< Bloom
+    R3D_EnvAutoExposure  autoExposure;   ///< Auto exposure
+    R3D_EnvTonemap       tonemap;        ///< Tone mapping
+    R3D_EnvColorGrading  colorGrading;   ///< Color grading
 } R3D_Environment;
 
 // ========================================
@@ -504,12 +471,6 @@ R3DAPI R3D_EnvSSAO R3D_GetSSAO(const R3D_Viewport* viewport);
 
 /** @brief Sets the screen space ambient occlusion settings of a viewport (NULL for the default one). */
 R3DAPI void R3D_SetSSAO(R3D_Viewport* viewport, R3D_EnvSSAO ssao);
-
-/** @brief Returns the screen space indirect lighting settings of a viewport (NULL for the default one). */
-R3DAPI R3D_EnvSSIL R3D_GetSSIL(const R3D_Viewport* viewport);
-
-/** @brief Sets the screen space indirect lighting settings of a viewport (NULL for the default one). */
-R3DAPI void R3D_SetSSIL(R3D_Viewport* viewport, R3D_EnvSSIL ssil);
 
 /** @brief Returns the screen space global illumination settings of a viewport (NULL for the default one). */
 R3DAPI R3D_EnvSSGI R3D_GetSSGI(const R3D_Viewport* viewport);

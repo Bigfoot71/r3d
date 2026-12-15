@@ -4,7 +4,7 @@
  * This indirect light is costly to simulate, r3d offers approximations that can be combined:
  *   - Probes: capture the surroundings from a point, used as local ambient light and reflections
  *   - SSAO: darkens corners and creases, where ambient light hardly reaches
- *   - SSIL / SSGI: bounce the light of what is on screen onto its neighbors
+ *   - SSGI: bounce the light of what is on screen onto its neighbors
  *   - SSR: reflections of what is on screen
  *
  * "Screen space" (SS) effects only know the image, they are cheap,
@@ -78,8 +78,8 @@ int main(void)
 
     float sunYaw = 20.0f, sunPitch = 78.0f;
     bool probes = true;
-    bool ssao = true, ssil = false, ssgi = true, ssr = false;
-    float ssaoIntensity = 1.0f, ssgiIntensity = 4.0f;
+    bool ssao = true, ssgi = true, ssr = false;
+    float ssaoIntensity = 1.0f, ssgiIntensity = 1.0f;
     bool fog = true;
     int output = R3D_OUTPUT_SCENE;
     bool probesDirty = true;
@@ -100,7 +100,6 @@ int main(void)
 
         env->ssao.enabled = ssao;
         env->ssao.intensity = ssaoIntensity;
-        env->ssil.enabled = ssil;
         env->ssgi.enabled = ssgi;
         env->ssgi.intensity = ssgiIntensity;
         env->ssr.enabled = ssr;
@@ -135,12 +134,11 @@ int main(void)
                 probesDirty |= UI_Toggle("Probes", &probes);
                 UI_Toggle("SSAO", &ssao);
                 UI_Slider("SSAO intensity", &ssaoIntensity, 0.0f, 3.0f);
-                UI_Toggle("SSIL", &ssil);
                 UI_Toggle("SSGI", &ssgi);
-                UI_Slider("SSGI intensity", &ssgiIntensity, 0.0f, 8.0f);
+                UI_Slider("SSGI intensity", &ssgiIntensity, 0.0f, 4.0f);
                 UI_Toggle("SSR", &ssr);
                 UI_Section("Debug");
-                UI_Combo("Show", &output, "Scene;Albedo;Normal;ORM;Radiance;Specular;SSAO;SSIL;SSGI;SSR;Bloom;DoF");
+                UI_Combo("Show", &output, "Scene;Albedo;Normal;ORM;Radiance;Specular;SSAO;SSGI;SSR;Bloom;DoF");
             UI_End();
 
             UI_Hint("Hold the right mouse button to look around, WASD to move");

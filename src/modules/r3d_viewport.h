@@ -61,12 +61,13 @@ typedef enum {
     R3D_TARGET_RADIANCE_HALF,   //< RGBA16F, alpha unused
     R3D_TARGET_SPECULAR_HALF,   //< RGBA16F, alpha unused
     R3D_TARGET_VFOG_RAD,        //< R11G11B10F
-    R3D_TARGET_SSAO_0,          //< R8
-    R3D_TARGET_SSAO_1,          //< R8
-    R3D_TARGET_SSIL_0,          //< RGBA16F
-    R3D_TARGET_SSIL_1,          //< RGBA16F
-    R3D_TARGET_SSGI_0,          //< R11G11B10F
-    R3D_TARGET_SSGI_1,          //< R11G11B10F
+    R3D_TARGET_SSAO_0,          //< RG8, visibility and packed edges
+    R3D_TARGET_SSAO_1,          //< RG8, ping-pong of the denoiser
+    R3D_TARGET_SSAO_DEPTH,      //< R16F, mip chain, linear depth filtered for the SSAO
+    R3D_TARGET_SSGI_0,          //< RGBA16F, tonemapped indirect light and visibility
+    R3D_TARGET_SSGI_1,          //< RGBA16F, ping-pong of the denoiser
+    R3D_TARGET_SSGI_RADIANCE,   //< R11G11B10F, mip chain, direct radiance sampled by the SSGI
+    R3D_TARGET_SSGI_DEPTH,      //< R16F, mip chain, averaged linear depth sampled by the SSGI
     R3D_TARGET_SSR,             //< RGBA16F, mip chain
     R3D_TARGET_DOF_0,           //< RGBA16F
     R3D_TARGET_DOF_1,           //< RGBA16F
