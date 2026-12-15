@@ -38,21 +38,12 @@
 // ================================
 
 struct FX_Ssao {
-    int sampleCount;
+    int sliceCount;
+    int stepCount;
+    float radius;
+    float thinCompensation;
     float intensity;
     float power;
-    float radius;
-    float bias;
-    bool enabled;
-};
-
-struct FX_Ssil {
-    int sampleCount;
-    float giIntensity;
-    float aoIntensity;
-    float aoPower;
-    float radius;
-    float bias;
     bool enabled;
 };
 
@@ -62,6 +53,8 @@ struct FX_Ssgi {
     float distanceFalloff;
     float normalRejection;
     float intensity;
+    float aoIntensity;
+    float aoPower;
     bool enabled;
 };
 
@@ -127,7 +120,6 @@ struct FX_Bcs {
 
 layout(std140) uniform FxBlock {
     FX_Ssao uSsao;
-    FX_Ssil uSsil;
     FX_Ssgi uSsgi;
     FX_Ssr uSsr;
     FX_Fog uFog;

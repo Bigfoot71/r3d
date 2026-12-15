@@ -295,21 +295,21 @@ typedef enum {
     R3D_SHADER_SAMPLER_BUFFER_SPECULAR      = 28,
     R3D_SHADER_SAMPLER_BUFFER_VFOG_RAD      = 29,
     R3D_SHADER_SAMPLER_BUFFER_SSAO          = 30,
-    R3D_SHADER_SAMPLER_BUFFER_SSIL          = 31,
-    R3D_SHADER_SAMPLER_BUFFER_SSGI          = 32,
-    R3D_SHADER_SAMPLER_BUFFER_SSR           = 33,
-    R3D_SHADER_SAMPLER_BUFFER_DOF_COC       = 34,
-    R3D_SHADER_SAMPLER_BUFFER_DOF           = 35,
-    R3D_SHADER_SAMPLER_BUFFER_BLOOM         = 36,
-    R3D_SHADER_SAMPLER_BUFFER_LUMINANCE     = 37,
-    R3D_SHADER_SAMPLER_BUFFER_EXPOSURE      = 38,
-    R3D_SHADER_SAMPLER_BUFFER_SMAA_EDGES    = 39,
-    R3D_SHADER_SAMPLER_BUFFER_SMAA_BLEND    = 40,
+    R3D_SHADER_SAMPLER_BUFFER_SSGI          = 31,
+    R3D_SHADER_SAMPLER_BUFFER_SSR           = 32,
+    R3D_SHADER_SAMPLER_BUFFER_DOF_COC       = 33,
+    R3D_SHADER_SAMPLER_BUFFER_DOF           = 34,
+    R3D_SHADER_SAMPLER_BUFFER_BLOOM         = 35,
+    R3D_SHADER_SAMPLER_BUFFER_LUMINANCE     = 36,
+    R3D_SHADER_SAMPLER_BUFFER_EXPOSURE      = 37,
+    R3D_SHADER_SAMPLER_BUFFER_SMAA_EDGES    = 38,
+    R3D_SHADER_SAMPLER_BUFFER_SMAA_BLEND    = 39,
 
     // Unamed for special passes
-    R3D_SHADER_SAMPLER_SOURCE_1D_0          = 41,
-    R3D_SHADER_SAMPLER_SOURCE_2D_0          = 42,
-    R3D_SHADER_SAMPLER_SOURCE_2D_1          = 43,
+    R3D_SHADER_SAMPLER_SOURCE_2D_0          = 40,
+    R3D_SHADER_SAMPLER_SOURCE_2D_1          = 41,
+    R3D_SHADER_SAMPLER_SOURCE_2D_2          = 42,
+    R3D_SHADER_SAMPLER_SOURCE_2D_3          = 43,
     R3D_SHADER_SAMPLER_SOURCE_CUBE_0        = 44,
 
     // Custom samplers
@@ -356,7 +356,6 @@ static const GLenum R3D_MOD_SHADER_SAMPLER_TYPES[R3D_SHADER_SAMPLER_COUNT] =
     [R3D_SHADER_SAMPLER_BUFFER_SPECULAR]        = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_VFOG_RAD]        = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_SSAO]            = GL_TEXTURE_2D,
-    [R3D_SHADER_SAMPLER_BUFFER_SSIL]            = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_SSGI]            = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_SSR]             = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_DOF_COC]         = GL_TEXTURE_2D,
@@ -366,9 +365,10 @@ static const GLenum R3D_MOD_SHADER_SAMPLER_TYPES[R3D_SHADER_SAMPLER_COUNT] =
     [R3D_SHADER_SAMPLER_BUFFER_EXPOSURE]        = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_SMAA_EDGES]      = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_SMAA_BLEND]      = GL_TEXTURE_2D,
-    [R3D_SHADER_SAMPLER_SOURCE_1D_0]            = GL_TEXTURE_1D,
     [R3D_SHADER_SAMPLER_SOURCE_2D_0]            = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_SOURCE_2D_1]            = GL_TEXTURE_2D,
+    [R3D_SHADER_SAMPLER_SOURCE_2D_2]            = GL_TEXTURE_2D,
+    [R3D_SHADER_SAMPLER_SOURCE_2D_3]            = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_SOURCE_CUBE_0]          = GL_TEXTURE_CUBE_MAP,
 
     // NOTE: Custom samplers are defined at initialization
@@ -477,25 +477,15 @@ typedef struct {
 typedef struct {
 
     struct r3d_shader_block_fx_ssao {
-        alignas(4) int32_t sampleCount;
+        alignas(4) int32_t sliceCount;
+        alignas(4) int32_t stepCount;
+        alignas(4) float radius;
+        alignas(4) float thinCompensation;
         alignas(4) float intensity;
         alignas(4) float power;
-        alignas(4) float radius;
-        alignas(4) float bias;
-        alignas(4) int32_t enabled;
-        uint8_t _pad[8];
-    } uSsao;
-
-    struct r3d_shader_block_fx_ssil {
-        alignas(4) int32_t sampleCount;
-        alignas(4) float giIntensity;
-        alignas(4) float aoIntensity;
-        alignas(4) float aoPower;
-        alignas(4) float radius;
-        alignas(4) float bias;
         alignas(4) int32_t enabled;
         uint8_t _pad[4];
-    } uSsil;
+    } uSsao;
 
     struct r3d_shader_block_fx_ssgi {
         alignas(4) int32_t sliceCount;
@@ -503,8 +493,9 @@ typedef struct {
         alignas(4) float distanceFalloff;
         alignas(4) float normalRejection;
         alignas(4) float intensity;
+        alignas(4) float aoIntensity;
+        alignas(4) float aoPower;
         alignas(4) int32_t enabled;
-        uint8_t _pad[8];
     } uSsgi;
 
     struct r3d_shader_block_fx_ssr {
@@ -604,28 +595,6 @@ static const int R3D_SHADER_BLOCK_SLOTS[R3D_SHADER_BLOCK_COUNT] = {
 typedef struct {
     GLuint id;
     r3d_shader_uniform_sampler_t uSourceTex;
-    r3d_shader_uniform_sampler_t uNormalTex;
-    r3d_shader_uniform_sampler_t uDepthTex;
-    r3d_shader_uniform_float_t uNormalSharpness;
-    r3d_shader_uniform_float_t uDepthSharpness;
-    r3d_shader_uniform_float_t uInvStepWidth2;
-    r3d_shader_uniform_int_t uStepWidth;
-} r3d_shader_prepare_denoiser_atrous_t;
-
-typedef struct {
-    GLuint id;
-    r3d_shader_uniform_sampler_t uSourceTex;
-    r3d_shader_uniform_sampler_t uNormalTex;
-    r3d_shader_uniform_sampler_t uDepthTex;
-    r3d_shader_uniform_float_t uNormalSharpness;
-    r3d_shader_uniform_float_t uDepthSharpness;
-    r3d_shader_uniform_float_t uInvBlurRadius2;
-    r3d_shader_uniform_float_t uBlurRadius;
-} r3d_shader_prepare_denoiser_sparse_t;
-
-typedef struct {
-    GLuint id;
-    r3d_shader_uniform_sampler_t uSourceTex;
 } r3d_shader_prepare_blur_down_t;
 
 typedef struct {
@@ -646,23 +615,47 @@ typedef struct {
 
 typedef struct {
     GLuint id;
+    r3d_shader_uniform_sampler_t uDepthTex;
+} r3d_shader_prepare_ssao_depth_t;
+
+typedef struct {
+    GLuint id;
     r3d_shader_uniform_sampler_t uNormalTex;
     r3d_shader_uniform_sampler_t uDepthTex;
+    r3d_shader_uniform_float_t uMaxLevel;
 } r3d_shader_prepare_ssao_t;
 
 typedef struct {
     GLuint id;
-    r3d_shader_uniform_sampler_t uRadianceTex;
-    r3d_shader_uniform_sampler_t uNormalTex;
+    r3d_shader_uniform_sampler_t uSourceTex;
     r3d_shader_uniform_sampler_t uDepthTex;
-} r3d_shader_prepare_ssil_t;
+    r3d_shader_uniform_float_t uBlurBeta;
+    r3d_shader_uniform_int_t uFinalApply;
+} r3d_shader_prepare_ssao_denoise_t;
 
 typedef struct {
     GLuint id;
     r3d_shader_uniform_sampler_t uRadianceTex;
-    r3d_shader_uniform_sampler_t uNormalTex;
     r3d_shader_uniform_sampler_t uDepthTex;
+    r3d_shader_uniform_sampler_t uNormalTex;
+    r3d_shader_uniform_float_t uMaxLevel;
+    r3d_shader_uniform_float_t uRadianceMaxLevel;
 } r3d_shader_prepare_ssgi_t;
+
+typedef struct {
+    GLuint id;
+    r3d_shader_uniform_sampler_t uSourceTex;
+    r3d_shader_uniform_sampler_t uDepthTex;
+    r3d_shader_uniform_sampler_t uNormalTex;
+} r3d_shader_prepare_ssgi_resolve_t;
+
+typedef struct {
+    GLuint id;
+    r3d_shader_uniform_sampler_t uSourceTex;
+    r3d_shader_uniform_sampler_t uDepthTex;
+    r3d_shader_uniform_sampler_t uNormalTex;
+    r3d_shader_uniform_int_t uStepWidth;
+} r3d_shader_prepare_ssgi_blur_t;
 
 typedef struct {
     GLuint id;
@@ -993,10 +986,11 @@ typedef struct {
     GLuint id;
     r3d_shader_uniform_sampler_t uAlbedoTex;
     r3d_shader_uniform_sampler_t uNormalTex;
+    r3d_shader_uniform_sampler_t uGeomNormalTex;
     r3d_shader_uniform_sampler_t uDepthTex;
     r3d_shader_uniform_sampler_t uDepthHalfTex;
+    r3d_shader_uniform_sampler_t uNormalHalfTex;
     r3d_shader_uniform_sampler_t uSsaoTex;
-    r3d_shader_uniform_sampler_t uSsilTex;
     r3d_shader_uniform_sampler_t uSsgiTex;
     r3d_shader_uniform_sampler_t uOrmTex;
     r3d_shader_uniform_sampler_t uIrradianceTex;
@@ -1221,15 +1215,16 @@ extern struct r3d_mod_shader {
 
     // Prepare shaders
     struct {
-        r3d_shader_prepare_denoiser_atrous_t denoiserAtrous;
-        r3d_shader_prepare_denoiser_sparse_t denoiserSparse;
         r3d_shader_prepare_blur_down_t blurDown;
         r3d_shader_prepare_blur_up_t blurUp;
         r3d_shader_prepare_pyramid_t pyramid;
         r3d_shader_prepare_downsample_t downsample;
+        r3d_shader_prepare_ssao_depth_t ssaoDepth;
         r3d_shader_prepare_ssao_t ssao;
-        r3d_shader_prepare_ssil_t ssil;
+        r3d_shader_prepare_ssao_denoise_t ssaoDenoise;
         r3d_shader_prepare_ssgi_t ssgi;
+        r3d_shader_prepare_ssgi_resolve_t ssgiResolve;
+        r3d_shader_prepare_ssgi_blur_t ssgiBlur;
         r3d_shader_prepare_ssr_t ssr;
         r3d_shader_prepare_dof_coc_t dofCoc;
         r3d_shader_prepare_dof_down_t dofDown;
@@ -1302,15 +1297,16 @@ extern struct r3d_mod_shader {
 
 typedef bool (*r3d_shader_loader_func)(r3d_shader_custom_t* custom);
 
-bool r3d_shader_load_prepare_denoiser_atrous(r3d_shader_custom_t* custom);
-bool r3d_shader_load_prepare_denoiser_sparse(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_blur_down(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_blur_up(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_pyramid(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_downsample(r3d_shader_custom_t* custom);
+bool r3d_shader_load_prepare_ssao_depth(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_ssao(r3d_shader_custom_t* custom);
-bool r3d_shader_load_prepare_ssil(r3d_shader_custom_t* custom);
+bool r3d_shader_load_prepare_ssao_denoise(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_ssgi(r3d_shader_custom_t* custom);
+bool r3d_shader_load_prepare_ssgi_resolve(r3d_shader_custom_t* custom);
+bool r3d_shader_load_prepare_ssgi_blur(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_ssr(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_dof_coc(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_dof_down(r3d_shader_custom_t* custom);
@@ -1376,15 +1372,16 @@ static const struct r3d_shader_loader {
 
     // Prepare shaders
     struct {
-        r3d_shader_loader_func denoiserAtrous;
-        r3d_shader_loader_func denoiserSparse;
         r3d_shader_loader_func blurDown;
         r3d_shader_loader_func blurUp;
         r3d_shader_loader_func pyramid;
         r3d_shader_loader_func downsample;
+        r3d_shader_loader_func ssaoDepth;
         r3d_shader_loader_func ssao;
-        r3d_shader_loader_func ssil;
+        r3d_shader_loader_func ssaoDenoise;
         r3d_shader_loader_func ssgi;
+        r3d_shader_loader_func ssgiResolve;
+        r3d_shader_loader_func ssgiBlur;
         r3d_shader_loader_func ssr;
         r3d_shader_loader_func dofCoc;
         r3d_shader_loader_func dofDown;
@@ -1454,15 +1451,16 @@ static const struct r3d_shader_loader {
 } R3D_MOD_SHADER_LOADER = {
 
     .prepare = {
-        .denoiserAtrous = r3d_shader_load_prepare_denoiser_atrous,
-        .denoiserSparse = r3d_shader_load_prepare_denoiser_sparse,
         .blurDown = r3d_shader_load_prepare_blur_down,
         .blurUp = r3d_shader_load_prepare_blur_up,
         .pyramid = r3d_shader_load_prepare_pyramid,
         .downsample = r3d_shader_load_prepare_downsample,
+        .ssaoDepth = r3d_shader_load_prepare_ssao_depth,
         .ssao = r3d_shader_load_prepare_ssao,
-        .ssil = r3d_shader_load_prepare_ssil,
+        .ssaoDenoise = r3d_shader_load_prepare_ssao_denoise,
         .ssgi = r3d_shader_load_prepare_ssgi,
+        .ssgiResolve = r3d_shader_load_prepare_ssgi_resolve,
+        .ssgiBlur = r3d_shader_load_prepare_ssgi_blur,
         .ssr = r3d_shader_load_prepare_ssr,
         .dofCoc = r3d_shader_load_prepare_dof_coc,
         .dofDown = r3d_shader_load_prepare_dof_down,

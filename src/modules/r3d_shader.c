@@ -22,13 +22,10 @@
 #include <shaders/color.frag.h>
 #include <shaders/screen.vert.h>
 #include <shaders/cubemap.vert.h>
-#include <shaders/denoiser_atrous.frag.h>
-#include <shaders/denoiser_sparse.frag.h>
 #include <shaders/blur_down.frag.h>
 #include <shaders/blur_up.frag.h>
 #include <shaders/pyramid.frag.h>
 #include <shaders/ssao.frag.h>
-#include <shaders/ssil.frag.h>
 #include <shaders/ssgi.frag.h>
 #include <shaders/ssr.frag.h>
 #include <shaders/dof_coc.frag.h>
@@ -343,50 +340,6 @@ static GLuint load_shader(const char* vsCode, const char* fsCode)
 // SHADER LOADING FUNCTIONS
 // ========================================
 
-bool r3d_shader_load_prepare_denoiser_atrous(r3d_shader_custom_t* custom)
-{
-    R3D_UNUSED(custom);
-
-    DECL_SHADER(r3d_shader_prepare_denoiser_atrous_t, prepare, denoiserAtrous);
-    LOAD_SHADER(denoiserAtrous, SCREEN_VERT, DENOISER_ATROUS_FRAG);
-
-    SET_UNIFORM_BUFFER(denoiserAtrous, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
-
-    GET_LOCATION(denoiserAtrous, uNormalSharpness);
-    GET_LOCATION(denoiserAtrous, uDepthSharpness);
-    GET_LOCATION(denoiserAtrous, uInvStepWidth2);
-    GET_LOCATION(denoiserAtrous, uStepWidth);
-
-    USE_SHADER(denoiserAtrous);
-    SET_SAMPLER(denoiserAtrous, uSourceTex, R3D_SHADER_SAMPLER_SOURCE_2D_0);
-    SET_SAMPLER(denoiserAtrous, uNormalTex, R3D_SHADER_SAMPLER_BUFFER_NORMAL);
-    SET_SAMPLER(denoiserAtrous, uDepthTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH);
-
-    return true;
-}
-
-bool r3d_shader_load_prepare_denoiser_sparse(r3d_shader_custom_t* custom)
-{
-    R3D_UNUSED(custom);
-
-    DECL_SHADER(r3d_shader_prepare_denoiser_sparse_t, prepare, denoiserSparse);
-    LOAD_SHADER(denoiserSparse, SCREEN_VERT, DENOISER_SPARSE_FRAG);
-
-    SET_UNIFORM_BUFFER(denoiserSparse, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
-
-    GET_LOCATION(denoiserSparse, uNormalSharpness);
-    GET_LOCATION(denoiserSparse, uDepthSharpness);
-    GET_LOCATION(denoiserSparse, uInvBlurRadius2);
-    GET_LOCATION(denoiserSparse, uBlurRadius);
-
-    USE_SHADER(denoiserSparse);
-    SET_SAMPLER(denoiserSparse, uSourceTex, R3D_SHADER_SAMPLER_SOURCE_2D_0);
-    SET_SAMPLER(denoiserSparse, uNormalTex, R3D_SHADER_SAMPLER_BUFFER_NORMAL);
-    SET_SAMPLER(denoiserSparse, uDepthTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH);
-
-    return true;
-}
-
 bool r3d_shader_load_prepare_blur_down(r3d_shader_custom_t* custom)
 {
     R3D_UNUSED(custom);
@@ -467,37 +420,93 @@ bool r3d_shader_load_prepare_downsample(r3d_shader_custom_t* custom)
     return true;
 }
 
-bool r3d_shader_load_prepare_ssao(r3d_shader_custom_t* custom)
+bool r3d_shader_load_prepare_ssao_depth(r3d_shader_custom_t* custom)
 {
     R3D_UNUSED(custom);
 
-    DECL_SHADER(r3d_shader_prepare_ssao_t, prepare, ssao);
-    LOAD_SHADER(ssao, SCREEN_VERT, SSAO_FRAG);
+    const char* FS_DEFINES[] = {"DEPTH_MIP"};
 
-    SET_UNIFORM_BUFFER(ssao, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
-    SET_UNIFORM_BUFFER(ssao, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
+    shader_source_desc_t desc = {
+        .vsTemplate    = SCREEN_VERT,
+        .vsDefines     = NULL,
+        .vsDefineCount = 0,
+        .fsTemplate    = SSAO_FRAG,
+        .fsDefines     = FS_DEFINES,
+        .fsDefineCount = R3D_ARRAY_SIZE(FS_DEFINES),
+        .userCode      = NULL,
+    };
 
-    USE_SHADER(ssao);
-    SET_SAMPLER(ssao, uNormalTex, R3D_SHADER_SAMPLER_BUFFER_NORMAL);
-    SET_SAMPLER(ssao, uDepthTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH);
+    DECL_SHADER(r3d_shader_prepare_ssao_depth_t, prepare, ssaoDepth);
+    LOAD_SHADER_EX(ssaoDepth, desc);
+
+    SET_UNIFORM_BUFFER(ssaoDepth, FrameBlock, R3D_SHADER_BLOCK_SLOT_FRAME);
+    SET_UNIFORM_BUFFER(ssaoDepth, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
+
+    USE_SHADER(ssaoDepth);
+    SET_SAMPLER(ssaoDepth, uDepthTex, R3D_SHADER_SAMPLER_SOURCE_2D_0);
 
     return true;
 }
 
-bool r3d_shader_load_prepare_ssil(r3d_shader_custom_t* custom)
+bool r3d_shader_load_prepare_ssao(r3d_shader_custom_t* custom)
 {
     R3D_UNUSED(custom);
 
-    DECL_SHADER(r3d_shader_prepare_ssil_t, prepare, ssil);
-    LOAD_SHADER(ssil, SCREEN_VERT, SSIL_FRAG);
+    const char* FS_DEFINES[] = {"OCCLUSION"};
 
-    SET_UNIFORM_BUFFER(ssil, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
-    SET_UNIFORM_BUFFER(ssil, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
+    shader_source_desc_t desc = {
+        .vsTemplate    = SCREEN_VERT,
+        .vsDefines     = NULL,
+        .vsDefineCount = 0,
+        .fsTemplate    = SSAO_FRAG,
+        .fsDefines     = FS_DEFINES,
+        .fsDefineCount = R3D_ARRAY_SIZE(FS_DEFINES),
+        .userCode      = NULL,
+    };
 
-    USE_SHADER(ssil);
-    SET_SAMPLER(ssil, uRadianceTex, R3D_SHADER_SAMPLER_BUFFER_RADIANCE);
-    SET_SAMPLER(ssil, uNormalTex, R3D_SHADER_SAMPLER_BUFFER_NORMAL);
-    SET_SAMPLER(ssil, uDepthTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH);
+    DECL_SHADER(r3d_shader_prepare_ssao_t, prepare, ssao);
+    LOAD_SHADER_EX(ssao, desc);
+
+    SET_UNIFORM_BUFFER(ssao, FrameBlock, R3D_SHADER_BLOCK_SLOT_FRAME);
+    SET_UNIFORM_BUFFER(ssao, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
+    SET_UNIFORM_BUFFER(ssao, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
+
+    GET_LOCATION(ssao, uMaxLevel);
+
+    USE_SHADER(ssao);
+    SET_SAMPLER(ssao, uNormalTex, R3D_SHADER_SAMPLER_BUFFER_NORMAL);
+    SET_SAMPLER(ssao, uDepthTex, R3D_SHADER_SAMPLER_SOURCE_2D_0);
+
+    return true;
+}
+
+bool r3d_shader_load_prepare_ssao_denoise(r3d_shader_custom_t* custom)
+{
+    R3D_UNUSED(custom);
+
+    const char* FS_DEFINES[] = {"DENOISE"};
+
+    shader_source_desc_t desc = {
+        .vsTemplate    = SCREEN_VERT,
+        .vsDefines     = NULL,
+        .vsDefineCount = 0,
+        .fsTemplate    = SSAO_FRAG,
+        .fsDefines     = FS_DEFINES,
+        .fsDefineCount = R3D_ARRAY_SIZE(FS_DEFINES),
+        .userCode      = NULL,
+    };
+
+    DECL_SHADER(r3d_shader_prepare_ssao_denoise_t, prepare, ssaoDenoise);
+    LOAD_SHADER_EX(ssaoDenoise, desc);
+
+    SET_UNIFORM_BUFFER(ssaoDenoise, FrameBlock, R3D_SHADER_BLOCK_SLOT_FRAME);
+
+    GET_LOCATION(ssaoDenoise, uBlurBeta);
+    GET_LOCATION(ssaoDenoise, uFinalApply);
+
+    USE_SHADER(ssaoDenoise);
+    SET_SAMPLER(ssaoDenoise, uSourceTex, R3D_SHADER_SAMPLER_SOURCE_2D_0);
+    SET_SAMPLER(ssaoDenoise, uDepthTex, R3D_SHADER_SAMPLER_SOURCE_2D_1);
 
     return true;
 }
@@ -506,16 +515,91 @@ bool r3d_shader_load_prepare_ssgi(r3d_shader_custom_t* custom)
 {
     R3D_UNUSED(custom);
 
+    const char* FS_DEFINES[] = {"INTEGRATE"};
+
+    shader_source_desc_t desc = {
+        .vsTemplate    = SCREEN_VERT,
+        .vsDefines     = NULL,
+        .vsDefineCount = 0,
+        .fsTemplate    = SSGI_FRAG,
+        .fsDefines     = FS_DEFINES,
+        .fsDefineCount = R3D_ARRAY_SIZE(FS_DEFINES),
+        .userCode      = NULL,
+    };
+
     DECL_SHADER(r3d_shader_prepare_ssgi_t, prepare, ssgi);
-    LOAD_SHADER(ssgi, SCREEN_VERT, SSGI_FRAG);
+    LOAD_SHADER_EX(ssgi, desc);
 
     SET_UNIFORM_BUFFER(ssgi, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
     SET_UNIFORM_BUFFER(ssgi, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
 
+    GET_LOCATION(ssgi, uMaxLevel);
+    GET_LOCATION(ssgi, uRadianceMaxLevel);
+
     USE_SHADER(ssgi);
     SET_SAMPLER(ssgi, uRadianceTex, R3D_SHADER_SAMPLER_BUFFER_RADIANCE);
+    SET_SAMPLER(ssgi, uDepthTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH_HALF);
     SET_SAMPLER(ssgi, uNormalTex, R3D_SHADER_SAMPLER_BUFFER_NORMAL);
-    SET_SAMPLER(ssgi, uDepthTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH);
+
+    return true;
+}
+
+bool r3d_shader_load_prepare_ssgi_resolve(r3d_shader_custom_t* custom)
+{
+    R3D_UNUSED(custom);
+
+    const char* FS_DEFINES[] = {"RESOLVE"};
+
+    shader_source_desc_t desc = {
+        .vsTemplate    = SCREEN_VERT,
+        .vsDefines     = NULL,
+        .vsDefineCount = 0,
+        .fsTemplate    = SSGI_FRAG,
+        .fsDefines     = FS_DEFINES,
+        .fsDefineCount = R3D_ARRAY_SIZE(FS_DEFINES),
+        .userCode      = NULL,
+    };
+
+    DECL_SHADER(r3d_shader_prepare_ssgi_resolve_t, prepare, ssgiResolve);
+    LOAD_SHADER_EX(ssgiResolve, desc);
+
+    SET_UNIFORM_BUFFER(ssgiResolve, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
+
+    USE_SHADER(ssgiResolve);
+    SET_SAMPLER(ssgiResolve, uSourceTex, R3D_SHADER_SAMPLER_SOURCE_2D_0);
+    SET_SAMPLER(ssgiResolve, uDepthTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH_HALF);
+    SET_SAMPLER(ssgiResolve, uNormalTex, R3D_SHADER_SAMPLER_BUFFER_NORMAL);
+
+    return true;
+}
+
+bool r3d_shader_load_prepare_ssgi_blur(r3d_shader_custom_t* custom)
+{
+    R3D_UNUSED(custom);
+
+    const char* FS_DEFINES[] = {"BLUR"};
+
+    shader_source_desc_t desc = {
+        .vsTemplate    = SCREEN_VERT,
+        .vsDefines     = NULL,
+        .vsDefineCount = 0,
+        .fsTemplate    = SSGI_FRAG,
+        .fsDefines     = FS_DEFINES,
+        .fsDefineCount = R3D_ARRAY_SIZE(FS_DEFINES),
+        .userCode      = NULL,
+    };
+
+    DECL_SHADER(r3d_shader_prepare_ssgi_blur_t, prepare, ssgiBlur);
+    LOAD_SHADER_EX(ssgiBlur, desc);
+
+    SET_UNIFORM_BUFFER(ssgiBlur, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
+
+    GET_LOCATION(ssgiBlur, uStepWidth);
+
+    USE_SHADER(ssgiBlur);
+    SET_SAMPLER(ssgiBlur, uSourceTex, R3D_SHADER_SAMPLER_SOURCE_2D_0);
+    SET_SAMPLER(ssgiBlur, uDepthTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH_HALF);
+    SET_SAMPLER(ssgiBlur, uNormalTex, R3D_SHADER_SAMPLER_BUFFER_NORMAL);
 
     return true;
 }
@@ -1428,10 +1512,11 @@ bool r3d_shader_load_deferred_ambient(r3d_shader_custom_t* custom)
 
     SET_SAMPLER(ambient, uAlbedoTex, R3D_SHADER_SAMPLER_BUFFER_ALBEDO);
     SET_SAMPLER(ambient, uNormalTex, R3D_SHADER_SAMPLER_BUFFER_NORMAL);
+    SET_SAMPLER(ambient, uGeomNormalTex, R3D_SHADER_SAMPLER_BUFFER_GEOM_NORMAL);
     SET_SAMPLER(ambient, uDepthTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH);
     SET_SAMPLER(ambient, uDepthHalfTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH_HALF);
+    SET_SAMPLER(ambient, uNormalHalfTex, R3D_SHADER_SAMPLER_SOURCE_2D_0);
     SET_SAMPLER(ambient, uSsaoTex, R3D_SHADER_SAMPLER_BUFFER_SSAO);
-    SET_SAMPLER(ambient, uSsilTex, R3D_SHADER_SAMPLER_BUFFER_SSIL);
     SET_SAMPLER(ambient, uSsgiTex, R3D_SHADER_SAMPLER_BUFFER_SSGI);
     SET_SAMPLER(ambient, uOrmTex, R3D_SHADER_SAMPLER_BUFFER_ORM);
 
@@ -1916,15 +2001,16 @@ void r3d_shader_quit(void)
 {
     glDeleteBuffers(R3D_SHADER_BLOCK_COUNT, R3D_MOD_SHADER.uniformBuffers);
 
-    UNLOAD_SHADER(prepare.denoiserAtrous);
-    UNLOAD_SHADER(prepare.denoiserSparse);
     UNLOAD_SHADER(prepare.blurDown);
     UNLOAD_SHADER(prepare.blurUp);
     UNLOAD_SHADER(prepare.pyramid);
     UNLOAD_SHADER(prepare.downsample);
+    UNLOAD_SHADER(prepare.ssaoDepth);
     UNLOAD_SHADER(prepare.ssao);
-    UNLOAD_SHADER(prepare.ssil);
+    UNLOAD_SHADER(prepare.ssaoDenoise);
     UNLOAD_SHADER(prepare.ssgi);
+    UNLOAD_SHADER(prepare.ssgiResolve);
+    UNLOAD_SHADER(prepare.ssgiBlur);
     UNLOAD_SHADER(prepare.ssr);
     UNLOAD_SHADER(prepare.dofCoc);
     UNLOAD_SHADER(prepare.dofDown);

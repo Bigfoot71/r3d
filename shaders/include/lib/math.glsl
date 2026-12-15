@@ -95,12 +95,6 @@ float M_HashIGN(vec2 pos, float frame)
     return fract(magic.z * fract(dot(vec3(pos, frame), magic)));
 }
 
-float M_HashR2(vec2 p)
-{
-    const vec2 k = vec2(0.75487766624669276, 0.56984029099805327);
-    return fract(dot(p, k));
-}
-
 vec2 M_Hammersley(uint i, uint n)
 {
     // See: http://holger.dammertz.org/stuff/notes_HammersleyOnHemisphere.html
@@ -111,20 +105,3 @@ vec2 M_Hammersley(uint i, uint n)
     bits = ((bits & 0x00FF00FFu) << 8u) | ((bits & 0xFF00FF00u) >> 8u);
     return vec2(float(i) / float(n), float(bits) * 2.3283064365386963e-10);
 }
-
-/*
-float M_Bayer8(vec2 p)
-{
-    uvec2 r = uvec2(p) & 7u;
-    r.x ^= r.y;
-
-    uint v = (r.x & 1u) << 5u
-           | (r.y & 1u) << 4u
-           | (r.x & 2u) << 2u
-           | (r.y & 2u) << 1u
-           | (r.x & 4u) >> 1u
-           | (r.y & 4u) >> 2u;
-
-    return float(v) / 64.0;
-}
-*/

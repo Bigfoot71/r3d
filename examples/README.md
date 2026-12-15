@@ -5,7 +5,8 @@
 | `basics.c` | A model lit by an HDR panorama |
 | `materials.c` | Roughness, metalness and transparency under different environments |
 | `lights.c` | Directional, spot and omni lights, shadows, volumetric fog |
-| `sponza.c` | Probes, SSAO, SSIL, SSGI, SSR and debug views |
+| `sponza.c` | Probes, SSAO, SSGI, SSR and debug views |
+| `cornell_box.c` | Indirect lighting: SSAO, SSGI, SSR and a light probe, every setting exposed |
 | `post_processing.c` | Bloom, depth of field, exposure, tonemapping, color grading, anti-aliasing, render scale |
 | `user_shaders.c` | Surface, decal, sky and screen shaders |
 | `animation.c` | Skeletal animation, animation tree, instanced crowd |
