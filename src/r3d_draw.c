@@ -730,33 +730,30 @@ static Rectangle fit_aspect(Rectangle rect, double aspect)
 
 /*
  * Resolves the render size, the presented area and the projection aspect from the viewport settings.
- * The render size is limited to the capacity, keeping its aspect.
+ * A 0x0 render size follows the output rectangle. The render size is limited to the capacity, keeping its aspect.
  */
 static void resolve_render_size(Rectangle output, int* outW, int* outH, Rectangle* outPresent, double* outAspect)
 {
     R3D_Viewport* viewport = R3D.viewport;
     const R3D_ViewportSettings* settings = &viewport->settings;
 
-    double outputAspect = (double)output.width / (double)output.height;
-    float w = 0.0f, h = 0.0f;
+    float w = output.width;
+    float h = output.height;
 
+    *outAspect = (double)output.width / (double)output.height;
+    *outPresent = output;
+
+    // Settings can be modified through the pointer, anything but a valid size follows the output
     if (settings->renderWidth > 0 && settings->renderHeight > 0)
     {
         w = (float)settings->renderWidth;
         h = (float)settings->renderHeight;
 
-        bool keep = (settings->aspectMode == R3D_ASPECT_KEEP);
-        *outAspect = keep ? (double)w / (double)h : outputAspect;
-        *outPresent = keep ? fit_aspect(output, *outAspect) : output;
-    }
-    else
-    {
-        float scale = (settings->renderScale > 0.0f) ? settings->renderScale : 1.0f;
-        w = output.width * scale;
-        h = output.height * scale;
-
-        *outAspect = outputAspect;
-        *outPresent = output;
+        if (settings->aspectMode == R3D_ASPECT_KEEP)
+        {
+            *outAspect = (double)w / (double)h;
+            *outPresent = fit_aspect(output, *outAspect);
+        }
     }
 
     int capW = viewport->capacityWidth;

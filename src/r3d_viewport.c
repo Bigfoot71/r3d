@@ -14,6 +14,16 @@
 #include "./r3d_core_state.h"
 
 // ========================================
+// INTERNAL FUNCTIONS
+// ========================================
+
+/* A render size is either 0x0 (follow the output rectangle) or strictly positive */
+static bool is_valid_render_size(int width, int height)
+{
+    return (width == 0 && height == 0) || (width > 0 && height > 0);
+}
+
+// ========================================
 // PUBLIC API
 // ========================================
 
@@ -60,16 +70,13 @@ void R3D_SetViewportSettings(R3D_Viewport* viewport, const R3D_ViewportSettings*
     viewport = R3D_VIEWPORT(viewport);
     viewport->settings = *settings;
     viewport->settings.antiAliasingPreset = R3D_CLAMP(settings->antiAliasingPreset, 0, R3D_ANTI_ALIASING_PRESET_COUNT - 1);
-}
 
-float R3D_GetRenderScale(const R3D_Viewport* viewport)
-{
-    return R3D_VIEWPORT(viewport)->settings.renderScale;
-}
-
-void R3D_SetRenderScale(R3D_Viewport* viewport, float scale)
-{
-    R3D_VIEWPORT(viewport)->settings.renderScale = scale;
+    if (!is_valid_render_size(settings->renderWidth, settings->renderHeight))
+    {
+        R3D_TRACELOG(LOG_ERROR, "Invalid render size (%dx%d), the output rectangle size will be used", settings->renderWidth, settings->renderHeight);
+        viewport->settings.renderWidth = 0;
+        viewport->settings.renderHeight = 0;
+    }
 }
 
 void R3D_GetRenderSize(const R3D_Viewport* viewport, int* width, int* height)
@@ -81,9 +88,15 @@ void R3D_GetRenderSize(const R3D_Viewport* viewport, int* width, int* height)
 
 void R3D_SetRenderSize(R3D_Viewport* viewport, int width, int height)
 {
+    if (!is_valid_render_size(width, height))
+    {
+        R3D_TRACELOG(LOG_ERROR, "Invalid render size (%dx%d), expected both sizes greater than zero, or 0x0", width, height);
+        return;
+    }
+
     viewport = R3D_VIEWPORT(viewport);
-    viewport->settings.renderWidth = R3D_MAX(width, 0);
-    viewport->settings.renderHeight = R3D_MAX(height, 0);
+    viewport->settings.renderWidth = width;
+    viewport->settings.renderHeight = height;
 }
 
 R3D_AntiAliasingMode R3D_GetAntiAliasingMode(const R3D_Viewport* viewport)
