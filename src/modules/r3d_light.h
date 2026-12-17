@@ -17,6 +17,7 @@
 #include <glad.h>
 
 #include "../common/r3d_array.h"
+#include "../common/r3d_gl.h"
 
 // ========================================
 // HELPER MACROS
@@ -110,9 +111,8 @@ extern struct r3d_light {
     r3d_light_data_array_t sorted;  // scratch used to sort the lights
     R3D_ARRAY(float) gpuData;       // content of the light buffer
     r3d_light_counts_t counts;
-    GLuint buffer;              // Light data buffer (RGBA32F texels)
-    GLuint texture;             // Buffer texture of 'buffer'
-    int maxTexels;              // GL_MAX_TEXTURE_BUFFER_SIZE
+    r3d_gl_stream_texture_t data;   // Light data (RGBA32F texels)
+    int maxTexels;                  // GL_MAX_TEXTURE_BUFFER_SIZE
 } R3D_MOD_LIGHT;
 
 // ========================================

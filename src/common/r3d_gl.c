@@ -91,6 +91,49 @@ bool r3d_gl_check_error(const char* msg)
 }
 
 // ========================================
+// STREAM TEXTURES
+// ========================================
+
+#define STREAM_MIN_CAPACITY 4096
+
+void r3d_gl_stream_texture_create(r3d_gl_stream_texture_t* st, GLenum format)
+{
+    st->capacity = STREAM_MIN_CAPACITY;
+
+    glGenBuffers(1, &st->buffer);
+    glBindBuffer(GL_TEXTURE_BUFFER, st->buffer);
+    glBufferData(GL_TEXTURE_BUFFER, (GLsizeiptr)st->capacity, NULL, GL_STREAM_DRAW);
+
+    glGenTextures(1, &st->texture);
+    glBindTexture(GL_TEXTURE_BUFFER, st->texture);
+    glTexBuffer(GL_TEXTURE_BUFFER, format, st->buffer);
+
+    glBindTexture(GL_TEXTURE_BUFFER, 0);
+    glBindBuffer(GL_TEXTURE_BUFFER, 0);
+}
+
+void r3d_gl_stream_texture_destroy(r3d_gl_stream_texture_t* st)
+{
+    glDeleteTextures(1, &st->texture);
+    glDeleteBuffers(1, &st->buffer);
+    st->buffer = st->texture = 0;
+    st->capacity = 0;
+}
+
+void r3d_gl_stream_texture_upload(r3d_gl_stream_texture_t* st, const void* data, size_t size)
+{
+    if (size == 0) return;
+
+    while (st->capacity < size) st->capacity *= 2;
+
+    // Orphaning, so the frames in flight keep the previous storage
+    glBindBuffer(GL_TEXTURE_BUFFER, st->buffer);
+    glBufferData(GL_TEXTURE_BUFFER, (GLsizeiptr)st->capacity, NULL, GL_STREAM_DRAW);
+    glBufferSubData(GL_TEXTURE_BUFFER, 0, (GLsizeiptr)size, data);
+    glBindBuffer(GL_TEXTURE_BUFFER, 0);
+}
+
+// ========================================
 // TIMER
 // ========================================
 

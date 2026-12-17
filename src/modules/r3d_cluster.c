@@ -18,6 +18,8 @@
 #include "../common/r3d_helper.h"
 #include "../common/r3d_array.h"
 #include "../common/r3d_math.h"
+#include "../common/r3d_gl.h"
+
 #include "../r3d_core_state.h"
 #include "./r3d_light.h"
 
@@ -55,11 +57,11 @@ static struct {
     cluster_bounds_t bounds;
     R3D_ARRAY(cluster_light_t) lights;
     R3D_ARRAY(r3d_cluster_list_t) lists;
-    R3D_ARRAY(uint32_t) pairs;      //< table entry << 16 | light index
+    R3D_ARRAY(uint32_t) pairs;         //< table entry << 16 | light index
     R3D_ARRAY(uint16_t) indices;
     r3d_cluster_slices_t slices;
-    GLuint tableBuffer, tableTexture;
-    GLuint indexBuffer, indexTexture;
+    r3d_gl_stream_texture_t tableTex;  //< RG32UI
+    r3d_gl_stream_texture_t indexTex;  //< R16UI
     int maxIndices;
     bool hasLights;
 } G;
@@ -67,27 +69,6 @@ static struct {
 // ========================================
 // INTERNAL FUNCTIONS
 // ========================================
-
-static void create_buffer_texture(GLuint* buffer, GLuint* texture, GLenum format)
-{
-    glGenBuffers(1, buffer);
-    glBindBuffer(GL_TEXTURE_BUFFER, *buffer);
-    glBufferData(GL_TEXTURE_BUFFER, 16, NULL, GL_STREAM_DRAW);
-
-    glGenTextures(1, texture);
-    glBindTexture(GL_TEXTURE_BUFFER, *texture);
-    glTexBuffer(GL_TEXTURE_BUFFER, format, *buffer);
-    glBindTexture(GL_TEXTURE_BUFFER, 0);
-    glBindBuffer(GL_TEXTURE_BUFFER, 0);
-}
-
-static void upload_buffer(GLuint buffer, const void* data, size_t size)
-{
-    glBindBuffer(GL_TEXTURE_BUFFER, buffer);
-    glBufferData(GL_TEXTURE_BUFFER, R3D_MAX(size, 16), NULL, GL_STREAM_DRAW);
-    if (size > 0) glBufferSubData(GL_TEXTURE_BUFFER, 0, size, data);
-    glBindBuffer(GL_TEXTURE_BUFFER, 0);
-}
 
 static bool light_is_shadowed(int index)
 {
@@ -446,8 +427,8 @@ bool r3d_cluster_init(void)
 
     glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &G.maxIndices);
 
-    create_buffer_texture(&G.tableBuffer, &G.tableTexture, GL_RG32UI);
-    create_buffer_texture(&G.indexBuffer, &G.indexTexture, GL_R16UI);
+    r3d_gl_stream_texture_create(&G.tableTex, GL_RG32UI);
+    r3d_gl_stream_texture_create(&G.indexTex, GL_R16UI);
 
     return true;
 }
@@ -459,10 +440,8 @@ void r3d_cluster_quit(void)
     R3D_ARRAY_FREE(G.pairs);
     R3D_ARRAY_FREE(G.indices);
 
-    glDeleteTextures(1, &G.tableTexture);
-    glDeleteTextures(1, &G.indexTexture);
-    glDeleteBuffers(1, &G.tableBuffer);
-    glDeleteBuffers(1, &G.indexBuffer);
+    r3d_gl_stream_texture_destroy(&G.tableTex);
+    r3d_gl_stream_texture_destroy(&G.indexTex);
 }
 
 void r3d_cluster_build(void)
@@ -527,8 +506,8 @@ r3d_cluster_list_t r3d_cluster_get_list(int id, bool shadows)
 
 void r3d_cluster_upload(void)
 {
-    upload_buffer(G.tableBuffer, G.table, sizeof(G.table));
-    upload_buffer(G.indexBuffer, G.indices.data, G.indices.count * sizeof(uint16_t));
+    r3d_gl_stream_texture_upload(&G.tableTex, G.table, sizeof(G.table));
+    r3d_gl_stream_texture_upload(&G.indexTex, G.indices.data, G.indices.count * sizeof(uint16_t));
 }
 
 bool r3d_cluster_has_lights(void)
@@ -543,10 +522,10 @@ r3d_cluster_slices_t r3d_cluster_slices(void)
 
 GLuint r3d_cluster_table_texture(void)
 {
-    return G.tableTexture;
+    return G.tableTex.texture;
 }
 
 GLuint r3d_cluster_index_texture(void)
 {
-    return G.indexTexture;
+    return G.indexTex.texture;
 }

@@ -607,15 +607,7 @@ bool r3d_light_init(void)
 
     glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &R3D_MOD_LIGHT.maxTexels);
 
-    glGenBuffers(1, &R3D_MOD_LIGHT.buffer);
-    glBindBuffer(GL_TEXTURE_BUFFER, R3D_MOD_LIGHT.buffer);
-    glBufferData(GL_TEXTURE_BUFFER, LIGHT_TEXELS * 16, NULL, GL_STREAM_DRAW);
-
-    glGenTextures(1, &R3D_MOD_LIGHT.texture);
-    glBindTexture(GL_TEXTURE_BUFFER, R3D_MOD_LIGHT.texture);
-    glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, R3D_MOD_LIGHT.buffer);
-    glBindTexture(GL_TEXTURE_BUFFER, 0);
-    glBindBuffer(GL_TEXTURE_BUFFER, 0);
+    r3d_gl_stream_texture_create(&R3D_MOD_LIGHT.data, GL_RGBA32F);
 
     return true;
 }
@@ -632,8 +624,7 @@ void r3d_light_quit(void)
     R3D_ARRAY_FREE(R3D_MOD_LIGHT.sorted);
     R3D_ARRAY_FREE(R3D_MOD_LIGHT.gpuData);
 
-    glDeleteTextures(1, &R3D_MOD_LIGHT.texture);
-    glDeleteBuffers(1, &R3D_MOD_LIGHT.buffer);
+    r3d_gl_stream_texture_destroy(&R3D_MOD_LIGHT.data);
 }
 
 void r3d_light_push(const R3D_Light* light, const R3D_ShadowMap* map, bool updateShadow)
@@ -724,12 +715,7 @@ void r3d_light_upload(void)
         counts->fog |= (light->fogEnergy != 0.0f);
     }
 
-    size_t size = R3D_MOD_LIGHT.gpuData.count * sizeof(float);
-
-    glBindBuffer(GL_TEXTURE_BUFFER, R3D_MOD_LIGHT.buffer);
-    glBufferData(GL_TEXTURE_BUFFER, R3D_MAX(size, 16), NULL, GL_STREAM_DRAW);
-    if (size > 0) glBufferSubData(GL_TEXTURE_BUFFER, 0, size, R3D_MOD_LIGHT.gpuData.data);
-    glBindBuffer(GL_TEXTURE_BUFFER, 0);
+    r3d_gl_stream_texture_upload(&R3D_MOD_LIGHT.data, R3D_MOD_LIGHT.gpuData.data, R3D_MOD_LIGHT.gpuData.count * sizeof(float));
 }
 
 const r3d_light_data_t* r3d_light_get(int index)
@@ -739,7 +725,7 @@ const r3d_light_data_t* r3d_light_get(int index)
 
 GLuint r3d_light_texture(void)
 {
-    return R3D_MOD_LIGHT.texture;
+    return R3D_MOD_LIGHT.data.texture;
 }
 
 const char* r3d_light_type_name(R3D_LightType type)
