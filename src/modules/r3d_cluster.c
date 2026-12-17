@@ -32,6 +32,10 @@ typedef struct {
     float z0, z1;                   //< Depth range
     Vector3 center;
     float radius;
+    bool cone;                      //< Spot light narrower than a half space, culled as a cone
+    Vector3 apex, axis;             //< Cone apex and unit axis
+    float cosAngle2, sinAngle;      //< Outer half angle of the cone, squared cosine
+    float range;
 } cluster_light_t;
 
 /* View space bounds of the cells, per slice for X and Y since perspective cells widen with depth */
@@ -39,6 +43,7 @@ typedef struct {
     float z0[R3D_CLUSTER_Z], z1[R3D_CLUSTER_Z];
     float x0[R3D_CLUSTER_Z][R3D_CLUSTER_X], x1[R3D_CLUSTER_Z][R3D_CLUSTER_X];
     float y0[R3D_CLUSTER_Z][R3D_CLUSTER_Y], y1[R3D_CLUSTER_Z][R3D_CLUSTER_Y];
+    float radius[R3D_CLUSTER_Z][R3D_CLUSTER_Y][R3D_CLUSTER_X];  //< Bounding sphere of the cells, centered on their box
 } cluster_bounds_t;
 
 #define TABLE_SIZE (R3D_CLUSTER_COUNT + R3D_CLUSTER_COLUMNS)
@@ -190,6 +195,19 @@ static bool gather_lights(bool ortho, float near, float far)
             .radius = radius,
         };
 
+        // Wronski's cone test is only valid for half angles below 90 degrees
+        if (light->type == R3D_LIGHT_SPOT && light->outerCutOff > 0.0f)
+        {
+            cl.cone = true;
+            cl.apex = r3d_vector3_transform(light->position, &R3D.viewState.view);
+            cl.axis = r3d_vector3_transform_linear(light->direction, &R3D.viewState.view);
+            cl.apex.z = -cl.apex.z;
+            cl.axis.z = -cl.axis.z;
+            cl.cosAngle2 = light->outerCutOff * light->outerCutOff;
+            cl.sinAngle = sqrtf(1.0f - light->outerCutOff * light->outerCutOff);
+            cl.range = light->range;
+        }
+
         R3D_ARRAY_PUSH(G.lights, cl);
     }
 
@@ -262,6 +280,18 @@ static void setup_bounds(bool ortho)
             float n1 = -1.0f + 2.0f * (y + 1) / R3D_CLUSTER_Y;
             cell_axis_bounds(n0, n1, b->z0[z], b->z1[z], 1.0f / proj->m5, proj->m13, ortho, &b->y0[z][y], &b->y1[z][y]);
         }
+
+        float hz = 0.5f * (b->z1[z] - b->z0[z]);
+
+        for (int y = 0; y < R3D_CLUSTER_Y; y++)
+        {
+            float hy = 0.5f * (b->y1[z][y] - b->y0[z][y]);
+            for (int x = 0; x < R3D_CLUSTER_X; x++)
+            {
+                float hx = 0.5f * (b->x1[z][x] - b->x0[z][x]);
+                b->radius[z][y][x] = sqrtf(hx * hx + hy * hy + hz * hz);
+            }
+        }
     }
 }
 
@@ -270,6 +300,50 @@ static inline float range_dist2(float v, float lo, float hi)
 {
     float d = R3D_MAX(R3D_MAX(lo - v, v - hi), 0.0f);
     return d * d;
+}
+
+/*
+ * Cone vs sphere test from Bart Wronski "Cull that cone!" without square root
+ * the distance from the center to the cone side 'cos * perp - v1 * sin' is compared squared
+ */
+static bool cone_intersects_sphere(const cluster_light_t* cl, Vector3 center, float radius)
+{
+    Vector3 v = Vector3Subtract(center, cl->apex);
+    float v1 = Vector3DotProduct(v, cl->axis);
+    if (v1 < -radius || v1 > cl->range + radius) return false;
+
+    float rhs = radius + v1 * cl->sinAngle;
+    if (rhs < 0.0f) return false;
+
+    float perp2 = r3d_vector3_len_sq(v) - v1 * v1;
+    return cl->cosAngle2 * perp2 <= rhs * rhs;
+}
+
+static bool cone_intersects_cell(const cluster_light_t* cl, int z, int y, int x)
+{
+    const cluster_bounds_t* b = &G.bounds;
+
+    Vector3 center = {
+        0.5f * (b->x0[z][x] + b->x1[z][x]),
+        0.5f * (b->y0[z][y] + b->y1[z][y]),
+        0.5f * (b->z0[z] + b->z1[z]),
+    };
+
+    return cone_intersects_sphere(cl, center, b->radius[z][y][x]);
+}
+
+/* Bounding sphere of the cells of a row from 'x0' to 'x1' */
+static bool cone_intersects_row(const cluster_light_t* cl, int z, int y, int x0, int x1)
+{
+    const cluster_bounds_t* b = &G.bounds;
+
+    float hx = 0.5f * (b->x1[z][x1] - b->x0[z][x0]);
+    float hy = 0.5f * (b->y1[z][y] - b->y0[z][y]);
+    float hz = 0.5f * (b->z1[z] - b->z0[z]);
+
+    Vector3 center = {b->x0[z][x0] + hx, b->y0[z][y] + hy, b->z0[z] + hz};
+
+    return cone_intersects_sphere(cl, center, sqrtf(hx * hx + hy * hy + hz * hz));
 }
 
 /* Collects the (cluster, light) pairs in light order, the sphere test is done axis by axis */
@@ -310,11 +384,14 @@ static void collect_pairs(void)
                 float dzy2 = dz2 + range_dist2(c.y, b->y0[z][y], b->y1[z][y]);
                 if (dzy2 > r2) continue;
 
+                if (cl->cone && cl->x0 != cl->x1 && !cone_intersects_row(cl, z, y, cl->x0, cl->x1)) continue;
+
                 uint32_t row = (uint32_t)(R3D_CLUSTER_X * (y + R3D_CLUSTER_Y * z));
 
                 for (int x = cl->x0; x <= cl->x1; x++)
                 {
                     if (dzy2 + range_dist2(c.x, b->x0[z][x], b->x1[z][x]) > r2) continue;
+                    if (cl->cone && !cone_intersects_cell(cl, z, y, x)) continue;
                     G.pairs.data[G.pairs.count++] = ((row + x) << 16) | (uint32_t)cl->index;
                 }
             }
