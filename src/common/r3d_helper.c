@@ -17,7 +17,7 @@
 #   include <windows.h>
 #   undef near
 #   undef far
-#elif defined(__linux__) || defined(__APPLE__)
+#elif defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
 #   include <unistd.h>
 #else
 #   error "Oops, platform not supported by R3D"
