@@ -14,6 +14,12 @@
 #define LIGHT_SPOT  1
 #define LIGHT_OMNI  2
 
+// Texels of a light
+#define L_TEXEL_POSITION    0       //< position.xyz, range
+#define L_TEXEL_DIRECTION   1       //< direction.xyz, falloff
+#define L_TEXEL_COLOR       2       //< color * energy, specular
+#define L_TEXEL_CONE        3       //< cone scale, cone offset, fog energy, shadow texel (-1 if none)
+
 layout(std140) uniform LightBlock {
     ivec4 uLightGrid;               //< xyz: cluster grid size (x = 0 means flat list), w: logarithmic slices
     ivec4 uLightList;               //< Flat list: offset, count without shadow, count with shadow
@@ -49,25 +55,29 @@ struct Shadow {
     vec4 viewProj[4];               //< Rows of the view projection (dir/spot)
 };
 
+vec4 L_GetLightTexel(int index, int texel)
+{
+    return texelFetch(uLightDataTex, index * 4 + texel);
+}
+
 Light L_GetLight(int index)
 {
-    int t = index * 4;
-    vec4 t0 = texelFetch(uLightDataTex, t + 0);
-    vec4 t1 = texelFetch(uLightDataTex, t + 1);
-    vec4 t2 = texelFetch(uLightDataTex, t + 2);
-    vec4 t3 = texelFetch(uLightDataTex, t + 3);
+    vec4 position = L_GetLightTexel(index, L_TEXEL_POSITION);
+    vec4 direction = L_GetLightTexel(index, L_TEXEL_DIRECTION);
+    vec4 color = L_GetLightTexel(index, L_TEXEL_COLOR);
+    vec4 cone = L_GetLightTexel(index, L_TEXEL_CONE);
 
     Light light;
-    light.position = t0.xyz;
-    light.range = t0.w;
-    light.direction = t1.xyz;
-    light.falloff = t1.w;
-    light.color = t2.rgb;
-    light.specular = t2.w;
-    light.coneScale = t3.x;
-    light.coneOffset = t3.y;
-    light.fogEnergy = t3.z;
-    light.shadow = int(t3.w);
+    light.position = position.xyz;
+    light.range = position.w;
+    light.direction = direction.xyz;
+    light.falloff = direction.w;
+    light.color = color.rgb;
+    light.specular = color.w;
+    light.coneScale = cone.x;
+    light.coneOffset = cone.y;
+    light.fogEnergy = cone.z;
+    light.shadow = int(cone.w);
 
     return light;
 }

@@ -118,11 +118,16 @@ float L_SampleShadowOmni(Shadow shadow, vec3 lightPos, vec3 Pws, float NoL, mat2
 }
 
 /* Shadow of a local light (spot/omni) */
+float L_SampleShadowLocal(int shadowTexel, vec3 lightPos, vec3 Pws, float NoL, mat2 diskRot)
+{
+    Shadow shadow = L_GetShadow(shadowTexel);
+    if (shadow.type == LIGHT_SPOT) return L_SampleShadowSpot(shadow, lightPos, Pws, NoL, diskRot);
+    return L_SampleShadowOmni(shadow, lightPos, Pws, NoL, diskRot);
+}
+
 float L_SampleShadowLocal(Light light, vec3 Pws, float NoL, mat2 diskRot)
 {
-    Shadow shadow = L_GetShadow(light.shadow);
-    if (shadow.type == LIGHT_SPOT) return L_SampleShadowSpot(shadow, light.position, Pws, NoL, diskRot);
-    return L_SampleShadowOmni(shadow, light.position, Pws, NoL, diskRot);
+    return L_SampleShadowLocal(light.shadow, light.position, Pws, NoL, diskRot);
 }
 
 /* === Attenuation === */
@@ -147,32 +152,26 @@ struct LightSurface {
     float roughness;
 };
 
-/* Unshadowed contribution of a light, returns false if it doesn't reach the surface */
-bool L_Shade(Light light, bool directional, LightSurface s, out vec3 diff, out vec3 spec, out float NoL, out float atten)
+void L_Brdf(LightSurface s, vec3 L, float NoL, vec3 radiance, float specular, out vec3 diff, out vec3 spec)
 {
-    vec3 L = -light.direction;
-    atten = 1.0;
-
-    if (!directional)
-    {
-        vec3 Ldelta = light.position - s.P;
-        float Ldist = length(Ldelta);
-        if (Ldist >= light.range) return false;
-
-        L = Ldelta / max(Ldist, 1e-4);
-        atten = L_Attenuation(light, L, Ldist);
-    }
-
-    NoL = dot(s.N, L);
-    if (NoL <= 0.0) return false;
-
     vec3 H = normalize(s.V + L);
     float LoH = max(dot(L, H), 0.0);
     float NoH = max(dot(s.N, H), 0.0);
 
-    vec3 radiance = light.color * atten;
     diff = L_Diffuse(s.roughness, s.NoV, NoL, LoH) * radiance;
-    spec = L_Specular(s.F0, s.roughness, s.NoV, NoL, NoH, LoH) * radiance * light.specular;
+    spec = L_Specular(s.F0, s.roughness, s.NoV, NoL, NoH, LoH) * radiance * specular;
+}
+
+/* Unshadowed contribution of a directional light, returns false if it doesn't reach the surface */
+bool L_ShadeDir(int index, LightSurface s, out vec3 diff, out vec3 spec, out float NoL)
+{
+    vec3 L = -L_GetLightTexel(index, L_TEXEL_DIRECTION).xyz;
+
+    NoL = dot(s.N, L);
+    if (NoL <= 0.0) return false;
+
+    vec4 color = L_GetLightTexel(index, L_TEXEL_COLOR);
+    L_Brdf(s, L, NoL, color.rgb, color.w, diff, spec);
 
     return true;
 }
@@ -185,13 +184,13 @@ void L_ComputeDirect(LightSurface s, vec2 screenCoord, inout vec3 diff, inout ve
 {
     mat2 diskRot = L_ShadowDebandingMatrix(gl_FragCoord.xy);
     vec3 d, sp;
-    float NoL, atten;
+    float NoL;
 
     int dirEnd = uLightDir.x + uLightDir.y;
 
     for (int i = 0; i < uLightDir.x; i++)
     {
-        if (L_Shade(L_GetLight(i), true, s, d, sp, NoL, atten))
+        if (L_ShadeDir(i, s, d, sp, NoL))
         {
             diff += d;
             spec += sp;
@@ -200,36 +199,54 @@ void L_ComputeDirect(LightSurface s, vec2 screenCoord, inout vec3 diff, inout ve
 
     for (int i = uLightDir.x; i < dirEnd; i++)
     {
-        Light light = L_GetLight(i);
-        if (L_Shade(light, true, s, d, sp, NoL, atten))
+        if (L_ShadeDir(i, s, d, sp, NoL))
         {
-            float shadow = L_SampleShadowDir(L_GetShadow(light.shadow), light.range, s.P, s.depth, NoL, diskRot);
+            float range = L_GetLightTexel(i, L_TEXEL_POSITION).w;
+            int shadowTexel = int(L_GetLightTexel(i, L_TEXEL_CONE).w);
+            float shadow = L_SampleShadowDir(L_GetShadow(shadowTexel), range, s.P, s.depth, NoL, diskRot);
             diff += d * shadow;
             spec += sp * shadow;
         }
     }
 
+    // Texels are fetched only as needed to reject a light,
+    // each exit of the loop has a cost so tests are grouped
+
     ivec3 local = L_GetLocalLights(screenCoord, s.depth);
-    int localEnd = local.x + local.y;
-    int shadowedEnd = localEnd + local.z;
+    int shadowedBegin = local.x + local.y;
+    int localEnd = shadowedBegin + local.z;
 
     for (int i = local.x; i < localEnd; i++)
     {
-        if (L_Shade(L_GetLight(L_GetListLight(i)), false, s, d, sp, NoL, atten))
-        {
-            diff += d;
-            spec += sp;
-        }
-    }
+        int index = L_GetListLight(i);
+        vec4 position = L_GetLightTexel(index, L_TEXEL_POSITION);
 
-    for (int i = localEnd; i < shadowedEnd; i++)
-    {
-        Light light = L_GetLight(L_GetListLight(i));
-        if (L_Shade(light, false, s, d, sp, NoL, atten))
+        vec3 Ldelta = position.xyz - s.P;
+        float Ldist = length(Ldelta);
+        if (Ldist >= position.w) continue;
+
+        vec3 L = Ldelta / max(Ldist, 1e-4);
+        NoL = dot(s.N, L);
+
+        vec4 direction = L_GetLightTexel(index, L_TEXEL_DIRECTION);
+        vec4 cone = L_GetLightTexel(index, L_TEXEL_CONE);
+
+        float c = clamp(dot(L, -direction.xyz) * cone.x + cone.y, 0.0, 1.0);
+        if (NoL <= 0.0 || c <= 0.0) continue;
+
+        float atten = pow(1.0 - clamp(Ldist / position.w, 0.0, 1.0), direction.w) * c * c * (3.0 - 2.0 * c);
+
+        vec4 color = L_GetLightTexel(index, L_TEXEL_COLOR);
+        L_Brdf(s, L, NoL, color.rgb * atten, color.w, d, sp);
+
+        if (i >= shadowedBegin && atten > 1e-4)
         {
-            float shadow = (atten > 1e-4) ? L_SampleShadowLocal(light, s.P, NoL, diskRot) : 1.0;
-            diff += d * shadow;
-            spec += sp * shadow;
+            float shadow = L_SampleShadowLocal(int(cone.w), position.xyz, s.P, NoL, diskRot);
+            d *= shadow;
+            sp *= shadow;
         }
+
+        diff += d;
+        spec += sp;
     }
 }
