@@ -108,7 +108,7 @@ R3D_SurfaceShader* R3D_LoadSurfaceShaderFromMemory(const char* code)
         if (strncmp(ptr, "#pragma", 7) == 0 && isspace(ptr[7]))
         {
             const char* name = ptr + 7;
-            r3d_rshade_skip_whitespace(&name);
+            r3d_rshade_skip_blank(&name);
 
             if (strncmp(name, "motion", 6) == 0 && isspace(name[6]))
             {
@@ -283,7 +283,7 @@ usage_hint_t parse_pragma_usage(const char** ptr)
 
     // Skip "#pragma"
     *ptr += 7;  // strlen("#pragma")
-    r3d_rshade_skip_whitespace(ptr);
+    r3d_rshade_skip_blank(ptr);
 
     // Check for "usage" keyword
     if (strncmp(*ptr, "usage", 5) != 0 || !isspace((*ptr)[5]))
@@ -293,12 +293,11 @@ usage_hint_t parse_pragma_usage(const char** ptr)
     }
 
     *ptr += 5;  // strlen("usage")
-    r3d_rshade_skip_whitespace(ptr);
 
     // Parse usage hints until end of line (CR, LF, or CRLF)
     while (**ptr && **ptr != '\n' && **ptr != '\r')
     {
-        r3d_rshade_skip_whitespace(ptr);
+        r3d_rshade_skip_blank(ptr);
         if (!**ptr || **ptr == '\n' || **ptr == '\r') break;
 
         // Match usage hint keywords
@@ -350,13 +349,12 @@ bool parse_pragma_motion(const char** ptr)
 
     // Skip "#pragma motion"
     *ptr += 7;
-    r3d_rshade_skip_whitespace(ptr);
+    r3d_rshade_skip_blank(ptr);
     *ptr += 6;
 
     while (**ptr && **ptr != '\n' && **ptr != '\r')
     {
-        // Spaces only, the hints end with the line
-        while (**ptr == ' ' || **ptr == '\t') (*ptr)++;
+        r3d_rshade_skip_blank(ptr);
         if (!**ptr || **ptr == '\n' || **ptr == '\r') break;
 
         const char* start = *ptr;
