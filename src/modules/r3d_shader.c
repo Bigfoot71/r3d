@@ -966,16 +966,23 @@ bool r3d_shader_load_prepare_cubemap_custom_sky(r3d_shader_custom_t* custom)
 
 static bool load_scene_geometry(r3d_shader_custom_t* custom, r3d_shader_geometry_variant_t variant)
 {
-    const char* VS_DEFINES[] = {"STAGE_VERT", "GEOMETRY", "MOTION"};
+    const char* VS_DEFINES[] = {"STAGE_VERT", "GEOMETRY", "MOTION", NULL};
     const char* FS_DEFINES[] = {"STAGE_FRAG", "GEOMETRY", "MOTION"};
 
     const char* userCode = custom ? custom->program->userCode : NULL;
     bool motion = (variant == R3D_SHADER_GEOMETRY_MOTION);
 
+    // Previous position of a user vertex stage: evaluated again (#pragma motion vertex), or same offset as now
+    int vsDefineCount = 2 + motion;
+    if (motion && userCode && strstr(userCode, "void vertex()"))
+    {
+        VS_DEFINES[vsDefineCount++] = custom->program->motionVertex ? "MOTION_USER_PREVIOUS" : "MOTION_USER_OFFSET";
+    }
+
     shader_source_desc_t desc = {
         .vsTemplate    = SCENE_VERT,
         .vsDefines     = VS_DEFINES,
-        .vsDefineCount = R3D_ARRAY_SIZE(VS_DEFINES) - !motion,
+        .vsDefineCount = vsDefineCount,
         .fsTemplate    = GEOMETRY_FRAG,
         .fsDefines     = FS_DEFINES,
         .fsDefineCount = R3D_ARRAY_SIZE(FS_DEFINES) - !motion,

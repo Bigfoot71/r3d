@@ -30,6 +30,16 @@ vec3 M_Rotate3D(vec3 v, vec4 q)
     return v + q.w * t + cross(q.xyz, t);
 }
 
+vec4 M_QuatMul(vec4 a, vec4 b)
+{
+    return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz));
+}
+
+vec4 M_QuatConj(vec4 q)
+{
+    return vec4(-q.xyz, q.w);
+}
+
 mat3 M_OrthonormalBasis(vec3 n)
 {
     // Previously we used Frisvad's method to generate a stable orthonormal basis

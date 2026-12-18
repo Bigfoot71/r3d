@@ -203,7 +203,28 @@ void BillboardYAxis(inout vec3 position, inout vec3 normal, inout vec3 tangent, 
 
 void main()
 {
+#if defined(MOTION_USER_PREVIOUS)
+    SceneVertexPrevious();
+    vec3 prevLocalPosition = POSITION;
+    vec3 prevInstancePosition = INSTANCE_POSITION;
+    vec4 prevInstanceRotation = INSTANCE_ROTATION;
+    vec3 prevInstanceScale = INSTANCE_SCALE;
+#endif // MOTION_USER_PREVIOUS
+
     SceneVertex();
+
+#if defined(MOTION_USER_OFFSET)
+    // The user changes to the instance are assumed the same as on the previous frame
+    vec3 prevLocalPosition = POSITION;
+    vec3 prevInstancePosition = iPrevPosition + (INSTANCE_POSITION - iPosition);
+    vec4 prevInstanceRotation = M_QuatMul(M_QuatMul(INSTANCE_ROTATION, M_QuatConj(iRotation)), iPrevRotation);
+    vec3 prevInstanceScale = iPrevScale * (INSTANCE_SCALE / iScale);
+#elif defined(MOTION) && !defined(MOTION_USER_PREVIOUS)
+    vec3 prevLocalPosition = POSITION;
+    vec3 prevInstancePosition = iPrevPosition;
+    vec4 prevInstanceRotation = iPrevRotation;
+    vec3 prevInstanceScale = iPrevScale;
+#endif
 
     vec3 billboardCenter = vec3(MATRIX_MODEL[3]);
     vec3 localPosition = POSITION;
@@ -277,18 +298,18 @@ void main()
 
 #if defined(MOTION)
     // Same transformations with the previous model matrix, bones and instances
-    vec3 prevPosition = POSITION;
+    vec3 prevPosition = prevLocalPosition;
     if (uSkinning) prevPosition = vec3(SkinMatrix(uPrevBoneMatricesTex, aBoneIndices, aBoneWeights) * vec4(prevPosition, 1.0));
     prevPosition = vec3(uMatPrevModel * vec4(prevPosition, 1.0));
 
     if (uInstancing)
     {
-        prevPosition = M_Rotate3D(prevPosition * iPrevScale, iPrevRotation) + iPrevPosition;
+        prevPosition = M_Rotate3D(prevPosition * prevInstanceScale, prevInstanceRotation) + prevInstancePosition;
     }
 
     if (uBillboard != BILLBOARD_NONE)
     {
-        vec3 prevCenter = vec3(uMatPrevModel[3]) + (uInstancing ? iPrevPosition : vec3(0.0));
+        vec3 prevCenter = vec3(uMatPrevModel[3]) + (uInstancing ? prevInstancePosition : vec3(0.0));
         vec3 n = vec3(0.0), t = vec3(0.0);
         if (uBillboard == BILLBOARD_FRONT) BillboardFront(prevPosition, n, t, prevCenter, MATRIX_INV_VIEW);
         else BillboardYAxis(prevPosition, n, t, prevCenter, MATRIX_INV_VIEW);

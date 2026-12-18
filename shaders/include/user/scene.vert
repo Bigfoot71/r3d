@@ -57,11 +57,11 @@ float TIME = 0.0;
 
 #define vertex()
 
-void SceneVertex()
+void SceneVertexInputs(vec3 instancePosition, vec4 instanceRotation, vec3 instanceScale, int frameIndex, float time)
 {
-    INSTANCE_POSITION = iPosition;
-    INSTANCE_ROTATION = iRotation;
-    INSTANCE_SCALE    = iScale;
+    INSTANCE_POSITION = instancePosition;
+    INSTANCE_ROTATION = instanceRotation;
+    INSTANCE_SCALE    = instanceScale;
     INSTANCE_COLOR    = C_SrgbToLinear(iColor);
     INSTANCE_CUSTOM   = iCustom;
 
@@ -72,8 +72,21 @@ void SceneVertex()
     TANGENT  = aTangent;
     NORMAL   = aNormal;
 
-    FRAME_INDEX = uFrame.index;
-    TIME        = uFrame.time;
+    FRAME_INDEX = frameIndex;
+    TIME        = time;
+}
 
+void SceneVertex()
+{
+    SceneVertexInputs(iPosition, iRotation, iScale, uFrame.index, uFrame.time);
     vertex();
 }
+
+#if defined(MOTION_USER_PREVIOUS)
+/* User stage with the inputs of the previous frame */
+void SceneVertexPrevious()
+{
+    SceneVertexInputs(iPrevPosition, iPrevRotation, iPrevScale, uFrame.index - 1, uFrame.time - uFrame.deltaTime);
+    vertex();
+}
+#endif // MOTION_USER_PREVIOUS

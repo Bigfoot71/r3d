@@ -1223,7 +1223,8 @@ typedef struct {
     };
     r3d_rshade_uniform_layout_t uniforms;
     char userCode[R3D_MAX_SHADER_CODE_LENGTH];
-    bool failed;    //< A variant failed to compile, the shader is ignored
+    bool failed;        //< A variant failed to compile, the shader is ignored
+    bool motionVertex;  //< 'vertex()' is evaluated for the previous frame too (#pragma motion vertex)
 } r3d_shader_custom_program_t;
 
 typedef struct {

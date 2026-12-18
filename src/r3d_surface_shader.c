@@ -37,6 +37,9 @@ typedef uint32_t usage_hint_t;
 /* Parse usage pragma to decide wich shader to pre-compile */
 static usage_hint_t parse_pragma_usage(const char** ptr);
 
+/* Parse motion pragma, returns true if 'vertex()' must be evaluated for the previous frame too */
+static bool parse_pragma_motion(const char** ptr);
+
 /* Returns a static string containing the list of usage hints */
 static const char* get_usage_hint_string(usage_hint_t hints);
 
@@ -104,7 +107,17 @@ R3D_SurfaceShader* R3D_LoadSurfaceShaderFromMemory(const char* code)
         // Parse #pragma usage directive
         if (strncmp(ptr, "#pragma", 7) == 0 && isspace(ptr[7]))
         {
-            usage |= parse_pragma_usage(&ptr);
+            const char* name = ptr + 7;
+            r3d_rshade_skip_whitespace(&name);
+
+            if (strncmp(name, "motion", 6) == 0 && isspace(name[6]))
+            {
+                shader->program->motionVertex |= parse_pragma_motion(&ptr);
+            }
+            else
+            {
+                usage |= parse_pragma_usage(&ptr);
+            }
             continue;
         }
 
@@ -329,6 +342,39 @@ usage_hint_t parse_pragma_usage(const char** ptr)
 
     r3d_rshade_skip_to_end_of_line(ptr);
     return result;
+}
+
+bool parse_pragma_motion(const char** ptr)
+{
+    bool vertex = false;
+
+    // Skip "#pragma motion"
+    *ptr += 7;
+    r3d_rshade_skip_whitespace(ptr);
+    *ptr += 6;
+
+    while (**ptr && **ptr != '\n' && **ptr != '\r')
+    {
+        // Spaces only, the hints end with the line
+        while (**ptr == ' ' || **ptr == '\t') (*ptr)++;
+        if (!**ptr || **ptr == '\n' || **ptr == '\r') break;
+
+        const char* start = *ptr;
+        while (**ptr && !isspace(**ptr)) (*ptr)++;
+        size_t len = (size_t)(*ptr - start);
+
+        if (len == 6 && strncmp(start, "vertex", 6) == 0)
+        {
+            vertex = true;
+        }
+        else
+        {
+            R3D_TRACELOG(LOG_WARNING, "Unknown surface shader motion hint '%.*s' (ignored)", (int)len, start);
+        }
+    }
+
+    r3d_rshade_skip_to_end_of_line(ptr);
+    return vertex;
 }
 
 const char* get_usage_hint_string(usage_hint_t hints)
