@@ -455,11 +455,11 @@ bool r3d_shader_load_prepare_ssao_depth(r3d_shader_custom_t* custom)
     return true;
 }
 
-bool r3d_shader_load_prepare_ssao(r3d_shader_custom_t* custom)
+static bool load_prepare_ssao(r3d_shader_custom_t* custom, int temporal)
 {
     R3D_UNUSED(custom);
 
-    const char* FS_DEFINES[] = {"OCCLUSION"};
+    const char* FS_DEFINES[] = {"OCCLUSION", "TEMPORAL"};
 
     shader_source_desc_t desc = {
         .vsTemplate    = SCREEN_VERT,
@@ -467,11 +467,11 @@ bool r3d_shader_load_prepare_ssao(r3d_shader_custom_t* custom)
         .vsDefineCount = 0,
         .fsTemplate    = SSAO_FRAG,
         .fsDefines     = FS_DEFINES,
-        .fsDefineCount = R3D_ARRAY_SIZE(FS_DEFINES),
+        .fsDefineCount = 1 + temporal,
         .userCode      = NULL,
     };
 
-    DECL_SHADER(r3d_shader_prepare_ssao_t, prepare, ssao);
+    DECL_SHADER_INDEXED(r3d_shader_prepare_ssao_t, prepare, ssao, temporal);
     LOAD_SHADER_EX(ssao, desc);
 
     SET_UNIFORM_BUFFER(ssao, FrameBlock, R3D_SHADER_BLOCK_SLOT_FRAME);
@@ -487,11 +487,21 @@ bool r3d_shader_load_prepare_ssao(r3d_shader_custom_t* custom)
     return true;
 }
 
-bool r3d_shader_load_prepare_ssao_denoise(r3d_shader_custom_t* custom)
+bool r3d_shader_load_prepare_ssao(r3d_shader_custom_t* custom)
+{
+    return load_prepare_ssao(custom, 0);
+}
+
+bool r3d_shader_load_prepare_ssao_temporal(r3d_shader_custom_t* custom)
+{
+    return load_prepare_ssao(custom, 1);
+}
+
+static bool load_prepare_ssao_denoise(r3d_shader_custom_t* custom, int temporal)
 {
     R3D_UNUSED(custom);
 
-    const char* FS_DEFINES[] = {"DENOISE"};
+    const char* FS_DEFINES[] = {"DENOISE", "TEMPORAL"};
 
     shader_source_desc_t desc = {
         .vsTemplate    = SCREEN_VERT,
@@ -499,11 +509,11 @@ bool r3d_shader_load_prepare_ssao_denoise(r3d_shader_custom_t* custom)
         .vsDefineCount = 0,
         .fsTemplate    = SSAO_FRAG,
         .fsDefines     = FS_DEFINES,
-        .fsDefineCount = R3D_ARRAY_SIZE(FS_DEFINES),
+        .fsDefineCount = 1 + temporal,
         .userCode      = NULL,
     };
 
-    DECL_SHADER(r3d_shader_prepare_ssao_denoise_t, prepare, ssaoDenoise);
+    DECL_SHADER_INDEXED(r3d_shader_prepare_ssao_denoise_t, prepare, ssaoDenoise, temporal);
     LOAD_SHADER_EX(ssaoDenoise, desc);
 
     SET_UNIFORM_BUFFER(ssaoDenoise, FrameBlock, R3D_SHADER_BLOCK_SLOT_FRAME);
@@ -516,6 +526,16 @@ bool r3d_shader_load_prepare_ssao_denoise(r3d_shader_custom_t* custom)
     SET_SAMPLER(ssaoDenoise, uDepthTex, R3D_SHADER_SAMPLER_SOURCE_2D_1);
 
     return true;
+}
+
+bool r3d_shader_load_prepare_ssao_denoise(r3d_shader_custom_t* custom)
+{
+    return load_prepare_ssao_denoise(custom, 0);
+}
+
+bool r3d_shader_load_prepare_ssao_denoise_temporal(r3d_shader_custom_t* custom)
+{
+    return load_prepare_ssao_denoise(custom, 1);
 }
 
 bool r3d_shader_load_prepare_ssgi(r3d_shader_custom_t* custom)
@@ -2063,8 +2083,8 @@ void r3d_shader_quit(void)
     UNLOAD_SHADER(prepare.pyramid);
     UNLOAD_SHADER(prepare.downsample);
     UNLOAD_SHADER(prepare.ssaoDepth);
-    UNLOAD_SHADER(prepare.ssao);
-    UNLOAD_SHADER(prepare.ssaoDenoise);
+    UNLOAD_SHADERS(prepare.ssao);
+    UNLOAD_SHADERS(prepare.ssaoDenoise);
     UNLOAD_SHADER(prepare.ssgi);
     UNLOAD_SHADER(prepare.ssgiResolve);
     UNLOAD_SHADER(prepare.ssgiBlur);

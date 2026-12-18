@@ -99,10 +99,10 @@ float M_HashIGN(vec2 pos)
     return fract(magic.z * fract(dot(pos, magic.xy)));
 }
 
-float M_HashIGN(vec2 pos, float frame)
+float M_HashIGN(vec2 pos, int frame)
 {
-    vec3 magic = vec3(0.06711056, 0.00583715, 52.9829189);
-    return fract(magic.z * fract(dot(vec3(pos, frame), magic)));
+    // Moves 5.588238 pixels per frame, Jimenez 2014
+    return M_HashIGN(pos + 5.588238 * float(frame));
 }
 
 vec2 M_Hammersley(uint i, uint n)

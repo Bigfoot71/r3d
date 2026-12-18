@@ -39,6 +39,7 @@ float SPECULAR  = 0.0;
 // ================================
 
 int FRAME_INDEX = 0;
+int JITTER_INDEX = 0;
 float TIME = 0.0;
 
 // ================================
@@ -142,7 +143,8 @@ void SceneFragment(vec2 texCoord, mat3 tbn, float alphaCutoff, float cutoffSign)
 
     /* --- Fill constants --- */
 
-    FRAME_INDEX = uFrame.index;
+    FRAME_INDEX = uFrame.frameIndex;
+    JITTER_INDEX = uFrame.jitterIndex;
     TIME = uFrame.time;
 
     /* --- Execute user code --- */

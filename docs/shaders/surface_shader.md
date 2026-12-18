@@ -195,6 +195,7 @@ Fragment-stage variables are pre-initialized with material values (unless `R3D_N
 | `METALNESS` | `float` | Metallic property (0 = dielectric, 1 = metal) |
 | `SPECULAR` | `float` | Base reflectivity of non-metal materials |
 | `FRAME_INDEX` | `int` | Index incremented at each frame |
+| `JITTER_INDEX` | `int` | 0 to 63 along the frames accumulated by TAA or TAAU, 0 otherwise |
 | `TIME` | `float` | Time provided by the raylib's `GetTime()` |
 
 **Example:**

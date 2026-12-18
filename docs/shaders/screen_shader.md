@@ -95,6 +95,7 @@ Screen shaders provide built-in variables for screen-space operations:
 | `TEXCOORD` | `vec2` | Normalized texture coordinates (0.0 to 1.0) |
 | `PIXCOORD` | `ivec2` | Integer pixel coordinates of the pass (0 to RESOLUTION-1) |
 | `FRAME_INDEX` | `int` | Number of frames rendered by the viewport |
+| `JITTER_INDEX` | `int` | 0 to 63 along the frames accumulated by TAA or TAAU, 0 otherwise (not accumulated in the [FINAL stage](#stages)) |
 | `TIME` | `float` | Time provided by the raylib's `GetTime()` |
 | `DELTA_TIME` | `float` | Seconds since the last render of the viewport, 0 for its first render |
 | `COLOR` | `vec4` | Output color (write to this) |
@@ -735,6 +736,7 @@ float ASPECT;       // Screen aspect ratio
 float TIME;         // Time in seconds
 float DELTA_TIME;   // Seconds since the last render of the viewport
 int FRAME_INDEX;    // Number of frames rendered by the viewport
+int JITTER_INDEX;   // Varies along the frames accumulated by TAA/TAAU, 0 otherwise
 
 // Output (write)
 vec4 COLOR;         // Final pixel color

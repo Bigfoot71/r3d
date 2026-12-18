@@ -78,7 +78,7 @@ void SceneVertexInputs(vec3 instancePosition, vec4 instanceRotation, vec3 instan
 
 void SceneVertex()
 {
-    SceneVertexInputs(iPosition, iRotation, iScale, uFrame.index, uFrame.time);
+    SceneVertexInputs(iPosition, iRotation, iScale, uFrame.frameIndex, uFrame.time);
     vertex();
 }
 
@@ -86,7 +86,7 @@ void SceneVertex()
 /* User stage with the inputs of the previous frame */
 void SceneVertexPrevious()
 {
-    SceneVertexInputs(iPrevPosition, iPrevRotation, iPrevScale, uFrame.index - 1, uFrame.time - uFrame.deltaTime);
+    SceneVertexInputs(iPrevPosition, iPrevRotation, iPrevScale, uFrame.frameIndex - 1, uFrame.time - uFrame.deltaTime);
     vertex();
 }
 #endif // MOTION_USER_PREVIOUS

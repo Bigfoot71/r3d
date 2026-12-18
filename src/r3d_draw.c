@@ -980,19 +980,22 @@ void upload_light_block_list(int listId, bool shadows)
 
 void upload_frame_block(void)
 {
+    bool temporal = (R3D.viewport->temporal.mode != R3D_TEMPORAL_OFF);
+
     float capW = (float)R3D.viewport->capacityWidth;
     float capH = (float)R3D.viewport->capacityHeight;
     float renderW = (float)R3D.viewport->renderWidth;
     float renderH = (float)R3D.viewport->renderHeight;
 
     r3d_shader_block_frame_t frame = {
-        .screenSize = (Vector2) {renderW, renderH},
-        .texelSize  = (Vector2) {1.0f / renderW, 1.0f / renderH},
-        .targetSize = (Vector2) {capW, capH},
-        .uvScale    = (Vector2) {renderW / capW, renderH / capH},
-        .time       = (float)GetTime(),
-        .index      = R3D.viewport->frameIndex,
-        .deltaTime  = r3d_viewport_delta_time(R3D.viewport),
+        .screenSize  = (Vector2) {renderW, renderH},
+        .texelSize   = (Vector2) {1.0f / renderW, 1.0f / renderH},
+        .targetSize  = (Vector2) {capW, capH},
+        .uvScale     = (Vector2) {renderW / capW, renderH / capH},
+        .time        = (float)GetTime(),
+        .frameIndex  = R3D.viewport->frameIndex,
+        .deltaTime   = r3d_viewport_delta_time(R3D.viewport),
+        .jitterIndex = temporal ? R3D.viewport->frameIndex % 64 : 0,
     };
 
     r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_FRAME, &frame, false);
@@ -2019,6 +2022,8 @@ r3d_target_t pass_prepare_ssao(void)
 {
     const R3D_EnvSSAO* ssao = &R3D.viewport->environment.ssao;
 
+    int temporal = (R3D.viewport->temporal.mode != R3D_TEMPORAL_OFF);
+
     /* --- Depth with the filtered mips of XeGTAO --- */
 
     pass_prepare_downsample(R3D_TARGET_DEPTH, R3D_TARGET_SSAO_DEPTH);
@@ -2046,10 +2051,10 @@ r3d_target_t pass_prepare_ssao(void)
         .color = {R3D_ATTACH_CLEAR(R3D_TARGET_SSAO_0, 0)},
         .depth = R3D_ATTACH_LOAD(R3D_TARGET_SKY_MASK, 0),
     );
-    R3D_SHADER_USE(prepare.ssao);
-    R3D_SHADER_BIND_SAMPLER(prepare.ssao, uNormalTex, TARGET(R3D_TARGET_NORMAL_HALF));
-    R3D_SHADER_BIND_SAMPLER(prepare.ssao, uDepthTex, TARGET(R3D_TARGET_SSAO_DEPTH));
-    R3D_SHADER_SET_FLOAT(prepare.ssao, uMaxLevel, (float)(numLevels - 1));
+    R3D_SHADER_USE(prepare.ssao[temporal]);
+    R3D_SHADER_BIND_SAMPLER(prepare.ssao[temporal], uNormalTex, TARGET(R3D_TARGET_NORMAL_HALF));
+    R3D_SHADER_BIND_SAMPLER(prepare.ssao[temporal], uDepthTex, TARGET(R3D_TARGET_SSAO_DEPTH));
+    R3D_SHADER_SET_FLOAT(prepare.ssao[temporal], uMaxLevel, (float)(numLevels - 1));
     R3D_GEOMETRY_SCREEN();
 
     /* --- Denoise, the last pass applies the result, without pass the beta keeps the raw term --- */
@@ -2061,9 +2066,9 @@ r3d_target_t pass_prepare_ssao(void)
     r3d_target_t src = R3D_TARGET_SSAO_0;
     r3d_target_t dst = R3D_TARGET_SSAO_1;
 
-    R3D_SHADER_USE(prepare.ssaoDenoise);
-    R3D_SHADER_BIND_SAMPLER(prepare.ssaoDenoise, uDepthTex, TARGET(R3D_TARGET_SSAO_DEPTH));
-    R3D_SHADER_SET_FLOAT(prepare.ssaoDenoise, uBlurBeta, beta);
+    R3D_SHADER_USE(prepare.ssaoDenoise[temporal]);
+    R3D_SHADER_BIND_SAMPLER(prepare.ssaoDenoise[temporal], uDepthTex, TARGET(R3D_TARGET_SSAO_DEPTH));
+    R3D_SHADER_SET_FLOAT(prepare.ssaoDenoise[temporal], uBlurBeta, beta);
 
     for (int i = 0; i < passes; i++)
     {
@@ -2071,8 +2076,8 @@ r3d_target_t pass_prepare_ssao(void)
             .color = {R3D_ATTACH_CLEAR(dst, 0)},
             .depth = R3D_ATTACH_LOAD(R3D_TARGET_SKY_MASK, 0),
         );
-        R3D_SHADER_BIND_SAMPLER(prepare.ssaoDenoise, uSourceTex, TARGET(src));
-        R3D_SHADER_SET_INT(prepare.ssaoDenoise, uFinalApply, i == passes - 1);
+        R3D_SHADER_BIND_SAMPLER(prepare.ssaoDenoise[temporal], uSourceTex, TARGET(src));
+        R3D_SHADER_SET_INT(prepare.ssaoDenoise[temporal], uFinalApply, i == passes - 1);
         R3D_GEOMETRY_SCREEN();
         R3D_SWAP(r3d_target_t, src, dst);
     }

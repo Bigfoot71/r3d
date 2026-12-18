@@ -438,9 +438,9 @@ typedef struct {
     alignas(8) Vector2 targetSize;
     alignas(8) Vector2 uvScale;
     alignas(4) float time;
-    alignas(4) int32_t index;
+    alignas(4) int32_t frameIndex;
     alignas(4) float deltaTime;
-    uint8_t _pad[4];
+    alignas(4) int32_t jitterIndex;
 } r3d_shader_block_frame_t;
 
 typedef struct {
@@ -1263,8 +1263,8 @@ extern struct r3d_mod_shader {
         r3d_shader_prepare_pyramid_t pyramid;
         r3d_shader_prepare_downsample_t downsample;
         r3d_shader_prepare_ssao_depth_t ssaoDepth;
-        r3d_shader_prepare_ssao_t ssao;
-        r3d_shader_prepare_ssao_denoise_t ssaoDenoise;
+        r3d_shader_prepare_ssao_t ssao[2];                  //< [1]: noise accumulated by a temporal pass
+        r3d_shader_prepare_ssao_denoise_t ssaoDenoise[2];   //< [1]: denoiser for the temporal noise
         r3d_shader_prepare_ssgi_t ssgi;
         r3d_shader_prepare_ssgi_resolve_t ssgiResolve;
         r3d_shader_prepare_ssgi_blur_t ssgiBlur;
@@ -1347,7 +1347,9 @@ bool r3d_shader_load_prepare_pyramid(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_downsample(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_ssao_depth(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_ssao(r3d_shader_custom_t* custom);
+bool r3d_shader_load_prepare_ssao_temporal(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_ssao_denoise(r3d_shader_custom_t* custom);
+bool r3d_shader_load_prepare_ssao_denoise_temporal(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_ssgi(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_ssgi_resolve(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_ssgi_blur(r3d_shader_custom_t* custom);
@@ -1423,8 +1425,8 @@ static const struct r3d_shader_loader {
         r3d_shader_loader_func pyramid;
         r3d_shader_loader_func downsample;
         r3d_shader_loader_func ssaoDepth;
-        r3d_shader_loader_func ssao;
-        r3d_shader_loader_func ssaoDenoise;
+        r3d_shader_loader_func ssao[2];
+        r3d_shader_loader_func ssaoDenoise[2];
         r3d_shader_loader_func ssgi;
         r3d_shader_loader_func ssgiResolve;
         r3d_shader_loader_func ssgiBlur;
@@ -1503,8 +1505,10 @@ static const struct r3d_shader_loader {
         .pyramid = r3d_shader_load_prepare_pyramid,
         .downsample = r3d_shader_load_prepare_downsample,
         .ssaoDepth = r3d_shader_load_prepare_ssao_depth,
-        .ssao = r3d_shader_load_prepare_ssao,
-        .ssaoDenoise = r3d_shader_load_prepare_ssao_denoise,
+        .ssao[0] = r3d_shader_load_prepare_ssao,
+        .ssao[1] = r3d_shader_load_prepare_ssao_temporal,
+        .ssaoDenoise[0] = r3d_shader_load_prepare_ssao_denoise,
+        .ssaoDenoise[1] = r3d_shader_load_prepare_ssao_denoise_temporal,
         .ssgi = r3d_shader_load_prepare_ssgi,
         .ssgiResolve = r3d_shader_load_prepare_ssgi_resolve,
         .ssgiBlur = r3d_shader_load_prepare_ssgi_blur,

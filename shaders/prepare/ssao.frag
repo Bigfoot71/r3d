@@ -25,9 +25,6 @@ const float DEPTH_MIP_SAMPLING_OFFSET = 3.3;
 const float DEPTH_MIP_LEVELS = 5.0;
 const float OCCLUSION_TERM_SCALE = 1.5;         //< Headroom for the UNORM storage before denoising
 
-// Original XeGTAO noise and denoiser, made to be accumulated by a TAA
-//#define TEMPORAL
-
 // ================================
 // Includes
 // ================================
@@ -155,10 +152,11 @@ uint HilbertIndex(uvec2 p)
     return index;
 }
 
-/* R2 sequence along a Hilbert curve */
+/* R2 sequence along a Hilbert curve, shifted each frame */
 vec2 SpatialNoise(ivec2 pixCoord)
 {
     uint index = HilbertIndex(uvec2(pixCoord) % 64u);
+    index += 288u * uint(uFrame.jitterIndex);
     return fract(0.5 + float(index) * vec2(0.75487766624669276005, 0.5698402909980532659114));
 }
 

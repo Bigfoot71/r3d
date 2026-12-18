@@ -66,6 +66,7 @@ uniform vec2 uSceneSize;    //< Size of the scene region in uSceneTex, the outpu
 vec2 TEXCOORD = vec2(0.0);
 ivec2 PIXCOORD = ivec2(0);
 int FRAME_INDEX = 0;
+int JITTER_INDEX = 0;
 float TIME = 0.0;
 float DELTA_TIME = 0.0;
 
@@ -206,7 +207,8 @@ void main()
 {
     TEXCOORD = vTexCoord;
     PIXCOORD = ivec2(vTexCoord * uPassSize);    //< Not gl_FragCoord, the pass can be offset in the final target
-    FRAME_INDEX = uFrame.index;
+    FRAME_INDEX = uFrame.frameIndex;
+    JITTER_INDEX = uFrame.jitterIndex;
     TIME = uFrame.time;
     DELTA_TIME = uFrame.deltaTime;
 
