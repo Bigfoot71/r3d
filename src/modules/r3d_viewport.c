@@ -45,6 +45,7 @@ typedef struct {
 #define R8UI            FMT(GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE)
 #define R16F            FMT(GL_R16F, GL_RED, GL_HALF_FLOAT)
 #define RG32F           FMT(GL_RG32F, GL_RG, GL_FLOAT)
+#define RG16F           FMT(GL_RG16F, GL_RG, GL_HALF_FLOAT)
 #define RGBA16F         FMT(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT)
 #define R11G11B10F      FMT(GL_R11F_G11F_B10F, GL_RGB, GL_FLOAT)
 #define D24S8           FMT(GL_DEPTH24_STENCIL8, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8)
@@ -63,6 +64,7 @@ typedef struct {
 
 #define CLEAR(...)      .clear = {__VA_ARGS__}
 #define FAR_DEPTH       CLEAR(65504.0f)     //< Max half float, beyond any far plane
+#define NO_MOTION       CLEAR(65504.0f)     //< Max half float, not written by the geometry pass
 
 static const target_desc_t TARGETS[R3D_TARGET_COUNT] = {
     [R3D_TARGET_SCENE_0]        = {RGBA16F,    FULL, LINEAR},
@@ -78,6 +80,9 @@ static const target_desc_t TARGETS[R3D_TARGET_COUNT] = {
     [R3D_TARGET_DOF_COC]        = {R16F,       FULL, LINEAR},
     [R3D_TARGET_SMAA_EDGES]     = {RG8,        FULL, LINEAR},
     [R3D_TARGET_SMAA_BLEND]     = {RGBA8,      FULL, LINEAR},
+    [R3D_TARGET_VELOCITY]       = {RG16F,      FULL, NEAREST, NO_MOTION},
+    [R3D_TARGET_TAA_0]          = {RGBA16F,    FULL, LINEAR},
+    [R3D_TARGET_TAA_1]          = {RGBA16F,    FULL, LINEAR},
     [R3D_TARGET_DEPTH_PYRAMID]  = {R16F,       HALF, CHAIN, MIP_NEAREST, FAR_DEPTH},
     [R3D_TARGET_SKY_MASK]       = {D16,        HALF, CHAIN, NEAREST, CLEAR(1.0f)},
     [R3D_TARGET_SELECTOR]       = {R8UI,       HALF, NEAREST},
@@ -110,7 +115,7 @@ static const target_desc_t SCREEN_BUFFER_FORMATS[] = {
     [R3D_SCREEN_BUFFER_FORMAT_RGBA8]      = {RGBA8},
     [R3D_SCREEN_BUFFER_FORMAT_R11G11B10F] = {R11G11B10F},
     [R3D_SCREEN_BUFFER_FORMAT_R16F]       = {R16F},
-    [R3D_SCREEN_BUFFER_FORMAT_RG16F]      = {FMT(GL_RG16F, GL_RG, GL_HALF_FLOAT)},
+    [R3D_SCREEN_BUFFER_FORMAT_RG16F]      = {RG16F},
     [R3D_SCREEN_BUFFER_FORMAT_R8]         = {R8},
 };
 
@@ -336,6 +341,7 @@ void r3d_viewport_quit(void)
         r3d_viewport_destroy(R3D_MOD_VIEWPORT.list);
     }
     R3D_MOD_VIEWPORT.defaultViewport = NULL;
+    r3d_temporal_quit();
 
     for (int i = 0; i < 2; i++)
     {
@@ -362,6 +368,7 @@ R3D_Viewport* r3d_viewport_create(int capacityWidth, int capacityHeight)
     viewport->environment = R3D_ENVIRONMENT_BASE;
     viewport->capacityWidth = capacityWidth;
     viewport->capacityHeight = capacityHeight;
+    viewport->temporal.lastFrame = -1;
 
     viewport->next = R3D_MOD_VIEWPORT.list;
     R3D_MOD_VIEWPORT.list = viewport;
@@ -388,6 +395,7 @@ void r3d_viewport_destroy(R3D_Viewport* viewport)
     }
     R3D_ARRAY_FREE(viewport->screenBuffers);
 
+    r3d_temporal_release(&viewport->temporal);
     release_targets(viewport);
     r3d_free(viewport);
 }

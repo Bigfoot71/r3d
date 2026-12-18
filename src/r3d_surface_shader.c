@@ -365,7 +365,7 @@ bool compile_shader_variants(R3D_SurfaceShader* shader, usage_hint_t usage)
 {
     if (usage == 0)
     {
-        bool ok = R3D_MOD_SHADER_LOADER.scene.geometry(shader);
+        bool ok = R3D_MOD_SHADER_LOADER.scene.geometry[R3D_SHADER_GEOMETRY_BASE](shader);
         if (!ok)
         {
             R3D_TRACELOG(LOG_ERROR, "Failed to compile surface shader");
@@ -378,7 +378,7 @@ bool compile_shader_variants(R3D_SurfaceShader* shader, usage_hint_t usage)
         usage_hint_t condition;
         r3d_shader_loader_func func;
     } variants[] = {
-        {"geometry",      USAGE_HINT_OPAQUE, R3D_MOD_SHADER_LOADER.scene.geometry},
+        {"geometry",      USAGE_HINT_OPAQUE, R3D_MOD_SHADER_LOADER.scene.geometry[R3D_SHADER_GEOMETRY_BASE]},
         {"forward",       USAGE_HINT_BLEND , R3D_MOD_SHADER_LOADER.scene.forward},
         {"unlit",         USAGE_HINT_UNLIT,  R3D_MOD_SHADER_LOADER.scene.unlit},
         {"depth",         USAGE_HINT_SHADOW, R3D_MOD_SHADER_LOADER.scene.depth},

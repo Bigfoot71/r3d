@@ -24,6 +24,10 @@
 #include <ubo/view.glsl>
 #include <lib/math.glsl>
 
+#if defined(MOTION)
+#include <ubo/temporal.glsl>
+#endif // MOTION
+
 // ================================
 // In - Attributes
 // ================================
@@ -35,6 +39,12 @@ layout(location = 3) in vec4 aTangent;
 layout(location = 4) in vec4 aColor;
 layout(location = 5) in ivec4 aBoneIndices;
 layout(location = 6) in vec4 aBoneWeights;
+
+#if defined(MOTION)
+layout(location = 7) in vec3 iPrevPosition;
+layout(location = 8) in vec4 iPrevRotation;
+layout(location = 9) in vec3 iPrevScale;
+#endif // MOTION
 
 layout(location = 10) in vec3 iPosition;
 layout(location = 11) in vec4 iRotation;
@@ -56,6 +66,11 @@ smooth out mat3 vTBN;
 smooth out float vLinearDepth;
 #endif // GEOMETRY || FORWARD || UNLIT || PROBE
 
+#if defined(MOTION)
+smooth out vec4 vClipPosition;
+smooth out vec4 vPrevClipPosition;
+#endif // MOTION
+
 #if defined(DECAL)
 smooth out mat4 vDecalProjection;
 smooth out mat3 vDecalAxes;
@@ -66,6 +81,11 @@ smooth out mat3 vDecalAxes;
 // ================================
 
 uniform sampler1D uBoneMatricesTex;
+
+#if defined(MOTION)
+uniform sampler1D uPrevBoneMatricesTex;
+uniform mat4 uMatPrevModel;
+#endif // MOTION
 
 uniform mat4 uMatModel;
 uniform mat4 uMatNormal;
@@ -96,24 +116,24 @@ uniform mat4 uMatViewProj;
 // Helper Functions
 // ================================
 
-mat4 BoneMatrix(int boneID)
+mat4 BoneMatrix(sampler1D bones, int boneID)
 {
     int baseIndex = 4 * boneID;
 
-    vec4 row0 = texelFetch(uBoneMatricesTex, baseIndex + 0, 0);
-    vec4 row1 = texelFetch(uBoneMatricesTex, baseIndex + 1, 0);
-    vec4 row2 = texelFetch(uBoneMatricesTex, baseIndex + 2, 0);
-    vec4 row3 = texelFetch(uBoneMatricesTex, baseIndex + 3, 0);
+    vec4 row0 = texelFetch(bones, baseIndex + 0, 0);
+    vec4 row1 = texelFetch(bones, baseIndex + 1, 0);
+    vec4 row2 = texelFetch(bones, baseIndex + 2, 0);
+    vec4 row3 = texelFetch(bones, baseIndex + 3, 0);
 
     return transpose(mat4(row0, row1, row2, row3));
 }
 
-mat4 SkinMatrix(ivec4 boneIDs, vec4 weights)
+mat4 SkinMatrix(sampler1D bones, ivec4 boneIDs, vec4 weights)
 {
-    return weights.x * BoneMatrix(boneIDs.x) +
-           weights.y * BoneMatrix(boneIDs.y) +
-           weights.z * BoneMatrix(boneIDs.z) +
-           weights.w * BoneMatrix(boneIDs.w);
+    return weights.x * BoneMatrix(bones, boneIDs.x) +
+           weights.y * BoneMatrix(bones, boneIDs.y) +
+           weights.z * BoneMatrix(bones, boneIDs.z) +
+           weights.w * BoneMatrix(bones, boneIDs.w);
 }
 
 #if defined(DECAL)
@@ -193,7 +213,7 @@ void main()
 #if !defined(DECAL)
     if (uSkinning)
     {
-        mat4 sMatModel = SkinMatrix(aBoneIndices, aBoneWeights);
+        mat4 sMatModel = SkinMatrix(uBoneMatricesTex, aBoneIndices, aBoneWeights);
         mat3 sMatNormal = mat3(transpose(inverse(sMatModel)));
         localPosition = vec3(sMatModel * vec4(localPosition, 1.0));
         localNormal = sMatNormal * localNormal;
@@ -254,6 +274,29 @@ void main()
 #endif // GEOMETRY || FORWARD || UNLIT || PROBE
 
     gl_Position = MATRIX_VIEW_PROJECTION * vec4(vPosition, 1.0);
+
+#if defined(MOTION)
+    // Same transformations with the previous model matrix, bones and instances
+    vec3 prevPosition = POSITION;
+    if (uSkinning) prevPosition = vec3(SkinMatrix(uPrevBoneMatricesTex, aBoneIndices, aBoneWeights) * vec4(prevPosition, 1.0));
+    prevPosition = vec3(uMatPrevModel * vec4(prevPosition, 1.0));
+
+    if (uInstancing)
+    {
+        prevPosition = M_Rotate3D(prevPosition * iPrevScale, iPrevRotation) + iPrevPosition;
+    }
+
+    if (uBillboard != BILLBOARD_NONE)
+    {
+        vec3 prevCenter = vec3(uMatPrevModel[3]) + (uInstancing ? iPrevPosition : vec3(0.0));
+        vec3 n = vec3(0.0), t = vec3(0.0);
+        if (uBillboard == BILLBOARD_FRONT) BillboardFront(prevPosition, n, t, prevCenter, MATRIX_INV_VIEW);
+        else BillboardYAxis(prevPosition, n, t, prevCenter, MATRIX_INV_VIEW);
+    }
+
+    vClipPosition = uTemporal.viewProj * vec4(vPosition, 1.0);
+    vPrevClipPosition = uTemporal.prevViewProj * vec4(prevPosition, 1.0);
+#endif // MOTION
 
 #if defined(DECAL)
     vDecalProjection = inverse(decalMatModel) * MATRIX_INV_VIEW;

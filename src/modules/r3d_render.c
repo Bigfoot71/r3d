@@ -91,6 +91,7 @@ static struct {
     R3D_ARRAY(R3D_OrientedBox) bounds;      //< Per call, valid when its group has 'callBounds'
     R3D_ARRAY(render_sort_t) sort;
     render_instance_state_t instanceState;
+    render_instance_state_t prevInstanceState;  //< Previous position, rotation and scale (7 to 9)
     int activeCluster;
 } G;
 
@@ -290,27 +291,24 @@ static GLenum gl_primitive(R3D_PrimitiveType primitive)
     return GL_TRIANGLES;
 }
 
-static void bind_instances(const r3d_render_group_t* group)
+/* Binds 'count' instance attributes from 'firstAttrib', skipped if already bound */
+static void bind_instance_attribs(render_instance_state_t* state, GLuint firstAttrib, int count,
+                                  const GLuint* buffers, R3D_InstanceLayout layout, int offset)
 {
-    render_instance_state_t* state = &G.instanceState;
-    const GLuint* buffers = group->instances.buffers;
-    R3D_InstanceLayout layout = group->instances.layout;
-    int offset = group->instanceOffset;
-
     if (offset == state->offset &&
-        memcmp(buffers, state->buffers, sizeof(state->buffers)) == 0 &&
+        memcmp(buffers, state->buffers, count * sizeof(GLuint)) == 0 &&
         memcmp(&layout, &state->layout, sizeof(layout)) == 0)
     {
         return;
     }
 
-    memcpy(state->buffers, buffers, sizeof(state->buffers));
+    memcpy(state->buffers, buffers, count * sizeof(GLuint));
     state->layout = layout;
     state->offset = offset;
 
-    for (int i = 0; i < R3D_INSTANCE_ATTRIBUTE_COUNT; i++)
+    for (int i = 0; i < count; i++)
     {
-        GLuint attrib = 10 + i;
+        GLuint attrib = firstAttrib + i;
 
         if (!R3D_BIT_ANY(layout.flags, 1u << i))
         {
@@ -339,6 +337,12 @@ static void bind_instances(const r3d_render_group_t* group)
             stride, (void*)((size_t)offset * stride)
         );
     }
+}
+
+static void bind_instances(const r3d_render_group_t* group)
+{
+    bind_instance_attribs(&G.instanceState, 10, R3D_INSTANCE_ATTRIBUTE_COUNT,
+                          group->instances.buffers, group->instances.layout, group->instanceOffset);
 }
 
 // ========================================
@@ -395,6 +399,7 @@ void r3d_render_clear(void)
 
     // Instance buffers may have been deleted and their names reused
     memset(&G.instanceState, 0, sizeof(G.instanceState));
+    memset(&G.prevInstanceState, 0, sizeof(G.prevInstanceState));
 }
 
 void r3d_render_cluster_begin(BoundingBox aabb)
@@ -572,4 +577,16 @@ void r3d_render_draw(const r3d_render_call_t* call)
     }
 
     r3d_geometry_draw(primitive, ranges, instanceCount);
+}
+
+void r3d_render_draw_motion(const r3d_render_call_t* call, const GLuint* prevInstances)
+{
+    const r3d_render_group_t* group = r3d_render_get_group(call);
+
+    if (prevInstances != NULL && r3d_render_has_instances(group))
+    {
+        bind_instance_attribs(&G.prevInstanceState, 7, 3, prevInstances, group->instances.layout, group->instanceOffset);
+    }
+
+    r3d_render_draw(call);
 }

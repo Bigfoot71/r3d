@@ -15,6 +15,10 @@
 #include <ubo/frame.glsl>
 #include <lib/math.glsl>
 
+#if defined(MOTION)
+#include <ubo/temporal.glsl>
+#endif // MOTION
+
 // ================================
 // In - Varyings
 // ================================
@@ -27,6 +31,11 @@ smooth in mat3 vTBN;
 
 smooth in float vLinearDepth;
 
+#if defined(MOTION)
+smooth in vec4 vClipPosition;
+smooth in vec4 vPrevClipPosition;
+#endif // MOTION
+
 // ================================
 // Out - Fragments
 // ================================
@@ -37,6 +46,10 @@ layout(location = 2) out vec2  FragGeomNormal;
 layout(location = 3) out vec4  FragORM;
 layout(location = 4) out float FragDepth;
 layout(location = 5) out vec3  FragRadiance;
+
+#if defined(MOTION)
+layout(location = 6) out vec2  FragVelocity;
+#endif // MOTION
 
 // ================================
 // Samplers & Uniforms
@@ -81,4 +94,8 @@ void main()
     FragORM        = vec4(OCCLUSION, ROUGHNESS, METALNESS, SPECULAR);
     FragDepth      = vLinearDepth;
     FragRadiance   = EMISSION;
+
+#if defined(MOTION)
+    FragVelocity   = T_Velocity(vClipPosition, vPrevClipPosition);
+#endif // MOTION
 }

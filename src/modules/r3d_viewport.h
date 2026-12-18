@@ -18,6 +18,7 @@
 
 #include "../common/r3d_array.h"
 #include "./r3d_framebuffer.h"
+#include "./r3d_temporal.h"
 
 // ========================================
 // HELPER MACROS
@@ -52,6 +53,9 @@ typedef enum {
     R3D_TARGET_DOF_COC,         //< R16F
     R3D_TARGET_SMAA_EDGES,      //< RG8
     R3D_TARGET_SMAA_BLEND,      //< RGBA8
+    R3D_TARGET_VELOCITY,        //< RG16F, screen UV motion since the previous frame, cleared to a value meaning unknown
+    R3D_TARGET_TAA_0,           //< RGBA16F, history of the TAA at the render size
+    R3D_TARGET_TAA_1,           //< RGBA16F, history of the TAA at the render size
 
     // Half resolution
     R3D_TARGET_DEPTH_PYRAMID,   //< R16F, mip chain of min linear depth
@@ -140,6 +144,7 @@ struct R3D_Viewport {
     int renderWidth, renderHeight;      //< Render size of the current frame
     double lastRenderTime;              //< Time of the last R3D_End(), 0 if never rendered
     int frameIndex;                     //< Number of frames rendered
+    r3d_temporal_t temporal;            //< Jitter and history of the temporal passes
     bool exposureSwap;                  //< Auto exposure history ping-pong state
     bool clampWarned;                   //< Render size clamp already reported
     R3D_Viewport* next;                 //< Next viewport in the list of loaded viewports

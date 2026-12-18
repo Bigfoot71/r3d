@@ -25,6 +25,7 @@
 #include "./modules/r3d_framebuffer.h"
 #include "./modules/r3d_pipeline.h"
 #include "./modules/r3d_geometry.h"
+#include "./modules/r3d_temporal.h"
 #include "./modules/r3d_texture.h"
 #include "./modules/r3d_cluster.h"
 #include "./modules/r3d_shader.h"
@@ -69,10 +70,12 @@
 // ========================================
 
 static void update_view_state(R3D_Camera camera, Rectangle outputRect);
+static void push_group(r3d_render_group_t* group);
 static void upload_light_block(void);
 static void upload_light_block_list(int listId, bool shadows);
 static void upload_frame_block(void);
 static void upload_view_block(void);
+static void upload_temporal_block(void);
 static void upload_env_block(void);
 static void upload_fx_block(void);
 
@@ -81,6 +84,7 @@ static void raster_depth_cube(const r3d_render_call_t* call, const Matrix* viewP
 static void raster_probe_forward(const r3d_render_call_t* call, const r3d_env_probe_job_t* job, int face, bool opaque);
 static void raster_probe_unlit(const r3d_render_call_t* call, const r3d_env_probe_job_t* job, int face, bool opaque);
 static void raster_geometry(const r3d_render_call_t* call);
+static void raster_geometry_motion(const r3d_render_call_t* call);
 static void raster_decal(const r3d_render_call_t* call);
 static void raster_forward(const r3d_render_call_t* call);
 static void raster_unlit(const r3d_render_call_t* call, bool opaque);
@@ -148,6 +152,7 @@ typedef struct {
     r3d_target_t scene;     //< Scene target written next, until scaled
     int present;            //< Present texture written next, once scaled
     int width, height;      //< Size of the current content
+    GLuint history;         //< Texture holding the content after a temporal pass, until the next pass
     bool scaled;            //< The content is at the output size, in the present textures
     bool presented;         //< The content has been written into the final target
 } r3d_chain_t;
@@ -164,6 +169,7 @@ static r3d_chain_t chain_from_scene(r3d_target_t sceneTarget)
 /* Texture holding the current content */
 static GLuint chain_source(const r3d_chain_t* chain)
 {
+    if (chain->history) return chain->history;
     if (chain->scaled) return R3D_MOD_VIEWPORT.presentTextures[chain->present ^ 1];
     return TARGET(swap_scene(chain->scene));
 }
@@ -188,6 +194,8 @@ static void get_present_rect(int* x, int* y, int* w, int* h)
  */
 static void chain_bind(r3d_chain_t* chain, bool last)
 {
+    chain->history = 0;
+
     if (last)
     {
         int x = 0, y = 0, w = 0, h = 0;
@@ -278,10 +286,17 @@ void R3D_End(void)
 
     /* --- Upload and bind uniform buffers --- */
 
+    bool temporal = (R3D.viewport->temporal.mode != R3D_TEMPORAL_OFF);
+
     upload_frame_block();
     upload_view_block();
     upload_env_block();
     upload_fx_block();
+
+    if (temporal)
+    {
+        upload_temporal_block();
+    }
 
     /* --- Upload the lights and their lists, for the view then for each probe face --- */
 
@@ -350,6 +365,11 @@ void R3D_End(void)
         .depth = R3D_ATTACH_CLEAR(R3D_TARGET_DEPTH_STENCIL, 0),
         .stencilLoad = R3D_LOAD_OP_CLEAR,
     );
+
+    if (temporal)
+    {
+        BIND_TARGETS(.color = {R3D_ATTACH_CLEAR(R3D_TARGET_VELOCITY, 0)});
+    }
 
     /* --- Deferred path for opaques and decals --- */
 
@@ -457,12 +477,22 @@ void R3D_End(void)
 
     /* --- Reset internal stuff and states changed by R3D --- */
 
+    if (temporal)
+    {
+        r3d_temporal_end(&R3D.viewport->temporal, R3D.viewport->frameIndex);
+    }
+    else if (r3d_temporal_has_resources(&R3D.viewport->temporal))
+    {
+        r3d_temporal_release(&R3D.viewport->temporal);
+    }
+
     r3d_stack_reset(R3D.stack);
     cleanup_after_render();
 
     R3D.viewport->lastRenderTime = GetTime();
     R3D.viewport->frameIndex++;
     R3D.viewport = NULL;
+    R3D.motionKey = 0;
 }
 
 void R3D_BeginCluster(BoundingBox aabb)
@@ -493,6 +523,11 @@ void R3D_PushProbe(R3D_Probe probe, bool updateProbe)
     r3d_env_push_probe(&probe, updateProbe);
 }
 
+void R3D_SetMotionKey(uint64_t key)
+{
+    R3D.motionKey = key;
+}
+
 void R3D_DrawMesh(R3D_Mesh mesh, R3D_Material material, Vector3 position, float scale)
 {
     Matrix transform = r3d_matrix_st((Vector3) {scale, scale, scale}, position);
@@ -513,7 +548,7 @@ void R3D_DrawMeshPro(R3D_Mesh mesh, R3D_Material material, Matrix transform)
     drawGroup.transform = transform;
     drawGroup.obb = R3D_GetOrientedBox(mesh.aabb, transform);
 
-    r3d_render_group_push(&drawGroup);
+    push_group(&drawGroup);
 
     r3d_render_call_t drawCall = {0};
     drawCall.type = R3D_RENDER_CALL_MESH;
@@ -544,7 +579,7 @@ void R3D_DrawMeshInstancedPro(R3D_Mesh mesh, R3D_Material material, R3D_Instance
     drawGroup.instanceOffset = R3D_CLAMP(offset, 0, instances.capacity);
     drawGroup.instanceCount = R3D_CLAMP(count, 0, instances.capacity - offset);
 
-    r3d_render_group_push(&drawGroup);
+    push_group(&drawGroup);
 
     r3d_render_call_t drawCall = {0};
     drawCall.type = R3D_RENDER_CALL_MESH;
@@ -573,7 +608,7 @@ void R3D_DrawModelPro(R3D_Model model, Matrix transform)
     drawGroup.obb = R3D_GetOrientedBox(model.aabb, transform);
     drawGroup.skinTexture = model.skeleton.skinTexture;
 
-    r3d_render_group_push(&drawGroup);
+    push_group(&drawGroup);
 
     for (int i = 0; i < model.meshCount; i++)
     {
@@ -610,7 +645,7 @@ void R3D_DrawModelInstancedPro(R3D_Model model, R3D_InstanceBuffer instances, in
     drawGroup.instanceOffset = R3D_CLAMP(offset, 0, instances.capacity);
     drawGroup.instanceCount = R3D_CLAMP(count, 0, instances.capacity - offset);
 
-    r3d_render_group_push(&drawGroup);
+    push_group(&drawGroup);
 
     for (int i = 0; i < model.meshCount; i++)
     {
@@ -647,7 +682,7 @@ void R3D_DrawAnimatedModelPro(R3D_Model model, R3D_AnimationPlayer player, Matri
     drawGroup.skinTexture = (player.skinTexture > 0)
         ? player.skinTexture : model.skeleton.skinTexture;
 
-    r3d_render_group_push(&drawGroup);
+    push_group(&drawGroup);
 
     for (int i = 0; i < model.meshCount; i++)
     {
@@ -686,7 +721,7 @@ void R3D_DrawAnimatedModelInstancedPro(R3D_Model model, R3D_AnimationPlayer play
     drawGroup.skinTexture = (player.skinTexture > 0)
         ? player.skinTexture : model.skeleton.skinTexture;
 
-    r3d_render_group_push(&drawGroup);
+    push_group(&drawGroup);
 
     for (int i = 0; i < model.meshCount; i++)
     {
@@ -723,7 +758,7 @@ void R3D_DrawDecalPro(R3D_Decal decal, Matrix transform)
     drawGroup.transform = transform;
     drawGroup.obb = R3D_GetOrientedBox(R3D_AABB_UNIT, transform);
 
-    r3d_render_group_push(&drawGroup);
+    push_group(&drawGroup);
 
     r3d_render_call_t drawCall = {0};
     drawCall.type = R3D_RENDER_CALL_DECAL;
@@ -755,7 +790,7 @@ void R3D_DrawDecalInstancedPro(R3D_Decal decal, R3D_InstanceBuffer instances, in
     drawGroup.instanceOffset = R3D_CLAMP(offset, 0, instances.capacity);
     drawGroup.instanceCount = R3D_CLAMP(count, 0, instances.capacity - offset);
 
-    r3d_render_group_push(&drawGroup);
+    push_group(&drawGroup);
 
     r3d_render_call_t drawCall = {0};
     drawCall.type = R3D_RENDER_CALL_DECAL;
@@ -767,6 +802,22 @@ void R3D_DrawDecalInstancedPro(R3D_Decal decal, R3D_InstanceBuffer instances, in
 // ========================================
 // INTERNAL FUNCTIONS
 // ========================================
+
+/* Pushes a group, with the motion of the key given before the draw */
+static void push_group(r3d_render_group_t* group)
+{
+    if (R3D.motionKey != 0)
+    {
+        if (R3D.viewport != NULL && R3D.viewport->temporal.mode != R3D_TEMPORAL_OFF)
+        {
+            group->motion = r3d_temporal_object(&R3D.viewport->temporal, R3D.motionKey, &group->transform);
+        }
+
+        R3D.motionKey = 0;
+    }
+
+    r3d_render_group_push(group);
+}
 
 static Rectangle resolve_output_rect(RenderTexture target, Rectangle rect)
 {
@@ -854,11 +905,37 @@ void update_view_state(R3D_Camera camera, Rectangle outputRect)
     Rectangle present = {0};
     double aspect = 1.0;
 
-    resolve_render_size(output, &R3D.viewport->renderWidth, &R3D.viewport->renderHeight, &present, &aspect);
+    R3D_Viewport* viewport = R3D.viewport;
+    resolve_render_size(output, &viewport->renderWidth, &viewport->renderHeight, &present, &aspect);
 
     Matrix matView = R3D_GetCameraView(camera);
     Matrix matProj = R3D_GetCameraProjection(camera, aspect);
     Matrix matViewProj = MatrixMultiply(matView, matProj);
+
+    // Temporal passes render with a sub-pixel jitter, the velocity is computed without it
+    int outW = (int)(present.width + 0.5f);
+    int outH = (int)(present.height + 0.5f);
+    r3d_temporal_mode_t temporal = r3d_temporal_select_mode(&viewport->settings, viewport->renderWidth, viewport->renderHeight, outW, outH);
+
+    if (temporal != R3D_TEMPORAL_OFF)
+    {
+        Vector2 jitter = r3d_temporal_begin(&viewport->temporal, temporal, viewport->frameIndex,
+                                            viewport->renderWidth, viewport->renderHeight, outW, outH);
+        r3d_temporal_set_view_proj(&viewport->temporal, &matViewProj);
+
+        // Clip space offset: x' = x + dx * w
+        float dx = 2.0f * jitter.x / viewport->renderWidth;
+        float dy = 2.0f * jitter.y / viewport->renderHeight;
+        matProj.m0 += dx * matProj.m3;  matProj.m4 += dx * matProj.m7;
+        matProj.m8 += dx * matProj.m11; matProj.m12 += dx * matProj.m15;
+        matProj.m1 += dy * matProj.m3;  matProj.m5 += dy * matProj.m7;
+        matProj.m9 += dy * matProj.m11; matProj.m13 += dy * matProj.m15;
+        matViewProj = MatrixMultiply(matView, matProj);
+    }
+    else
+    {
+        viewport->temporal.mode = R3D_TEMPORAL_OFF;
+    }
 
     R3D.viewState.camera = camera;
     R3D.viewState.outputRect = present;
@@ -937,6 +1014,20 @@ void upload_view_block(void)
     };
 
     r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_VIEW, &view, false);
+}
+
+void upload_temporal_block(void)
+{
+    const r3d_temporal_t* temporal = &R3D.viewport->temporal;
+
+    r3d_shader_block_temporal_t block = {
+        .viewProj     = MatrixTranspose(temporal->viewProj),
+        .prevViewProj = MatrixTranspose(temporal->prevViewProj),
+        .invViewProj  = MatrixTranspose(MatrixInvert(R3D.viewState.viewProj)),
+        .jitter       = temporal->jitter,
+    };
+
+    r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_TEMPORAL, &block, false);
 }
 
 void upload_env_block(void)
@@ -1376,7 +1467,7 @@ void raster_probe_unlit(const r3d_render_call_t* call, const r3d_env_probe_job_t
     r3d_render_draw(call);
 }
 
-void raster_geometry(const r3d_render_call_t* call)
+static void raster_geometry_variant(const r3d_render_call_t* call, r3d_shader_geometry_variant_t variant)
 {
     R3D_ASSERT(call->type == R3D_RENDER_CALL_MESH); //< Paranoid assert, should be fine
 
@@ -1386,57 +1477,69 @@ void raster_geometry(const r3d_render_call_t* call)
     /* --- Use shader --- */
 
     R3D_SurfaceShader* shader = call->mesh.material.shader;
-    if (!R3D_SHADER_USE_SELECT(scene.geometry, shader)) return;
+    if (!R3D_SHADER_USE_SELECT(scene.geometry[variant], shader)) return;
 
     /* --- Send matrices --- */
 
     Matrix matNormal = r3d_matrix_normal(&group->transform);
 
-    R3D_SHADER_SET_MAT4_SELECT(scene.geometry, shader, uMatModel, group->transform);
-    R3D_SHADER_SET_MAT4_SELECT(scene.geometry, shader, uMatNormal, matNormal);
+    R3D_SHADER_SET_MAT4_SELECT(scene.geometry[variant], shader, uMatModel, group->transform);
+    R3D_SHADER_SET_MAT4_SELECT(scene.geometry[variant], shader, uMatNormal, matNormal);
+
+    if (variant == R3D_SHADER_GEOMETRY_MOTION)
+    {
+        const Matrix* prev = group->motion ? r3d_temporal_object_prev(&R3D.viewport->temporal, group->motion) : &group->transform;
+        R3D_SHADER_SET_MAT4_SELECT(scene.geometry[variant], shader, uMatPrevModel, *prev);
+    }
 
     /* --- Send skinning related data --- */
 
     if (group->skinTexture > 0)
     {
-        R3D_SHADER_BIND_SAMPLER_SELECT(scene.geometry, shader, uBoneMatricesTex, group->skinTexture);
-        R3D_SHADER_SET_INT_SELECT(scene.geometry, shader, uSkinning, true);
+        R3D_SHADER_BIND_SAMPLER_SELECT(scene.geometry[variant], shader, uBoneMatricesTex, group->skinTexture);
+        R3D_SHADER_SET_INT_SELECT(scene.geometry[variant], shader, uSkinning, true);
+
+        if (variant == R3D_SHADER_GEOMETRY_MOTION)
+        {
+            GLuint prevSkin = r3d_temporal_prev_skin(&R3D.viewport->temporal, group->skinTexture);
+            R3D_SHADER_BIND_SAMPLER_SELECT(scene.geometry[variant], shader, uPrevBoneMatricesTex, prevSkin);
+        }
     }
     else
     {
-        R3D_SHADER_SET_INT_SELECT(scene.geometry, shader, uSkinning, false);
+        R3D_SHADER_SET_INT_SELECT(scene.geometry[variant], shader, uSkinning, false);
     }
 
     /* --- Send billboard related data --- */
 
-    R3D_SHADER_SET_INT_SELECT(scene.geometry, shader, uBillboard, material->billboardMode);
+    R3D_SHADER_SET_INT_SELECT(scene.geometry[variant], shader, uBillboard, material->billboardMode);
 
     /* --- Set factor material maps --- */
 
-    R3D_SHADER_SET_FLOAT_SELECT(scene.geometry, shader, uEmissionEnergy, material->emission.energy);
-    R3D_SHADER_SET_FLOAT_SELECT(scene.geometry, shader, uAlphaCutoff, material->alphaCutoff);
-    R3D_SHADER_SET_FLOAT_SELECT(scene.geometry, shader, uNormalScale, material->normal.scale);
-    R3D_SHADER_SET_FLOAT_SELECT(scene.geometry, shader, uOcclusion, Clamp(material->orm.occlusion, 0.0f, 1.0f));
-    R3D_SHADER_SET_FLOAT_SELECT(scene.geometry, shader, uRoughness, Clamp(material->orm.roughness, 0.0f, 1.0f));
-    R3D_SHADER_SET_FLOAT_SELECT(scene.geometry, shader, uMetalness, Clamp(material->orm.metalness, 0.0f, 1.0f));
-    R3D_SHADER_SET_FLOAT_SELECT(scene.geometry, shader, uSpecular, Clamp(material->orm.specular, 0.0f, 1.0f));
+    R3D_SHADER_SET_FLOAT_SELECT(scene.geometry[variant], shader, uEmissionEnergy, material->emission.energy);
+    R3D_SHADER_SET_FLOAT_SELECT(scene.geometry[variant], shader, uAlphaCutoff, material->alphaCutoff);
+    R3D_SHADER_SET_FLOAT_SELECT(scene.geometry[variant], shader, uNormalScale, material->normal.scale);
+    R3D_SHADER_SET_FLOAT_SELECT(scene.geometry[variant], shader, uOcclusion, Clamp(material->orm.occlusion, 0.0f, 1.0f));
+    R3D_SHADER_SET_FLOAT_SELECT(scene.geometry[variant], shader, uRoughness, Clamp(material->orm.roughness, 0.0f, 1.0f));
+    R3D_SHADER_SET_FLOAT_SELECT(scene.geometry[variant], shader, uMetalness, Clamp(material->orm.metalness, 0.0f, 1.0f));
+    R3D_SHADER_SET_FLOAT_SELECT(scene.geometry[variant], shader, uSpecular, Clamp(material->orm.specular, 0.0f, 1.0f));
 
     /* --- Set texcoord offset/scale --- */
 
-    R3D_SHADER_SET_VEC2_SELECT(scene.geometry, shader, uTexCoordOffset, material->uvOffset);
-    R3D_SHADER_SET_VEC2_SELECT(scene.geometry, shader, uTexCoordScale, material->uvScale);
+    R3D_SHADER_SET_VEC2_SELECT(scene.geometry[variant], shader, uTexCoordOffset, material->uvOffset);
+    R3D_SHADER_SET_VEC2_SELECT(scene.geometry[variant], shader, uTexCoordScale, material->uvScale);
 
     /* --- Set color material maps --- */
 
-    R3D_SHADER_SET_COL4_SELECT(scene.geometry, shader, uAlbedoColor, material->albedo.color);
-    R3D_SHADER_SET_COL3_SELECT(scene.geometry, shader, uEmissionColor, material->emission.color);
+    R3D_SHADER_SET_COL4_SELECT(scene.geometry[variant], shader, uAlbedoColor, material->albedo.color);
+    R3D_SHADER_SET_COL3_SELECT(scene.geometry[variant], shader, uEmissionColor, material->emission.color);
 
     /* --- Bind active texture maps --- */
 
-    R3D_SHADER_BIND_SAMPLER_SELECT(scene.geometry, shader, uAlbedoMap, R3D_TEXTURE_SELECT(material->albedo.texture.id, WHITE));
-    R3D_SHADER_BIND_SAMPLER_SELECT(scene.geometry, shader, uNormalMap, R3D_TEXTURE_SELECT(material->normal.texture.id, NORMAL));
-    R3D_SHADER_BIND_SAMPLER_SELECT(scene.geometry, shader, uEmissionMap, R3D_TEXTURE_SELECT(material->emission.texture.id, WHITE));
-    R3D_SHADER_BIND_SAMPLER_SELECT(scene.geometry, shader, uOrmMap, R3D_TEXTURE_SELECT(material->orm.texture.id, WHITE));
+    R3D_SHADER_BIND_SAMPLER_SELECT(scene.geometry[variant], shader, uAlbedoMap, R3D_TEXTURE_SELECT(material->albedo.texture.id, WHITE));
+    R3D_SHADER_BIND_SAMPLER_SELECT(scene.geometry[variant], shader, uNormalMap, R3D_TEXTURE_SELECT(material->normal.texture.id, NORMAL));
+    R3D_SHADER_BIND_SAMPLER_SELECT(scene.geometry[variant], shader, uEmissionMap, R3D_TEXTURE_SELECT(material->emission.texture.id, WHITE));
+    R3D_SHADER_BIND_SAMPLER_SELECT(scene.geometry[variant], shader, uOrmMap, R3D_TEXTURE_SELECT(material->orm.texture.id, WHITE));
 
     /* --- Pipeline state --- */
 
@@ -1448,8 +1551,27 @@ void raster_geometry(const r3d_render_call_t* call)
 
     /* --- Rendering the object corresponding to the draw call --- */
 
-    R3D_SHADER_SET_INT_SELECT(scene.geometry, shader, uInstancing, r3d_render_has_instances(group));
-    r3d_render_draw(call);
+    bool instancing = r3d_render_has_instances(group);
+    R3D_SHADER_SET_INT_SELECT(scene.geometry[variant], shader, uInstancing, instancing);
+
+    if (variant == R3D_SHADER_GEOMETRY_MOTION && instancing)
+    {
+        r3d_render_draw_motion(call, r3d_temporal_prev_instances(&R3D.viewport->temporal, &group->instances));
+    }
+    else
+    {
+        r3d_render_draw(call);
+    }
+}
+
+void raster_geometry(const r3d_render_call_t* call)
+{
+    raster_geometry_variant(call, R3D_SHADER_GEOMETRY_BASE);
+}
+
+void raster_geometry_motion(const r3d_render_call_t* call)
+{
+    raster_geometry_variant(call, R3D_SHADER_GEOMETRY_MOTION);
 }
 
 void raster_decal(const r3d_render_call_t* call)
@@ -1794,6 +1916,7 @@ void pass_scene_probes(void)
 
 void pass_scene_geometry(void)
 {
+    bool motion = (R3D.viewport->temporal.mode != R3D_TEMPORAL_OFF);
 
     BIND_TARGETS(
         .color = {
@@ -1803,6 +1926,7 @@ void pass_scene_geometry(void)
             R3D_ATTACH_LOAD(R3D_TARGET_ORM, 0),
             R3D_ATTACH_LOAD(R3D_TARGET_DEPTH, 0),
             R3D_ATTACH_LOAD(R3D_TARGET_RADIANCE, 0),
+            motion ? (r3d_target_attachment_t)R3D_ATTACH_LOAD(R3D_TARGET_VELOCITY, 0) : (r3d_target_attachment_t) {0},
         },
         .depth = R3D_ATTACH_LOAD(R3D_TARGET_DEPTH_STENCIL, 0),
     );
@@ -1810,7 +1934,8 @@ void pass_scene_geometry(void)
     R3D_RENDER_FOR_EACH(call, R3D_RENDER_LIST_OPAQUE)
     {
         if (!IS_MESH_VISIBLE_CAMERA(call->mesh.instance) || call->mesh.material.unlit) continue;
-        raster_geometry(call);
+        if (motion) raster_geometry_motion(call);
+        else raster_geometry(call);
     }
 }
 
@@ -2675,6 +2800,73 @@ static void present_smaa(r3d_chain_t* chain, bool last)
 }
 
 /*
+ * Temporal anti-aliasing at the render size, or upscaling to the output size with 'upscale'.
+ * Writes its history, the next pass reads from it.
+ */
+static void present_temporal(r3d_chain_t* chain, bool upscale)
+{
+    r3d_temporal_t* temporal = &R3D.viewport->temporal;
+
+    GLuint source = chain_source(chain);
+    int read = temporal->history;
+    int write = read ^ 1;
+
+    GLuint history = 0, output = 0;
+    Vector2 historyScale = {1.0f, 1.0f};
+    Vector2 upscaleRatio = {1.0f, 1.0f};
+
+    if (upscale)
+    {
+        int x = 0, y = 0, w = 0, h = 0;
+        get_present_rect(&x, &y, &w, &h);
+
+        history = r3d_temporal_upscale_history(temporal, read, w, h);
+        output = r3d_temporal_upscale_history(temporal, write, w, h);
+
+        r3d_framebuffer_bind(&(r3d_framebuffer_t) {
+            .color = {{.texture = output, .load = R3D_LOAD_OP_DONT_CARE}},
+            .width = w, .height = h,
+        });
+
+        upscaleRatio = (Vector2) {(float)w / chain->width, (float)h / chain->height};
+
+        chain->scaled = true;
+        chain->present = 0;
+        chain->width = w;
+        chain->height = h;
+    }
+    else
+    {
+        r3d_target_t targets[2] = {R3D_TARGET_TAA_0, R3D_TARGET_TAA_1};
+        history = TARGET(targets[read]);
+        output = TARGET(targets[write]);
+
+        BIND_TARGETS(.color = {R3D_ATTACH_LOAD(targets[write], 0)});
+
+        historyScale = (Vector2) {
+            (float)R3D.viewport->renderWidth / R3D.viewport->capacityWidth,
+            (float)R3D.viewport->renderHeight / R3D.viewport->capacityHeight,
+        };
+    }
+
+    r3d_pipeline_apply(&(r3d_pipeline_t) {0});
+
+    R3D_SHADER_USE(post.taa);
+    R3D_SHADER_SET_VEC2(post.taa, uHistoryScale, historyScale);
+    R3D_SHADER_SET_VEC2(post.taa, uUpscale, upscaleRatio);
+    R3D_SHADER_SET_INT(post.taa, uHistoryValid, temporal->historyValid);
+    R3D_SHADER_BIND_SAMPLER(post.taa, uSceneTex, source);
+    R3D_SHADER_BIND_SAMPLER(post.taa, uHistoryTex, history);
+    R3D_SHADER_BIND_SAMPLER(post.taa, uVelocityTex, TARGET(R3D_TARGET_VELOCITY));
+    R3D_SHADER_BIND_SAMPLER(post.taa, uDepthTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
+    R3D_GEOMETRY_SCREEN();
+
+    chain->history = output;
+    temporal->history = write;
+    temporal->resolved = true;
+}
+
+/*
  * Resizes the content from the render size to the output size, with the upscale
  * filter when the output has more pixels, the downscale filter otherwise.
  */
@@ -2816,6 +3008,7 @@ void present_scene(r3d_target_t sceneTarget)
     if (w <= 0 || h <= 0) return;
 
     r3d_chain_t chain = chain_from_scene(sceneTarget);
+    r3d_temporal_mode_t temporal = R3D.viewport->temporal.mode;
 
     bool scale = (w != chain.width || h != chain.height);
     bool final = has_screen_shaders(R3D_SCREEN_SHADER_STAGE_FINAL);
@@ -2830,6 +3023,17 @@ void present_scene(r3d_target_t sceneTarget)
         break;
     default:
         break;
+    }
+
+    // The temporal pass writes its history, never the final target
+    if (temporal == R3D_TEMPORAL_NATIVE)
+    {
+        present_temporal(&chain, false);
+    }
+    else if (temporal == R3D_TEMPORAL_UPSCALE)
+    {
+        present_temporal(&chain, true);
+        scale = false;
     }
 
     if (scale)

@@ -76,6 +76,7 @@ typedef enum R3D_AntiAliasingMode {
     R3D_ANTI_ALIASING_MODE_NONE,  ///< No anti-aliasing. Best performance, visible jagged edges.
     R3D_ANTI_ALIASING_MODE_FXAA,  ///< Fast Approximate AA. Smooths edges efficiently but may appear blurry.
     R3D_ANTI_ALIASING_MODE_SMAA,  ///< Subpixel Morphological AA. Sharper than FXAA, moderate performance cost.
+    R3D_ANTI_ALIASING_MODE_TAA,   ///< Temporal AA. Accumulates jittered frames, smooths edges and shading aliasing, can ghost on fast motion.
 } R3D_AntiAliasingMode;
 
 /**
@@ -111,7 +112,8 @@ typedef enum R3D_UpscaleMode {
     R3D_UPSCALE_NEAREST,    ///< Nearest-neighbor upscaling: very fast, but produces blocky pixels.
     R3D_UPSCALE_LINEAR,     ///< Bilinear upscaling: very fast, smoother than nearest, but can appear blurry.
     R3D_UPSCALE_BICUBIC,    ///< Bicubic upscaling: slower, smoother, and less blurry than linear.
-    R3D_UPSCALE_FSR         ///< AMD FSR 1 (EASU + RCAS): edge adaptive and sharpened, the most expensive.
+    R3D_UPSCALE_FSR,        ///< AMD FSR 1 (EASU + RCAS): edge adaptive and sharpened.
+    R3D_UPSCALE_TEMPORAL    ///< Accumulates jittered frames at the output size, recovers details of the output size and anti-aliases. Can ghost on fast motion.
 } R3D_UpscaleMode;
 
 /**
