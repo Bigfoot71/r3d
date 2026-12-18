@@ -84,6 +84,8 @@ typedef enum R3D_AntiAliasingMode {
  *
  * Presets adjust internal algorithm parameters (e.g. edge detection,
  * search steps, thresholds). Higher presets increase quality and GPU cost.
+ *
+ * @note Presets have no effect on the TAA.
  */
 typedef enum R3D_AntiAliasingPreset {
     R3D_ANTI_ALIASING_PRESET_LOW,     ///< Performance-oriented preset with reduced quality.
