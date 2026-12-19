@@ -69,7 +69,7 @@ int main(void)
 
     env->tonemap.mode = R3D_TONEMAP_ACES;
     env->bloom.mode = R3D_BLOOM_MIX;
-    env->bloom.intensity = 0.04f;
+    env->bloom.intensity = 0.2f;
     env->ssao.enabled = true;
 
     env->volumetricFog.enabled = true;

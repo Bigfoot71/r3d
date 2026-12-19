@@ -13,7 +13,7 @@
 // ================================
 
 #include <ubo/frame.glsl>
-#include <ubo/fx.glsl>
+#include <wrap/bloom.glsl>
 
 // ================================
 // In - Varyings
@@ -47,7 +47,8 @@ void main()
 
     if (uBloom.mode == BLOOM_MIX)
     {
-        color = mix(color, bloom, uBloom.intensity);
+        // Only the light that went through the threshold is spread
+        color += (bloom - BloomPrefilter(color)) * uBloom.intensity;
     }
     else if (uBloom.mode == BLOOM_ADDITIVE)
     {
@@ -56,7 +57,7 @@ void main()
     else if (uBloom.mode == BLOOM_SCREEN)
     {
         bloom = clamp(bloom * uBloom.intensity, vec3(0.0), vec3(1.0));
-        color = max((color + bloom) - (color * bloom), vec3(0.0));
+        color += bloom * (1.0 - min(color, vec3(1.0)));
     }
 
     FragColor = vec4(color, scene.a);

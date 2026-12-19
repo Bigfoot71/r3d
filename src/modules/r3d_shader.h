@@ -722,7 +722,8 @@ typedef struct {
 typedef struct {
     GLuint id;
     r3d_shader_uniform_sampler_t uTexture;
-    r3d_shader_uniform_vec2_t uFilterRadius;
+    r3d_shader_uniform_vec2_t uTexelSize;
+    r3d_shader_uniform_float_t uWeight;
 } r3d_shader_prepare_bloom_up_t;
 
 typedef struct {

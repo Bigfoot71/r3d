@@ -752,7 +752,8 @@ bool r3d_shader_load_prepare_bloom_up(r3d_shader_custom_t* custom)
     DECL_SHADER(r3d_shader_prepare_bloom_up_t, prepare, bloomUp);
     LOAD_SHADER(bloomUp, SCREEN_VERT, BLOOM_UP_FRAG);
 
-    GET_LOCATION(bloomUp, uFilterRadius);
+    GET_LOCATION(bloomUp, uTexelSize);
+    GET_LOCATION(bloomUp, uWeight);
 
     USE_SHADER(bloomUp);
     SET_SAMPLER(bloomUp, uTexture, R3D_SHADER_SAMPLER_BUFFER_BLOOM);

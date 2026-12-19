@@ -2489,15 +2489,65 @@ r3d_target_t pass_post_dof(r3d_target_t sceneTarget)
     return sceneTarget;
 }
 
+/*
+ * Computes the share of each bloom level, with a sum of one, and returns the number of levels needed.
+ * The share depends on the size of the level on screen, so the look is the same at any resolution.
+ */
+static int compute_bloom_weights(float* weights, int levelCount)
+{
+    const R3D_EnvBloom* bloom = &R3D.viewport->environment.bloom;
+
+    // Sizes are in octaves, relative to the finest glow, a texel of the half resolution at 1080p
+    const float finest = 2.0f / 1080.0f;
+
+    // Distance at which the glow of a level fades out, in texels of this level
+    const float reach = 2.5f;
+
+    float first = log2f(2.0f / R3D.viewport->renderHeight / finest);
+    float last = log2f(fmaxf(bloom->radius, 1e-4f) / (reach * finest));
+
+    float scatter = Clamp(bloom->scatter, 0.01f, 0.99f);
+    float ratio = scatter / (1.0f - scatter);
+
+    memset(weights, 0, levelCount * sizeof(*weights));
+    float sum = 0.0f;
+
+    // The glows finer than the first level are given to it
+    for (int i = -(int)ceilf(fmaxf(first, 0.0f)); i < levelCount; i++)
+    {
+        float octave = first + i;
+        float fade = Clamp(octave + 1.0f, 0.0f, 1.0f) * Clamp(last + 1.0f - octave, 0.0f, 1.0f);
+        float weight = fade * powf(ratio, octave);
+        weights[R3D_MAX(i, 0)] += weight;
+        sum += weight;
+    }
+
+    if (sum <= 0.0f)
+    {
+        weights[0] = 1.0f;
+        return 1;
+    }
+
+    int count = 1;
+    for (int i = 0; i < levelCount; i++)
+    {
+        weights[i] /= sum;
+        if (weights[i] > 0.0f) count = i + 1;
+    }
+
+    return count;
+}
+
 r3d_target_t pass_post_bloom(r3d_target_t sceneTarget)
 {
     r3d_target_t sceneSource = swap_scene(sceneTarget);
     GLuint sceneSourceID = TARGET(sceneSource);
 
-    /* --- Compute mip count to sample --- */
+    /* --- Compute the share of each level --- */
 
-    int maxLevel = r3d_viewport_target_levels(R3D.viewport, R3D_TARGET_BLOOM) - 1;
-    maxLevel = (int)(Lerp(1.0f, (float)maxLevel, R3D.viewport->environment.bloom.levels) + 0.5f);
+    float weights[32];
+    int levelCount = r3d_viewport_target_levels(R3D.viewport, R3D_TARGET_BLOOM);
+    levelCount = compute_bloom_weights(weights, R3D_MIN(levelCount, (int)R3D_ARRAY_SIZE(weights)));
 
     /* --- Karis average for the first downsampling to half res --- */
 
@@ -2515,7 +2565,7 @@ r3d_target_t pass_post_bloom(r3d_target_t sceneTarget)
     R3D_SHADER_BIND_SAMPLER(prepare.bloomDown, uTexture, TARGET(R3D_TARGET_BLOOM));
     R3D_SHADER_SET_INT(prepare.bloomDown, uFirstPass, false);
 
-    for (int dstLevel = 1; dstLevel <= maxLevel; dstLevel++)
+    for (int dstLevel = 1; dstLevel < levelCount; dstLevel++)
     {
         BIND_TARGETS(.color = {R3D_ATTACH_LOAD(R3D_TARGET_BLOOM, dstLevel)});
         r3d_viewport_target_read_level(R3D.viewport, R3D_TARGET_BLOOM, dstLevel - 1);
@@ -2526,19 +2576,23 @@ r3d_target_t pass_post_bloom(r3d_target_t sceneTarget)
 
     /* --- Bloom Upsampling --- */
 
-    r3d_pipeline_apply(&(r3d_pipeline_t) {.blend = R3D_BLEND_ADD});
+    r3d_pipeline_apply(&(r3d_pipeline_t) {.blend = R3D_BLEND_MIX});
 
     R3D_SHADER_USE(prepare.bloomUp);
     R3D_SHADER_BIND_SAMPLER(prepare.bloomUp, uTexture, TARGET(R3D_TARGET_BLOOM));
 
-    for (int dstLevel = maxLevel - 1; dstLevel >= 0; dstLevel--)
+    float below = weights[levelCount - 1];
+
+    for (int dstLevel = levelCount - 2; dstLevel >= 0; dstLevel--)
     {
         BIND_TARGETS(.color = {R3D_ATTACH_LOAD(R3D_TARGET_BLOOM, dstLevel)});
         r3d_viewport_target_read_level(R3D.viewport, R3D_TARGET_BLOOM, dstLevel + 1);
 
-        Vector2 filterRadius = r3d_viewport_target_texel(R3D.viewport, R3D_TARGET_BLOOM, dstLevel + 1);
-        filterRadius = Vector2Scale(filterRadius, R3D.viewport->environment.bloom.filterRadius);
-        R3D_SHADER_SET_VEC2(prepare.bloomUp, uFilterRadius, filterRadius);
+        // Each blend normalizes the levels gathered so far
+        float total = below + weights[dstLevel];
+        R3D_SHADER_SET_FLOAT(prepare.bloomUp, uWeight, below / total);
+        R3D_SHADER_SET_VEC2(prepare.bloomUp, uTexelSize, r3d_viewport_target_texel(R3D.viewport, R3D_TARGET_BLOOM, dstLevel + 1));
+        below = total;
 
         R3D_GEOMETRY_SCREEN();
     }

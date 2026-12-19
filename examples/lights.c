@@ -33,7 +33,7 @@ int main(void)
 
     // Bloom makes the brightest pixels bleed into their neighbors, like a camera lens does
     env->bloom.mode = R3D_BLOOM_MIX;
-    env->bloom.intensity = 0.04f;
+    env->bloom.intensity = 0.2f;
 
     // Volumetric fog: the light scattered by the air becomes visible, as halos and rays.
     // Each light sets its share with 'fogEnergy'

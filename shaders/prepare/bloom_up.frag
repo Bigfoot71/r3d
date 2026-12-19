@@ -24,14 +24,15 @@ noperspective in vec2 vTexCoord;
 // Out - Fragments
 // ================================
 
-layout (location = 0) out vec3 FragColor;
+layout (location = 0) out vec4 FragColor;
 
 // ================================
 // Samplers & Uniforms
 // ================================
 
 uniform sampler2D uTexture;
-uniform vec2 uFilterRadius;
+uniform vec2 uTexelSize;    //< Reciprocal of the resolution of the source being sampled
+uniform float uWeight;      //< Share of the source in the blend with the destination level
 
 // ================================
 // Main Function
@@ -43,10 +44,8 @@ void main()
 {
     vec2 texCoord = F_TexCoord(uTexture, vTexCoord);
 
-    // The filter kernel is applied with a radius, specified in texture
-    // coordinates, so that the radius will vary across mip resolutions.
-    float x = uFilterRadius.x;
-    float y = uFilterRadius.y;
+    float x = uTexelSize.x;
+    float y = uTexelSize.y;
 
     // Take 9 samples around current texel:
     // a - b - c
@@ -70,8 +69,9 @@ void main()
     // -- * | 2 4 2 |
     // 16   | 1 2 1 |
 
-    FragColor = e*4.0;
-    FragColor += (b+d+f+h)*2.0;
-    FragColor += (a+c+g+i);
-    FragColor *= 1.0 / 16.0;
+    vec3 color = e*4.0;
+    color += (b+d+f+h)*2.0;
+    color += (a+c+g+i);
+
+    FragColor = vec4(color / 16.0, uWeight);
 }

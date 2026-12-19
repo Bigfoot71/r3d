@@ -37,7 +37,7 @@ int main(void)
     // and the brightest parts glow a little (bloom)
     env->tonemap.mode = R3D_TONEMAP_AGX;
     env->bloom.mode = R3D_BLOOM_MIX;
-    env->bloom.intensity = 0.03f;
+    env->bloom.intensity = 0.15f;
 
     OrbitCamera orbit = {.distance = 3.2f, .yaw = 30, .pitch = 10, .autoSpeed = 8};
 
