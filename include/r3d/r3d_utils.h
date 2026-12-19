@@ -129,7 +129,7 @@ R3DAPI Texture2D R3D_GetBufferDepth(const R3D_Viewport* viewport);
  *
  * This texture is an RG16F texture containing the motion in screen UV,
  * the position of a pixel on the previous frame is its UV minus its velocity.
- * It is rendered with TAA, temporal upscaling, or when enabled with @ref R3D_SetVelocityEnabled().
+ * It is rendered with TAA, or when enabled with @ref R3D_SetVelocityEnabled().
  *
  * @note Only opaque surfaces write it, the other pixels hold 65504 and only move
  *       with the camera, their motion can be found from their depth and the camera matrices.

@@ -25,7 +25,7 @@
 typedef enum {
     R3D_TEMPORAL_OFF,       //< No temporal pass, nothing is jittered
     R3D_TEMPORAL_NATIVE,    //< TAA at the render size
-    R3D_TEMPORAL_UPSCALE,   //< Temporal upscaling to the output size
+    R3D_TEMPORAL_UPSCALE,   //< TAA at the output size, with the nearest upscaling
 } r3d_temporal_mode_t;
 
 // ========================================

@@ -77,7 +77,7 @@ typedef enum R3D_AntiAliasingMode {
     R3D_ANTI_ALIASING_MODE_NONE,  ///< No anti-aliasing. Best performance, visible jagged edges.
     R3D_ANTI_ALIASING_MODE_FXAA,  ///< Fast Approximate AA. Smooths edges efficiently but may appear blurry.
     R3D_ANTI_ALIASING_MODE_SMAA,  ///< Subpixel Morphological AA. Sharper than FXAA, moderate performance cost.
-    R3D_ANTI_ALIASING_MODE_TAA,   ///< Temporal AA. Accumulates jittered frames, smooths edges and shading aliasing, can ghost on fast motion.
+    R3D_ANTI_ALIASING_MODE_TAA,   ///< Temporal AA. Accumulates jittered frames, smooths edges and shading aliasing, can ghost on fast motion. Upscales itself with @ref R3D_UPSCALE_NEAREST.
 } R3D_AntiAliasingMode;
 
 /**
@@ -110,13 +110,15 @@ typedef enum R3D_AspectMode {
  * @brief Upscaling/filtering methods for rendering output.
  *
  * Applied when the render size is smaller than the output rectangle.
+ *
+ * @note With the TAA, NEAREST is replaced by a temporal upscaling, the TAA accumulates
+ *       at the output size and recovers its details. The other modes upscale after the TAA.
  */
 typedef enum R3D_UpscaleMode {
-    R3D_UPSCALE_NEAREST,    ///< Nearest-neighbor upscaling: very fast, but produces blocky pixels.
+    R3D_UPSCALE_NEAREST,    ///< Nearest-neighbor upscaling: very fast, but produces blocky pixels. Temporal upscaling with the TAA.
     R3D_UPSCALE_LINEAR,     ///< Bilinear upscaling: very fast, smoother than nearest, but can appear blurry.
     R3D_UPSCALE_BICUBIC,    ///< Bicubic upscaling: slower, smoother, and less blurry than linear.
     R3D_UPSCALE_FSR,        ///< AMD FSR 1 (EASU + RCAS): edge adaptive and sharpened.
-    R3D_UPSCALE_TEMPORAL    ///< Accumulates jittered frames at the output size, recovers details of the output size and anti-aliases. Can ghost on fast motion.
 } R3D_UpscaleMode;
 
 /**
@@ -328,7 +330,7 @@ R3DAPI bool R3D_IsVelocityEnabled(const R3D_Viewport* viewport);
  *
  * The velocity is the motion of each pixel since the previous frame, readable by the screen
  * shaders (e.g. for a motion blur) and with @ref R3D_GetBufferVelocity().
- * The TAA and the temporal upscaling always render it, this setting is only needed without them.
+ * The TAA always renders it, this setting is only needed without it.
  *
  * It costs an extra target written by the opaque surfaces, and keeps the previous state
  * of the skinned meshes, instance buffers and objects identified with @ref R3D_SetMotionKey().

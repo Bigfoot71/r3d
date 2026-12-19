@@ -314,18 +314,18 @@ r3d_temporal_mode_t r3d_temporal_select_mode(const R3D_ViewportSettings* setting
         return R3D_TEMPORAL_OFF;
     }
 
+    if (settings->antiAliasingMode != R3D_ANTI_ALIASING_MODE_TAA)
+    {
+        return R3D_TEMPORAL_OFF;
+    }
+
     // Same test as the presentation for the upscaling
-    if (settings->upscaleMode == R3D_UPSCALE_TEMPORAL && outputW * outputH > renderW * renderH)
+    if (settings->upscaleMode == R3D_UPSCALE_NEAREST && outputW * outputH > renderW * renderH)
     {
         return R3D_TEMPORAL_UPSCALE;
     }
 
-    if (settings->antiAliasingMode == R3D_ANTI_ALIASING_MODE_TAA)
-    {
-        return R3D_TEMPORAL_NATIVE;
-    }
-
-    return R3D_TEMPORAL_OFF;
+    return R3D_TEMPORAL_NATIVE;
 }
 
 Vector2 r3d_temporal_begin(r3d_temporal_t* temporal, r3d_temporal_mode_t mode, bool motion, int frameIndex,

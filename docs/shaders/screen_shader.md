@@ -95,7 +95,7 @@ Screen shaders provide built-in variables for screen-space operations:
 | `TEXCOORD` | `vec2` | Normalized texture coordinates (0.0 to 1.0) |
 | `PIXCOORD` | `ivec2` | Integer pixel coordinates of the pass (0 to RESOLUTION-1) |
 | `FRAME_INDEX` | `int` | Number of frames rendered by the viewport |
-| `JITTER_INDEX` | `int` | 0 to 63 along the frames accumulated by TAA or TAAU, 0 otherwise (not accumulated in the [FINAL stage](#stages)) |
+| `JITTER_INDEX` | `int` | 0 to 63 along the frames accumulated by TAA, 0 otherwise (not accumulated in the [FINAL stage](#stages)) |
 | `TIME` | `float` | Time provided by the raylib's `GetTime()` |
 | `DELTA_TIME` | `float` | Seconds since the last render of the viewport, 0 for its first render |
 | `COLOR` | `vec4` | Output color (write to this) |
@@ -305,7 +305,7 @@ vec2 FetchVelocity(ivec2 pixCoord);
 vec2 SampleVelocity(vec2 texCoord);
 ```
 
-The velocity is rendered with TAA, temporal upscaling, or when enabled on the viewport with `R3D_SetVelocityEnabled()`. Otherwise these functions return zero. The background and the surfaces that do not write it (forward, transparent) only move with the camera.
+The velocity is rendered with TAA, or when enabled on the viewport with `R3D_SetVelocityEnabled()`. Otherwise these functions return zero. The background and the surfaces that do not write it (forward, transparent) only move with the camera.
 
 The motion is per frame, divide it by `DELTA_TIME` for a motion per second.
 
@@ -326,7 +326,7 @@ void fragment() {
 ```
 
 ```c
-R3D_SetVelocityEnabled(NULL, true);  // Not needed with TAA or temporal upscaling
+R3D_SetVelocityEnabled(NULL, true);  // Not needed with TAA
 ```
 
 ### Fetch vs Sample
@@ -769,7 +769,7 @@ float ASPECT;       // Screen aspect ratio
 float TIME;         // Time in seconds
 float DELTA_TIME;   // Seconds since the last render of the viewport
 int FRAME_INDEX;    // Number of frames rendered by the viewport
-int JITTER_INDEX;   // Varies along the frames accumulated by TAA/TAAU, 0 otherwise
+int JITTER_INDEX;   // Varies along the frames accumulated by TAA, 0 otherwise
 
 // Output (write)
 vec4 COLOR;         // Final pixel color

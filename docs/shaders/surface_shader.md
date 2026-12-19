@@ -195,7 +195,7 @@ Fragment-stage variables are pre-initialized with material values (unless `R3D_N
 | `METALNESS` | `float` | Metallic property (0 = dielectric, 1 = metal) |
 | `SPECULAR` | `float` | Base reflectivity of non-metal materials |
 | `FRAME_INDEX` | `int` | Index incremented at each frame |
-| `JITTER_INDEX` | `int` | 0 to 63 along the frames accumulated by TAA or TAAU, 0 otherwise |
+| `JITTER_INDEX` | `int` | 0 to 63 along the frames accumulated by TAA, 0 otherwise |
 | `TIME` | `float` | Time provided by the raylib's `GetTime()` |
 
 **Example:**
@@ -528,7 +528,7 @@ void fragment() {
 
 ## Motion Hints
 
-With TAA, temporal upscaling or the velocity enabled on the viewport, each opaque pixel stores its motion since the previous frame. R3D computes it from the previous camera, bones, instances and motion key, but `vertex()` only runs with the inputs of the current frame.
+With TAA or the velocity enabled on the viewport, each opaque pixel stores its motion since the previous frame. R3D computes it from the previous camera, bones, instances and motion key, but `vertex()` only runs with the inputs of the current frame.
 
 ### Default Behavior
 
@@ -553,7 +553,7 @@ void vertex() {
 
 ### Important Notes
 
-- Only has an effect when the velocity is rendered (TAA, temporal upscaling or `R3D_SetVelocityEnabled()`), otherwise nothing changes
+- Only has an effect when the velocity is rendered (TAA or `R3D_SetVelocityEnabled()`), otherwise nothing changes
 - With the hint, `vertex()` runs twice per vertex in the opaque pass, only use it when the animation is visible enough
 - Uniforms, `INSTANCE_COLOR` and `INSTANCE_CUSTOM` have no previous value, the current one is used for the previous frame too
 
