@@ -255,10 +255,10 @@ void main()
     {
         billboardCenter += INSTANCE_POSITION;
         finalPosition = finalPosition * INSTANCE_SCALE;
-        finalPosition = M_Rotate3D(finalPosition, INSTANCE_ROTATION);
+        finalPosition = M_QuatRotate(INSTANCE_ROTATION, finalPosition);
         finalPosition = finalPosition + INSTANCE_POSITION;
-        finalNormal = M_Rotate3D(finalNormal, INSTANCE_ROTATION);
-        finalTangent = M_Rotate3D(finalTangent, INSTANCE_ROTATION);
+        finalNormal = M_QuatRotate(INSTANCE_ROTATION, finalNormal);
+        finalTangent = M_QuatRotate(INSTANCE_ROTATION, finalTangent);
         finalColor *= INSTANCE_COLOR;
 
     #if defined(DECAL)
@@ -304,7 +304,7 @@ void main()
 
     if (uInstancing)
     {
-        prevPosition = M_Rotate3D(prevPosition * prevInstanceScale, prevInstanceRotation) + prevInstancePosition;
+        prevPosition = M_QuatRotate(prevInstanceRotation, prevPosition * prevInstanceScale) + prevInstancePosition;
     }
 
     if (uBillboard != BILLBOARD_NONE)
