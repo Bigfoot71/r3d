@@ -16,8 +16,9 @@ struct Frame {
     vec2 targetSize;    //< Allocated size of the targets in pixels
     vec2 uvScale;       //< screenSize / targetSize
     float time;
-    int index;
+    int frameIndex;
     float deltaTime;    //< Time since the last render of this viewport, 0 for the first one
+    int jitterIndex;    //< Varies along the frames accumulated by a temporal pass, 0 without
 };
 
 layout(std140) uniform FrameBlock {

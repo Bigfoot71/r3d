@@ -9,6 +9,7 @@
 // Adapted from XeGTAO (Intel, MIT), after Jimenez et al. "Practical Real-Time Strategies for Accurate Indirect Occlusion"
 // Modified: half resolution, fragment passes, orthographic support
 // Modified: without TEMPORAL, 4x4 pattern noise and a denoiser covering the whole pattern
+// Modified: with TEMPORAL, the noise is accumulated at half resolution before the denoiser
 // SEE: https://github.com/GameTechDev/XeGTAO
 // SEE: https://www.activision.com/cdn/research/Practical_Real_Time_Strategies_for_Accurate_Indirect_Occlusion_NEW%20VERSION_COLOR.pdf
 
@@ -24,9 +25,6 @@ const float SAMPLE_DISTRIBUTION_POWER = 2.0;
 const float DEPTH_MIP_SAMPLING_OFFSET = 3.3;
 const float DEPTH_MIP_LEVELS = 5.0;
 const float OCCLUSION_TERM_SCALE = 1.5;         //< Headroom for the UNORM storage before denoising
-
-// Original XeGTAO noise and denoiser, made to be accumulated by a TAA
-//#define TEMPORAL
 
 // ================================
 // Includes
@@ -155,10 +153,11 @@ uint HilbertIndex(uvec2 p)
     return index;
 }
 
-/* R2 sequence along a Hilbert curve */
+/* R2 sequence along a Hilbert curve, shifted each frame */
 vec2 SpatialNoise(ivec2 pixCoord)
 {
     uint index = HilbertIndex(uvec2(pixCoord) % 64u);
+    index += 288u * uint(uFrame.jitterIndex);
     return fract(0.5 + float(index) * vec2(0.75487766624669276005, 0.5698402909980532659114));
 }
 
@@ -311,6 +310,76 @@ void main()
 }
 
 #endif // OCCLUSION
+
+// ================================
+// Accumulate Pass
+// ================================
+
+#if defined(ACCUMULATE)
+
+#include <ubo/temporal.glsl>
+
+const float HISTORY_WEIGHT = 0.9;
+const float DEPTH_TOLERANCE = 0.05;     //< Relative depth change rejecting the history
+
+layout(location = 0) out vec2 FragOcclusion;    //< Scaled visibility, packed edges
+layout(location = 1) out vec2 FragHistory;      //< Scaled visibility, linear depth
+
+uniform sampler2D uSourceTex;       //< Occlusion of this frame
+uniform sampler2D uDepthTex;        //< Linear depth, level 0
+uniform sampler2D uHistoryTex;      //< Previous history
+uniform sampler2D uVelocityTex;     //< Full resolution
+uniform usampler2D uSelectorTex;    //< Full resolution texel kept by the depth downsample
+
+uniform bool uHistoryValid;
+
+/* The pixel-frequency noise is accumulated here, at half resolution, before being denoised */
+void main()
+{
+    ivec2 pixCoord = ivec2(gl_FragCoord.xy);
+    ivec2 maxCoord = ivec2(F_RegionSize(uSourceTex)) - 1;
+
+    vec2 current = texelFetch(uSourceTex, pixCoord, 0).rg;
+    float z = texelFetch(uDepthTex, pixCoord, 0).r;
+
+    float ao = current.x;
+
+    if (uHistoryValid)
+    {
+        float aoMin = ao, aoMax = ao;
+        for (int y = -1; y <= 1; y++) {
+            for (int x = -1; x <= 1; x++) {
+                float v = texelFetch(uSourceTex, clamp(pixCoord + ivec2(x, y), ivec2(0), maxCoord), 0).r;
+                aoMin = min(aoMin, v);
+                aoMax = max(aoMax, v);
+            }
+        }
+
+        // Velocity of the full resolution texel kept by the depth downsample
+        uint index = texelFetch(uSelectorTex, pixCoord, 0).r;
+        ivec2 fullCoord = 2 * pixCoord + ivec2(index & 1u, index >> 1u);
+        vec2 velocity = texelFetch(uVelocityTex, fullCoord, 0).xy;
+
+        // Camera motion when the geometry pass didn't write the velocity
+        if (velocity.x >= 1e4) {
+            vec4 P = vec4(V_GetWorldPosition((vec2(fullCoord) + 0.5) * uFrame.texelSize, z), 1.0);
+            velocity = T_Velocity(uTemporal.viewProj * P, uTemporal.prevViewProj * P);
+        }
+
+        // From the center of the half resolution pixel, a still history is read without filtering
+        vec2 prevUV = (vec2(pixCoord) + 0.5) / vec2(maxCoord + 1) - velocity;
+        if (all(greaterThanEqual(prevUV, vec2(0.0))) && all(lessThanEqual(prevUV, vec2(1.0)))) {
+            vec2 history = textureLod(uHistoryTex, F_TexCoordClamped(uHistoryTex, prevUV), 0.0).rg;
+            float weight = HISTORY_WEIGHT * clamp(1.0 - abs(history.y - z) / (DEPTH_TOLERANCE * z), 0.0, 1.0);
+            ao = mix(ao, clamp(history.x, aoMin, aoMax), weight);
+        }
+    }
+
+    FragOcclusion = vec2(ao, current.y);
+    FragHistory = vec2(ao, z);
+}
+
+#endif // ACCUMULATE
 
 // ================================
 // Denoise Pass

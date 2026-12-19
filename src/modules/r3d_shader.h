@@ -281,9 +281,10 @@ typedef enum {
 
     // Scene miscs
     R3D_SHADER_SAMPLER_BONE_MATRICES        = 16,
+    R3D_SHADER_SAMPLER_PREV_BONE_MATRICES   = 17,
 
     // Hardware depth, when another depth is already bound
-    R3D_SHADER_SAMPLER_BUFFER_DEPTH_STENCIL = 17,
+    R3D_SHADER_SAMPLER_BUFFER_DEPTH_STENCIL = 18,
 
     // Buffers
     R3D_SHADER_SAMPLER_BUFFER_DEPTH_HALF    = 19,
@@ -307,16 +308,17 @@ typedef enum {
     R3D_SHADER_SAMPLER_BUFFER_EXPOSURE      = 37,
     R3D_SHADER_SAMPLER_BUFFER_SMAA_EDGES    = 38,
     R3D_SHADER_SAMPLER_BUFFER_SMAA_BLEND    = 39,
+    R3D_SHADER_SAMPLER_BUFFER_VELOCITY      = 40,
 
     // Unamed for special passes
-    R3D_SHADER_SAMPLER_SOURCE_2D_0          = 40,
-    R3D_SHADER_SAMPLER_SOURCE_2D_1          = 41,
-    R3D_SHADER_SAMPLER_SOURCE_2D_2          = 42,
-    R3D_SHADER_SAMPLER_SOURCE_2D_3          = 43,
-    R3D_SHADER_SAMPLER_SOURCE_CUBE_0        = 44,
+    R3D_SHADER_SAMPLER_SOURCE_2D_0          = 41,
+    R3D_SHADER_SAMPLER_SOURCE_2D_1          = 42,
+    R3D_SHADER_SAMPLER_SOURCE_2D_2          = 43,
+    R3D_SHADER_SAMPLER_SOURCE_2D_3          = 44,
+    R3D_SHADER_SAMPLER_SOURCE_CUBE_0        = 45,
 
     // Custom samplers
-    R3D_SHADER_SAMPLER_CUSTOM_1D            = 45,
+    R3D_SHADER_SAMPLER_CUSTOM_1D            = 46,
     R3D_SHADER_SAMPLER_CUSTOM_2D            = R3D_SHADER_SAMPLER_CUSTOM_1D + R3D_MAX_SHADER_SAMPLERS,
     R3D_SHADER_SAMPLER_CUSTOM_3D            = R3D_SHADER_SAMPLER_CUSTOM_2D + R3D_MAX_SHADER_SAMPLERS,
     R3D_SHADER_SAMPLER_CUSTOM_CUBE          = R3D_SHADER_SAMPLER_CUSTOM_3D + R3D_MAX_SHADER_SAMPLERS,
@@ -347,6 +349,7 @@ static const GLenum R3D_MOD_SHADER_SAMPLER_TYPES[R3D_SHADER_SAMPLER_COUNT] =
     [R3D_SHADER_SAMPLER_IBL_PREFILTER]          = GL_TEXTURE_CUBE_MAP_ARRAY,
     [R3D_SHADER_SAMPLER_IBL_BRDF_LUT]           = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BONE_MATRICES]          = GL_TEXTURE_1D,
+    [R3D_SHADER_SAMPLER_PREV_BONE_MATRICES]     = GL_TEXTURE_1D,
     [R3D_SHADER_SAMPLER_BUFFER_SCENE]           = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_ALBEDO]          = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_NORMAL]          = GL_TEXTURE_2D,
@@ -369,6 +372,7 @@ static const GLenum R3D_MOD_SHADER_SAMPLER_TYPES[R3D_SHADER_SAMPLER_COUNT] =
     [R3D_SHADER_SAMPLER_BUFFER_EXPOSURE]        = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_SMAA_EDGES]      = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_SMAA_BLEND]      = GL_TEXTURE_2D,
+    [R3D_SHADER_SAMPLER_BUFFER_VELOCITY]        = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_SOURCE_2D_0]            = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_SOURCE_2D_1]            = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_SOURCE_2D_2]            = GL_TEXTURE_2D,
@@ -412,6 +416,7 @@ typedef enum {
     R3D_SHADER_BLOCK_ENV,
     R3D_SHADER_BLOCK_FX,
     R3D_SHADER_BLOCK_LIGHT,
+    R3D_SHADER_BLOCK_TEMPORAL,
     R3D_SHADER_BLOCK_COUNT,
     R3D_SHADER_BLOCK_USER = R3D_SHADER_BLOCK_COUNT,
     R3D_SHADER_BLOCK_SLOT_COUNT,
@@ -422,7 +427,8 @@ typedef enum {
 #define R3D_SHADER_BLOCK_SLOT_ENV           2
 #define R3D_SHADER_BLOCK_SLOT_FX            3
 #define R3D_SHADER_BLOCK_SLOT_LIGHT         4
-#define R3D_SHADER_BLOCK_SLOT_USER          5
+#define R3D_SHADER_BLOCK_SLOT_TEMPORAL      5
+#define R3D_SHADER_BLOCK_SLOT_USER          6
 
 // ========================================
 // UNIFORM BLOCK STRUCTS
@@ -434,9 +440,9 @@ typedef struct {
     alignas(8) Vector2 targetSize;
     alignas(8) Vector2 uvScale;
     alignas(4) float time;
-    alignas(4) int32_t index;
+    alignas(4) int32_t frameIndex;
     alignas(4) float deltaTime;
-    uint8_t _pad[4];
+    alignas(4) int32_t jitterIndex;
 } r3d_shader_block_frame_t;
 
 typedef struct {
@@ -572,6 +578,14 @@ typedef struct {
     alignas(8) float slice[2];          //< Depth slice scale and bias
 } r3d_shader_block_light_t;
 
+typedef struct {
+    alignas(16) Matrix viewProj;        //< Unjittered
+    alignas(16) Matrix prevViewProj;    //< Unjittered, of the previous frame
+    alignas(16) Matrix invViewProj;     //< Jittered, reconstructs positions from the depth
+    alignas(8) Vector2 jitter;          //< In render pixels
+    uint8_t _pad[8];
+} r3d_shader_block_temporal_t;
+
 // ========================================
 // UNIFORM BLOCK SIZES AND SLOTS
 // ========================================
@@ -582,6 +596,7 @@ static const int R3D_SHADER_BLOCK_SIZES[R3D_SHADER_BLOCK_COUNT] = {
     [R3D_SHADER_BLOCK_ENV]         = sizeof(r3d_shader_block_env_t),
     [R3D_SHADER_BLOCK_FX]          = sizeof(r3d_shader_block_fx_t),
     [R3D_SHADER_BLOCK_LIGHT]       = sizeof(r3d_shader_block_light_t),
+    [R3D_SHADER_BLOCK_TEMPORAL]    = sizeof(r3d_shader_block_temporal_t),
 };
 
 static const int R3D_SHADER_BLOCK_SLOTS[R3D_SHADER_BLOCK_COUNT] = {
@@ -590,6 +605,7 @@ static const int R3D_SHADER_BLOCK_SLOTS[R3D_SHADER_BLOCK_COUNT] = {
     [R3D_SHADER_BLOCK_ENV]         = R3D_SHADER_BLOCK_SLOT_ENV,
     [R3D_SHADER_BLOCK_FX]          = R3D_SHADER_BLOCK_SLOT_FX,
     [R3D_SHADER_BLOCK_LIGHT]       = R3D_SHADER_BLOCK_SLOT_LIGHT,
+    [R3D_SHADER_BLOCK_TEMPORAL]    = R3D_SHADER_BLOCK_SLOT_TEMPORAL,
 };
 
 // ========================================
@@ -636,6 +652,16 @@ typedef struct {
     r3d_shader_uniform_float_t uBlurBeta;
     r3d_shader_uniform_int_t uFinalApply;
 } r3d_shader_prepare_ssao_denoise_t;
+
+typedef struct {
+    GLuint id;
+    r3d_shader_uniform_sampler_t uSourceTex;
+    r3d_shader_uniform_sampler_t uDepthTex;
+    r3d_shader_uniform_sampler_t uHistoryTex;
+    r3d_shader_uniform_sampler_t uVelocityTex;
+    r3d_shader_uniform_sampler_t uSelectorTex;
+    r3d_shader_uniform_int_t uHistoryValid;
+} r3d_shader_prepare_ssao_accumulate_t;
 
 typedef struct {
     GLuint id;
@@ -803,7 +829,15 @@ typedef struct {
     r3d_shader_uniform_float_t uRoughness;
     r3d_shader_uniform_float_t uMetalness;
     r3d_shader_uniform_float_t uSpecular;
+    r3d_shader_uniform_sampler_t uPrevBoneMatricesTex;
+    r3d_shader_uniform_mat4_t uMatPrevModel;
 } r3d_shader_scene_geometry_t;
+
+typedef enum {
+    R3D_SHADER_GEOMETRY_BASE,
+    R3D_SHADER_GEOMETRY_MOTION,     //< Also writes the velocity
+    R3D_SHADER_GEOMETRY_COUNT
+} r3d_shader_geometry_variant_t;
 
 typedef struct {
     GLuint id;
@@ -1074,6 +1108,7 @@ typedef struct {
     r3d_shader_uniform_sampler_t uOrmTex;
     r3d_shader_uniform_sampler_t uDepthTex;
     r3d_shader_uniform_sampler_t uDepthStencilTex;
+    r3d_shader_uniform_sampler_t uVelocityTex;
     r3d_shader_uniform_vec2_t uPassSize;
     r3d_shader_uniform_vec2_t uSceneSize;
 } r3d_shader_post_screen_t;
@@ -1088,6 +1123,17 @@ typedef struct {
     r3d_shader_uniform_sampler_t uSceneTex;
     r3d_shader_uniform_sampler_t uDepthTex;
 } r3d_shader_post_fxaa_t;
+
+typedef struct {
+    GLuint id;
+    r3d_shader_uniform_sampler_t uSceneTex;
+    r3d_shader_uniform_sampler_t uHistoryTex;
+    r3d_shader_uniform_sampler_t uVelocityTex;
+    r3d_shader_uniform_sampler_t uDepthTex;
+    r3d_shader_uniform_vec2_t uHistoryScale;
+    r3d_shader_uniform_vec2_t uUpscale;
+    r3d_shader_uniform_int_t uHistoryValid;
+} r3d_shader_post_taa_t;
 
 typedef struct {
     GLuint id;
@@ -1174,7 +1220,7 @@ typedef struct {
         } prepare;
         // Must follow the same naming pattern as `r3d_mod_shader`
         struct {
-            r3d_shader_scene_geometry_t geometry;
+            r3d_shader_scene_geometry_t geometry[R3D_SHADER_GEOMETRY_COUNT];
             r3d_shader_scene_forward_t forward;
             r3d_shader_scene_unlit_t unlit;
             r3d_shader_scene_depth_t depth;
@@ -1190,7 +1236,8 @@ typedef struct {
     };
     r3d_rshade_uniform_layout_t uniforms;
     char userCode[R3D_MAX_SHADER_CODE_LENGTH];
-    bool failed;    //< A variant failed to compile, the shader is ignored
+    bool failed;        //< A variant failed to compile, the shader is ignored
+    bool motionVertex;  //< 'vertex()' is evaluated for the previous frame too (#pragma motion vertex)
 } r3d_shader_custom_program_t;
 
 typedef struct {
@@ -1229,8 +1276,9 @@ extern struct r3d_mod_shader {
         r3d_shader_prepare_pyramid_t pyramid;
         r3d_shader_prepare_downsample_t downsample;
         r3d_shader_prepare_ssao_depth_t ssaoDepth;
-        r3d_shader_prepare_ssao_t ssao;
-        r3d_shader_prepare_ssao_denoise_t ssaoDenoise;
+        r3d_shader_prepare_ssao_t ssao[2];                  //< [1]: noise accumulated by a temporal pass
+        r3d_shader_prepare_ssao_denoise_t ssaoDenoise[2];   //< [1]: denoiser for the temporal noise
+        r3d_shader_prepare_ssao_accumulate_t ssaoAccumulate;
         r3d_shader_prepare_ssgi_t ssgi;
         r3d_shader_prepare_ssgi_resolve_t ssgiResolve;
         r3d_shader_prepare_ssgi_blur_t ssgiBlur;
@@ -1252,7 +1300,7 @@ extern struct r3d_mod_shader {
 
     // Scene shaders
     struct {
-        r3d_shader_scene_geometry_t geometry;
+        r3d_shader_scene_geometry_t geometry[R3D_SHADER_GEOMETRY_COUNT];
         r3d_shader_scene_forward_t forward;
         r3d_shader_scene_unlit_t unlit;
         r3d_shader_scene_background_t background;
@@ -1283,6 +1331,7 @@ extern struct r3d_mod_shader {
         r3d_shader_post_output_t output;
         r3d_shader_post_fxaa_t fxaa[R3D_ANTI_ALIASING_PRESET_COUNT];
         r3d_shader_post_smaa_t smaa[R3D_ANTI_ALIASING_PRESET_COUNT];
+        r3d_shader_post_taa_t taa;
         r3d_shader_post_visualizer_t visualizer;
     } post;
 
@@ -1312,7 +1361,10 @@ bool r3d_shader_load_prepare_pyramid(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_downsample(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_ssao_depth(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_ssao(r3d_shader_custom_t* custom);
+bool r3d_shader_load_prepare_ssao_temporal(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_ssao_denoise(r3d_shader_custom_t* custom);
+bool r3d_shader_load_prepare_ssao_denoise_temporal(r3d_shader_custom_t* custom);
+bool r3d_shader_load_prepare_ssao_accumulate(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_ssgi(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_ssgi_resolve(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_ssgi_blur(r3d_shader_custom_t* custom);
@@ -1338,6 +1390,7 @@ bool r3d_shader_load_prepare_cubemap_prefilter(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_cubemap_procedural_sky(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_cubemap_custom_sky(r3d_shader_custom_t* custom);
 bool r3d_shader_load_scene_geometry(r3d_shader_custom_t* custom);
+bool r3d_shader_load_scene_geometry_motion(r3d_shader_custom_t* custom);
 bool r3d_shader_load_scene_forward(r3d_shader_custom_t* custom);
 bool r3d_shader_load_scene_unlit(r3d_shader_custom_t* custom);
 bool r3d_shader_load_scene_background(r3d_shader_custom_t* custom);
@@ -1367,6 +1420,7 @@ bool r3d_shader_load_post_smaa_low(r3d_shader_custom_t* custom);
 bool r3d_shader_load_post_smaa_medium(r3d_shader_custom_t* custom);
 bool r3d_shader_load_post_smaa_high(r3d_shader_custom_t* custom);
 bool r3d_shader_load_post_smaa_ultra(r3d_shader_custom_t* custom);
+bool r3d_shader_load_post_taa(r3d_shader_custom_t* custom);
 bool r3d_shader_load_post_visualizer(r3d_shader_custom_t* custom);
 bool r3d_shader_load_blit_common_copy(r3d_shader_custom_t* custom);
 bool r3d_shader_load_blit_common_nearest(r3d_shader_custom_t* custom);
@@ -1386,8 +1440,9 @@ static const struct r3d_shader_loader {
         r3d_shader_loader_func pyramid;
         r3d_shader_loader_func downsample;
         r3d_shader_loader_func ssaoDepth;
-        r3d_shader_loader_func ssao;
-        r3d_shader_loader_func ssaoDenoise;
+        r3d_shader_loader_func ssao[2];
+        r3d_shader_loader_func ssaoDenoise[2];
+        r3d_shader_loader_func ssaoAccumulate;
         r3d_shader_loader_func ssgi;
         r3d_shader_loader_func ssgiResolve;
         r3d_shader_loader_func ssgiBlur;
@@ -1410,7 +1465,7 @@ static const struct r3d_shader_loader {
 
     // Scene shaders
     struct {
-        r3d_shader_loader_func geometry;
+        r3d_shader_loader_func geometry[R3D_SHADER_GEOMETRY_COUNT];
         r3d_shader_loader_func forward;
         r3d_shader_loader_func unlit;
         r3d_shader_loader_func background;
@@ -1442,6 +1497,7 @@ static const struct r3d_shader_loader {
         r3d_shader_loader_func output;
         r3d_shader_loader_func fxaa[R3D_ANTI_ALIASING_PRESET_COUNT];
         r3d_shader_loader_func smaa[R3D_ANTI_ALIASING_PRESET_COUNT];
+        r3d_shader_loader_func taa;
         r3d_shader_loader_func visualizer;
     } post;
 
@@ -1465,8 +1521,11 @@ static const struct r3d_shader_loader {
         .pyramid = r3d_shader_load_prepare_pyramid,
         .downsample = r3d_shader_load_prepare_downsample,
         .ssaoDepth = r3d_shader_load_prepare_ssao_depth,
-        .ssao = r3d_shader_load_prepare_ssao,
-        .ssaoDenoise = r3d_shader_load_prepare_ssao_denoise,
+        .ssao[0] = r3d_shader_load_prepare_ssao,
+        .ssao[1] = r3d_shader_load_prepare_ssao_temporal,
+        .ssaoDenoise[0] = r3d_shader_load_prepare_ssao_denoise,
+        .ssaoDenoise[1] = r3d_shader_load_prepare_ssao_denoise_temporal,
+        .ssaoAccumulate = r3d_shader_load_prepare_ssao_accumulate,
         .ssgi = r3d_shader_load_prepare_ssgi,
         .ssgiResolve = r3d_shader_load_prepare_ssgi_resolve,
         .ssgiBlur = r3d_shader_load_prepare_ssgi_blur,
@@ -1494,7 +1553,8 @@ static const struct r3d_shader_loader {
     },
 
     .scene = {
-        .geometry = r3d_shader_load_scene_geometry,
+        .geometry[R3D_SHADER_GEOMETRY_BASE] = r3d_shader_load_scene_geometry,
+        .geometry[R3D_SHADER_GEOMETRY_MOTION] = r3d_shader_load_scene_geometry_motion,
         .forward = r3d_shader_load_scene_forward,
         .unlit = r3d_shader_load_scene_unlit,
         .background = r3d_shader_load_scene_background,
@@ -1530,6 +1590,7 @@ static const struct r3d_shader_loader {
         .smaa[1] = r3d_shader_load_post_smaa_medium,
         .smaa[2] = r3d_shader_load_post_smaa_high,
         .smaa[3] = r3d_shader_load_post_smaa_ultra,
+        .taa = r3d_shader_load_post_taa,
         .visualizer = r3d_shader_load_post_visualizer,
     },
 

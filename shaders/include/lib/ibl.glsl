@@ -19,7 +19,7 @@ vec3 IBL_SampleIrradiance(samplerCubeArray irradiance, int index, vec3 N)
 
 vec3 IBL_SampleIrradiance(samplerCubeArray irradiance, int index, vec3 N, vec4 rotation)
 {
-    return texture(irradiance, vec4(M_Rotate3D(N, rotation), float(index))).rgb;
+    return texture(irradiance, vec4(M_QuatRotate(rotation, N), float(index))).rgb;
 }
 
 vec3 IBL_SamplePrefilter(samplerCubeArray prefilter, int index, vec3 V, vec3 N, float roughness, int numLevels)
@@ -31,7 +31,7 @@ vec3 IBL_SamplePrefilter(samplerCubeArray prefilter, int index, vec3 V, vec3 N, 
 vec3 IBL_SamplePrefilter(samplerCubeArray prefilter, int index, vec3 V, vec3 N, vec4 rotation, float roughness, int numLevels)
 {
     float mipLevel = roughness * float(numLevels - 1);
-    return textureLod(prefilter, vec4(M_Rotate3D(reflect(-V, N), rotation), float(index)), mipLevel).rgb;
+    return textureLod(prefilter, vec4(M_QuatRotate(rotation, reflect(-V, N)), float(index)), mipLevel).rgb;
 }
 
 void IBL_MultiScattering(inout vec3 diff, inout vec3 spec, vec3 diffuse, vec3 F0, vec2 brdf, float NoV)

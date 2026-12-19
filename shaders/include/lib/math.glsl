@@ -24,10 +24,20 @@ float M_Pow5(float x)
 	return x2 * x2 * x;
 }
 
-vec3 M_Rotate3D(vec3 v, vec4 q)
+vec3 M_QuatRotate(vec4 q, vec3 v)
 {
     vec3 t = 2.0 * cross(q.xyz, v);
     return v + q.w * t + cross(q.xyz, t);
+}
+
+vec4 M_QuatMul(vec4 a, vec4 b)
+{
+    return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz));
+}
+
+vec4 M_QuatConj(vec4 q)
+{
+    return vec4(-q.xyz, q.w);
 }
 
 mat3 M_OrthonormalBasis(vec3 n)
@@ -89,10 +99,10 @@ float M_HashIGN(vec2 pos)
     return fract(magic.z * fract(dot(pos, magic.xy)));
 }
 
-float M_HashIGN(vec2 pos, float frame)
+float M_HashIGN(vec2 pos, int frame)
 {
-    vec3 magic = vec3(0.06711056, 0.00583715, 52.9829189);
-    return fract(magic.z * fract(dot(vec3(pos, frame), magic)));
+    // Moves 5.588238 pixels per frame, Jimenez 2014
+    return M_HashIGN(pos + 5.588238 * float(frame));
 }
 
 vec2 M_Hammersley(uint i, uint n)

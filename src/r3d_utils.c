@@ -101,6 +101,19 @@ Texture2D R3D_GetBufferDepth(const R3D_Viewport* viewport)
     return texture;
 }
 
+Texture2D R3D_GetBufferVelocity(const R3D_Viewport* viewport)
+{
+    viewport = R3D_VIEWPORT(viewport);
+
+    Texture2D texture = {0};
+    texture.id = viewport->temporal.motion ? r3d_viewport_target_if_exists(viewport, R3D_TARGET_VELOCITY) : 0;
+    texture.width = viewport->capacityWidth;
+    texture.height = viewport->capacityHeight;
+    texture.mipmaps = 1;
+    texture.format = PIXELFORMAT_UNCOMPRESSED_R32;
+    return texture;
+}
+
 Matrix R3D_GetMatrixView(void)
 {
     return R3D.viewState.view;

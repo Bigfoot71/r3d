@@ -113,6 +113,7 @@ int main(void)
 
         // Viewport settings (NULL is the default viewport)
         // Rendering fewer pixels than the window has, then upscaling them, is faster but a bit blurrier
+        // TAA blends the frames over time, with 'Nearest' it also upscales them itself (temporal upscaling)
         R3D_SetAntiAliasingMode(NULL, aaMode);
         R3D_SetRenderSize(NULL, (int)(GetRenderWidth() * renderScale), (int)(GetRenderHeight() * renderScale));
         R3D_SetUpscaleMode(NULL, upscale);
@@ -130,6 +131,8 @@ int main(void)
                 }
 
                 R3D_DrawMesh(floor, floorMat, (Vector3) {0, -1.0f, 0}, 1.0f);
+                // The helmet moves by itself, so a motion key lets the TAA follow it instead of smearing it
+                R3D_SetMotionKey((uintptr_t)&helmet);
                 R3D_DrawModelEx(helmet, (Vector3) {0, 0.1f * sinf(time), 0}, QuaternionFromEuler(0, 0.3f * time, 0), Vector3One());
 
             R3D_End();
@@ -153,9 +156,10 @@ int main(void)
                 UI_Slider("Contrast", &contrast, 0.5f, 1.5f);
                 UI_Slider("Saturation", &saturation, 0.0f, 2.0f);
                 UI_Section("Output");
-                UI_Combo("Anti-aliasing", &aaMode, "None;FXAA;SMAA");
+                UI_Combo("Anti-aliasing", &aaMode, "None;FXAA;SMAA;TAA");
                 UI_Slider("Render scale", &renderScale, 0.25f, 1.0f);
                 UI_Combo("Upscale", &upscale, "Nearest;Linear;Bicubic;FSR");
+                UI_Text("With TAA, Nearest is a temporal upscaling");
             UI_End();
 
         EndDrawing();

@@ -218,6 +218,12 @@ static inline void r3d_rshade_skip_whitespace(const char** ptr)
     while (**ptr && IS_SPACE(**ptr)) (*ptr)++;
 }
 
+/* Skip spaces and tabs, without leaving the current line */
+static inline void r3d_rshade_skip_blank(const char** ptr)
+{
+    while (**ptr == ' ' || **ptr == '\t') (*ptr)++;
+}
+
 /* Skip whitespace and all comment types (single-line and multi-line) */
 static inline void r3d_rshade_skip_whitespace_and_comments(const char** ptr)
 {

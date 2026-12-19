@@ -66,10 +66,15 @@ static void setup_vertex_attribs(void)
     glVertexAttribPointer(6, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(R3D_Vertex), (void*)offsetof(R3D_Vertex, boneWeights));
 }
 
-/* Instance attributes (10-14), their pointers are set per draw by the render module */
+/* Instance attributes (10-14) and previous ones (7-9), their pointers are set per draw by the render module */
 static void setup_instance_attribs(void)
 {
+    for (int i = 7; i <= 9; i++) glVertexAttribDivisor(i, 1);
     for (int i = 10; i <= 14; i++) glVertexAttribDivisor(i, 1);
+
+    glVertexAttrib3f(7, 0.0f, 0.0f, 0.0f);
+    glVertexAttrib4f(8, 0.0f, 0.0f, 0.0f, 1.0f);
+    glVertexAttrib3f(9, 1.0f, 1.0f, 1.0f);
 
     glVertexAttrib3f(10, 0.0f, 0.0f, 0.0f);
     glVertexAttrib4f(11, 0.0f, 0.0f, 0.0f, 1.0f);

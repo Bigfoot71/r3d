@@ -42,6 +42,6 @@ uniform float uLod;
 void main()
 {
     vec3 direction = normalize(vViewRay);
-    direction = M_Rotate3D(direction, uRotation);
+    direction = M_QuatRotate(uRotation, direction);
     FragColor = vec4(textureLod(uSkyMap, direction, uLod).rgb * uEnergy, 1.0);
 }

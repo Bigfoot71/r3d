@@ -155,6 +155,21 @@ R3DAPI void R3D_PushLightEx(R3D_Light light, R3D_ShadowMap map, bool updateShado
 R3DAPI void R3D_PushProbe(R3D_Probe probe, bool updateProbe);
 
 /**
+ * @brief Identifies the object of the next draw command, for its motion.
+ *
+ * When the velocity is rendered (TAA or @ref R3D_SetVelocityEnabled()), the motion of an object is found by comparing its transform
+ * with the one drawn with the same key on the previous frame. Without a key, the transform is
+ * assumed unchanged, which suits static objects. Skinning and instance buffers move by themselves.
+ *
+ * The key applies to the next R3D_Draw* call only, 0 means no key.
+ * A key must be unique among the draws of a frame, the address of the object is a natural choice.
+ * Ignored when the velocity is not rendered.
+ *
+ * @param key Identifier of the object, stable from frame to frame.
+ */
+R3DAPI void R3D_SetMotionKey(uint64_t key);
+
+/**
  * @brief Queues a mesh draw command with position and uniform scale.
  * 
  * The command is executed during R3D_End().

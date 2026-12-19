@@ -6,6 +6,7 @@
  * For conditions of distribution and use, see accompanying LICENSE file.
  */
 
+#include "../ubo/frame.glsl"
 #include "../ubo/light.glsl"
 #include "../lib/pbr.glsl"
 
@@ -45,7 +46,7 @@ const vec2 VOGEL_DISK[8] = vec2[8](
 
 mat2 L_ShadowDebandingMatrix(vec2 fragCoord)
 {
-    float r = M_TAU * M_HashIGN(fragCoord);
+    float r = M_TAU * M_HashIGN(fragCoord, uFrame.jitterIndex);
     float sr = sin(r), cr = cos(r);
     return mat2(vec2(cr, -sr), vec2(sr, cr));
 }

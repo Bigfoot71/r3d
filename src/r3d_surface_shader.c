@@ -37,6 +37,9 @@ typedef uint32_t usage_hint_t;
 /* Parse usage pragma to decide wich shader to pre-compile */
 static usage_hint_t parse_pragma_usage(const char** ptr);
 
+/* Parse motion pragma, returns true if 'vertex()' must be evaluated for the previous frame too */
+static bool parse_pragma_motion(const char** ptr);
+
 /* Returns a static string containing the list of usage hints */
 static const char* get_usage_hint_string(usage_hint_t hints);
 
@@ -104,7 +107,17 @@ R3D_SurfaceShader* R3D_LoadSurfaceShaderFromMemory(const char* code)
         // Parse #pragma usage directive
         if (strncmp(ptr, "#pragma", 7) == 0 && isspace(ptr[7]))
         {
-            usage |= parse_pragma_usage(&ptr);
+            const char* name = ptr + 7;
+            r3d_rshade_skip_blank(&name);
+
+            if (strncmp(name, "motion", 6) == 0 && isspace(name[6]))
+            {
+                shader->program->motionVertex |= parse_pragma_motion(&ptr);
+            }
+            else
+            {
+                usage |= parse_pragma_usage(&ptr);
+            }
             continue;
         }
 
@@ -270,7 +283,7 @@ usage_hint_t parse_pragma_usage(const char** ptr)
 
     // Skip "#pragma"
     *ptr += 7;  // strlen("#pragma")
-    r3d_rshade_skip_whitespace(ptr);
+    r3d_rshade_skip_blank(ptr);
 
     // Check for "usage" keyword
     if (strncmp(*ptr, "usage", 5) != 0 || !isspace((*ptr)[5]))
@@ -280,12 +293,11 @@ usage_hint_t parse_pragma_usage(const char** ptr)
     }
 
     *ptr += 5;  // strlen("usage")
-    r3d_rshade_skip_whitespace(ptr);
 
     // Parse usage hints until end of line (CR, LF, or CRLF)
     while (**ptr && **ptr != '\n' && **ptr != '\r')
     {
-        r3d_rshade_skip_whitespace(ptr);
+        r3d_rshade_skip_blank(ptr);
         if (!**ptr || **ptr == '\n' || **ptr == '\r') break;
 
         // Match usage hint keywords
@@ -331,6 +343,38 @@ usage_hint_t parse_pragma_usage(const char** ptr)
     return result;
 }
 
+bool parse_pragma_motion(const char** ptr)
+{
+    bool vertex = false;
+
+    // Skip "#pragma motion"
+    *ptr += 7;
+    r3d_rshade_skip_blank(ptr);
+    *ptr += 6;
+
+    while (**ptr && **ptr != '\n' && **ptr != '\r')
+    {
+        r3d_rshade_skip_blank(ptr);
+        if (!**ptr || **ptr == '\n' || **ptr == '\r') break;
+
+        const char* start = *ptr;
+        while (**ptr && !isspace(**ptr)) (*ptr)++;
+        size_t len = (size_t)(*ptr - start);
+
+        if (len == 6 && strncmp(start, "vertex", 6) == 0)
+        {
+            vertex = true;
+        }
+        else
+        {
+            R3D_TRACELOG(LOG_WARNING, "Unknown surface shader motion hint '%.*s' (ignored)", (int)len, start);
+        }
+    }
+
+    r3d_rshade_skip_to_end_of_line(ptr);
+    return vertex;
+}
+
 const char* get_usage_hint_string(usage_hint_t hints)
 {
     static char buffer[128];
@@ -365,7 +409,7 @@ bool compile_shader_variants(R3D_SurfaceShader* shader, usage_hint_t usage)
 {
     if (usage == 0)
     {
-        bool ok = R3D_MOD_SHADER_LOADER.scene.geometry(shader);
+        bool ok = R3D_MOD_SHADER_LOADER.scene.geometry[R3D_SHADER_GEOMETRY_BASE](shader);
         if (!ok)
         {
             R3D_TRACELOG(LOG_ERROR, "Failed to compile surface shader");
@@ -378,7 +422,7 @@ bool compile_shader_variants(R3D_SurfaceShader* shader, usage_hint_t usage)
         usage_hint_t condition;
         r3d_shader_loader_func func;
     } variants[] = {
-        {"geometry",      USAGE_HINT_OPAQUE, R3D_MOD_SHADER_LOADER.scene.geometry},
+        {"geometry",      USAGE_HINT_OPAQUE, R3D_MOD_SHADER_LOADER.scene.geometry[R3D_SHADER_GEOMETRY_BASE]},
         {"forward",       USAGE_HINT_BLEND , R3D_MOD_SHADER_LOADER.scene.forward},
         {"unlit",         USAGE_HINT_UNLIT,  R3D_MOD_SHADER_LOADER.scene.unlit},
         {"depth",         USAGE_HINT_SHADOW, R3D_MOD_SHADER_LOADER.scene.depth},

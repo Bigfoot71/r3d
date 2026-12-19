@@ -11,6 +11,7 @@ Surface shaders are custom shaders that can be applied to materials and decals i
 - [Uniforms](#uniforms)
 - [Material Sampling](#material-sampling)
 - [Usage Hints](#usage-hints)
+- [Motion Hints](#motion-hints)
 - [Best Practices](#best-practices)
 - [Quick Reference](#quick-reference)
 
@@ -194,6 +195,7 @@ Fragment-stage variables are pre-initialized with material values (unless `R3D_N
 | `METALNESS` | `float` | Metallic property (0 = dielectric, 1 = metal) |
 | `SPECULAR` | `float` | Base reflectivity of non-metal materials |
 | `FRAME_INDEX` | `int` | Index incremented at each frame |
+| `JITTER_INDEX` | `int` | 0 to 63 along the frames accumulated by TAA, 0 otherwise |
 | `TIME` | `float` | Time provided by the raylib's `GetTime()` |
 
 **Example:**
@@ -521,6 +523,39 @@ void fragment() {
 - If no pragma is specified, only `opaque` is pre-compiled
 - Variants not in the pragma can still be used; they just compile lazily
 - A pre-compiled variant that fails to compile makes the loading fail; a variant compiled later that fails is logged once, then the shader is ignored, nothing using it is drawn anymore
+
+---
+
+## Motion Hints
+
+With TAA or the velocity enabled on the viewport, each opaque pixel stores its motion since the previous frame. R3D computes it from the previous camera, bones, instances and motion key, but `vertex()` only runs with the inputs of the current frame.
+
+### Default Behavior
+
+Changes made in `vertex()` are assumed to be the same as on the previous frame:
+
+- `POSITION` changes are seen as static, they add no motion of their own
+- `INSTANCE_POSITION`, `INSTANCE_ROTATION` and `INSTANCE_SCALE` changes are applied to the previous instance transform too
+
+This is exact for constant changes (offset, scale, fixed rotation) and costs almost nothing. Vertex animations (wind, waves) get no motion of their own, which can cause some ghosting with TAA.
+
+### Evaluating the Previous Frame
+
+Use `#pragma motion vertex` to also run `vertex()` with the inputs of the previous frame (previous instance transform, `TIME`, `FRAME_INDEX`):
+
+```glsl
+#pragma motion vertex
+
+void vertex() {
+    POSITION.x += 0.1 * sin(4.0 * TIME + POSITION.y);
+}
+```
+
+### Important Notes
+
+- Only has an effect when the velocity is rendered (TAA or `R3D_SetVelocityEnabled()`), otherwise nothing changes
+- With the hint, `vertex()` runs twice per vertex in the opaque pass, only use it when the animation is visible enough
+- Uniforms, `INSTANCE_COLOR` and `INSTANCE_CUSTOM` have no previous value, the current one is used for the previous frame too
 
 ---
 

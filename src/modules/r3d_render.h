@@ -66,6 +66,7 @@ typedef struct {
     R3D_InstanceBuffer instances;   //< Instance buffer to use
     int instanceOffset;             //< Offset to the first instance
     int instanceCount;              //< Number of instances
+    int motion;                     //< Temporal object of the previous transform, 0 if none
     // Set by r3d_render_group_push()
     int cluster;                    //< Innermost cluster, -1 if none
     int firstCall;
@@ -150,6 +151,9 @@ void r3d_render_sort_visible(Vector3 viewPosition);
 
 /* Issues the draw call, instanced if its group has instances (global VAO must be bound) */
 void r3d_render_draw(const r3d_render_call_t* call);
+
+/* Same, also binds the previous position, rotation and scale buffers of the instances (attributes 7 to 9) */
+void r3d_render_draw_motion(const r3d_render_call_t* call, const GLuint* prevInstances);
 
 // ----------------------------------------
 // INLINE QUERIES

@@ -104,7 +104,7 @@ void main()
 
     // Samples are at '(jitter + n) * stepSize' along the ray, jittered to break up banding
     float step = uVFog.stepSize;
-    float jitter = M_HashIGN(gl_FragCoord.xy);
+    float jitter = M_HashIGN(gl_FragCoord.xy, uFrame.jitterIndex);
 
     // Homogeneous medium, the transmittance at a distance 't' is 'exp(-sigmaT * t)'
     float sigmaT = uVFog.scatteringDensity + uVFog.absorptionDensity;

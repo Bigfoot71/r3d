@@ -67,7 +67,7 @@ void main()
     POSITION = vPosition;
     TEXCOORD = vTexCoord;
     EYEDIR = normalize(vPosition);
-    FRAME_INDEX = uFrame.index;
+    FRAME_INDEX = uFrame.frameIndex;
     TIME = uFrame.time;
 
     fragment();

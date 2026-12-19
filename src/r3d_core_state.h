@@ -18,6 +18,7 @@
 #include <r3d/r3d_core.h>
 #include <r3d_config.h>
 #include <raylib.h>
+#include <stdint.h>
 
 #include "./common/r3d_stack.h"
 
@@ -60,6 +61,7 @@ extern struct r3d_core_state {
     RenderTexture screen;               //< Texture target (screen if null id)
     R3D_Material material;              //< Default material to use
     r3d_core_view_t viewState;          //< Current view state
+    uint64_t motionKey;                 //< Motion key of the next draw, 0 if none
     TextureFilter textureFilter;        //< Default texture filter for model loading
     TextureWrap textureWrap;            //< Default texture wrap for material map loading
     Matrix matCubeViews[6];             //< Pre-computed view matrices for cubemap faces

@@ -264,6 +264,7 @@ add_library(${PROJECT_NAME}
     "${R3D_ROOT_PATH}/src/modules/r3d_geometry.c"
     "${R3D_ROOT_PATH}/src/modules/r3d_render.c"
     "${R3D_ROOT_PATH}/src/modules/r3d_env.c"
+    "${R3D_ROOT_PATH}/src/modules/r3d_temporal.c"
     # Core
     "${R3D_ROOT_PATH}/src/r3d_animation_player.c"
     "${R3D_ROOT_PATH}/src/r3d_animation_tree.c"
@@ -357,6 +358,7 @@ embed_shaders(${PROJECT_NAME}
     "${R3D_ROOT_PATH}/shaders/post/fxaa.frag"
     "${R3D_ROOT_PATH}/shaders/post/smaa.vert"
     "${R3D_ROOT_PATH}/shaders/post/smaa.frag"
+    "${R3D_ROOT_PATH}/shaders/post/taa.frag"
     "${R3D_ROOT_PATH}/shaders/post/visualizer.frag"
     # Blit
     "${R3D_ROOT_PATH}/shaders/blit/common_copy.frag"
