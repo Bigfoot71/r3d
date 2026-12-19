@@ -460,13 +460,17 @@ GLuint r3d_viewport_target_if_exists(const R3D_Viewport* viewport, r3d_target_t 
 void r3d_viewport_target_size(const R3D_Viewport* viewport, r3d_target_t target, int level, int* w, int* h)
 {
     const target_desc_t* desc = &TARGETS[target];
-    int fullW = desc->whole ? viewport->capacityWidth : viewport->renderWidth;
-    int fullH = desc->whole ? viewport->capacityHeight : viewport->renderHeight;
 
     int baseW = 0, baseH = 0;
-    base_size(desc, fullW, fullH, &baseW, &baseH);
+    base_size(desc, viewport->capacityWidth, viewport->capacityHeight, &baseW, &baseH);
     *w = level_size(baseW, level);
     *h = level_size(baseH, level);
+
+    if (desc->whole || desc->div == 0) return;
+
+    // Must match F_RegionSize() in 'ubo/frame.glsl', halving the render size gives another rounding
+    *w = R3D_MAX((int)(*w * ((float)viewport->renderWidth / viewport->capacityWidth) + 1e-3f), 1);
+    *h = R3D_MAX((int)(*h * ((float)viewport->renderHeight / viewport->capacityHeight) + 1e-3f), 1);
 }
 
 Vector2 r3d_viewport_target_texel(const R3D_Viewport* viewport, r3d_target_t target, int level)

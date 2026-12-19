@@ -47,7 +47,7 @@ int main(void)
 
     env->tonemap.mode = R3D_TONEMAP_AGX;
     env->bloom.mode = R3D_BLOOM_MIX;
-    env->bloom.intensity = 0.02f;
+    env->bloom.intensity = 0.1f;
 
     // A light haze: clear air only shows sun rays faintly
     env->volumetricFog.scatteringDensity = 0.004f;

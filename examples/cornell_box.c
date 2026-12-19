@@ -49,7 +49,7 @@ int main(void)
 
     env->tonemap.mode = R3D_TONEMAP_AGX;
     env->bloom.mode = R3D_BLOOM_MIX;
-    env->bloom.intensity = 0.03f;
+    env->bloom.intensity = 0.15f;
     env->bloom.threshold = 1.5f;
 
     // --- Cornell box: white floor, back and ceiling between a red and a green wall, open at the front ---

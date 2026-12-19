@@ -19,7 +19,7 @@
 // ================================
 
 #include <lib/color.glsl>
-#include <ubo/fx.glsl>
+#include <wrap/bloom.glsl>
 
 // ================================
 // In - Varyings
@@ -45,21 +45,9 @@ uniform bool uFirstPass;    //< We perform Karis average during first pass
 // Helper Functions
 // ================================
 
-float KarisAverage(vec3 col)
+float KarisWeight(vec3 col)
 {
-    float luma = C_Luminance(col);
-    return 1.0 / (1.0 + luma);
-}
-
-vec3 Prefilter(vec3 col)
-{
-	float brightness = max(col.r, max(col.g, col.b));
-	float soft = brightness - uBloom.prefilter.y;
-	soft = clamp(soft, 0, uBloom.prefilter.z);
-	soft = soft * soft * uBloom.prefilter.w;
-	float contribution = max(soft, brightness - uBloom.prefilter.x);
-	contribution /= max(brightness, 0.00001);
-	return col * contribution;
+    return 1.0 / (1.0 + C_Luminance(col));
 }
 
 // ================================
@@ -101,21 +89,22 @@ void main()
 
     if (uFirstPass)
     {
-        vec3 g0 = (a+b+d+e) * (0.125/4.0);
-        vec3 g1 = (b+c+e+f) * (0.125/4.0);
-        vec3 g2 = (d+e+g+h) * (0.125/4.0);
-        vec3 g3 = (e+f+h+i) * (0.125/4.0);
-        vec3 g4 = (j+k+l+m) * (0.5/4.0);
+        // Partial Karis average: the weights are normalized to keep the energy of large bright areas
+        vec3 g0 = (a+b+d+e) * 0.25;
+        vec3 g1 = (b+c+e+f) * 0.25;
+        vec3 g2 = (d+e+g+h) * 0.25;
+        vec3 g3 = (e+f+h+i) * 0.25;
+        vec3 g4 = (j+k+l+m) * 0.25;
 
-        g0 *= KarisAverage(g0);
-        g1 *= KarisAverage(g1);
-        g2 *= KarisAverage(g2);
-        g3 *= KarisAverage(g3);
-        g4 *= KarisAverage(g4);
+        float w0 = 0.125 * KarisWeight(g0);
+        float w1 = 0.125 * KarisWeight(g1);
+        float w2 = 0.125 * KarisWeight(g2);
+        float w3 = 0.125 * KarisWeight(g3);
+        float w4 = 0.5 * KarisWeight(g4);
 
-        FragColor = g0+g1+g2+g3+g4;
-        FragColor = max(FragColor, 1e-4);
-        FragColor = Prefilter(FragColor);
+        FragColor = g0*w0 + g1*w1 + g2*w2 + g3*w3 + g4*w4;
+        FragColor /= w0 + w1 + w2 + w3 + w4;
+        FragColor = BloomPrefilter(max(FragColor, 0.0));
     }
     else
     {

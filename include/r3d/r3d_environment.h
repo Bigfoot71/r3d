@@ -141,11 +141,11 @@
 #define R3D_ENV_BLOOM_BASE                              \
     R3D_LITERAL(R3D_EnvBloom) {                         \
         .mode          = R3D_BLOOM_DISABLED,            \
-        .levels        = 0.5f,                          \
-        .intensity     = 0.05f,                         \
+        .intensity     = 0.25f,                         \
+        .radius        = 0.25f,                         \
+        .scatter       = 0.5f,                          \
         .threshold     = 0.0f,                          \
         .softThreshold = 0.5f,                          \
-        .filterRadius  = 1.0f,                          \
     }
 
 /** @brief Default auto exposure settings, disabled. */
@@ -370,11 +370,11 @@ typedef struct R3D_EnvDoF {
  */
 typedef struct R3D_EnvBloom {
     R3D_Bloom mode;         ///< How the glow is blended with the scene (default: R3D_BLOOM_DISABLED)
-    float levels;           ///< Spread of the glow [0-1], higher = wider (default: 0.5)
-    float intensity;        ///< Strength of the glow (default: 0.05)
+    float intensity;        ///< Strength of the glow (default: 0.25)
+    float radius;           ///< Reach of the widest glow, as a fraction of the image height (default: 0.25)
+    float scatter;          ///< Share of the light going to the wide glows [0-1], lower = tighter (default: 0.5)
     float threshold;        ///< Brightness from which areas glow (default: 0.0)
     float softThreshold;    ///< Smoothness of that threshold [0-1] (default: 0.5)
-    float filterRadius;     ///< Blur radius of the glow (default: 1.0)
 } R3D_EnvBloom;
 
 /**

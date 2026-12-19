@@ -23,7 +23,7 @@ int main(void)
     R3D_SetAntiAliasingMode(NULL, R3D_ANTI_ALIASING_MODE_FXAA);
     env->tonemap.mode = R3D_TONEMAP_ACES;
     env->bloom.mode = R3D_BLOOM_MIX;
-    env->bloom.intensity = 0.03f;
+    env->bloom.intensity = 0.15f;
 
     // --- Sky shader ---
     // The sky shader fills a cubemap, then used like any other sky.

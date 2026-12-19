@@ -69,7 +69,7 @@ int main(void)
     // --- Settings ---
 
     int bloomMode = R3D_BLOOM_MIX;
-    float bloomIntensity = 0.06f, bloomThreshold = 0.0f, bloomLevels = 0.6f;
+    float bloomIntensity = 0.3f, bloomRadius = 0.3f, bloomScatter = 0.5f, bloomThreshold = 0.0f;
     bool dof = true;
     float focusDistance = 5.0f, focusScale = 1.5f, maxBlur = 16.0f;
     bool autoExposure = false;
@@ -87,11 +87,13 @@ int main(void)
         Camera3D camera = OrbitCamera_Update(&orbit);
         float time = (float)GetTime();
 
-        // Bloom: pixels brighter than 'threshold' glow, 'levels' sets how wide
+        // Bloom: pixels brighter than 'threshold' glow, up to 'radius' (a fraction of the image height)
+        // 'scatter' gives more light to the wide glows or to the tight ones
         env->bloom.mode = bloomMode;
         env->bloom.intensity = bloomIntensity;
+        env->bloom.radius = bloomRadius;
+        env->bloom.scatter = bloomScatter;
         env->bloom.threshold = bloomThreshold;
-        env->bloom.levels = bloomLevels;
 
         // Depth of field: what is away from the focus distance gets blurred,
         // a smaller 'focusScale' narrows the sharp zone
@@ -140,9 +142,10 @@ int main(void)
             UI_Begin("POST-PROCESSING");
                 UI_Section("Bloom");
                 UI_Combo("Mode", &bloomMode, "Disabled;Mix;Additive;Screen");
-                UI_Slider("Intensity", &bloomIntensity, 0.0f, 0.3f);
+                UI_Slider("Intensity", &bloomIntensity, 0.0f, 1.0f);
+                UI_Slider("Radius", &bloomRadius, 0.0f, 1.0f);
+                UI_Slider("Scatter", &bloomScatter, 0.0f, 1.0f);
                 UI_Slider("Threshold", &bloomThreshold, 0.0f, 4.0f);
-                UI_Slider("Spread", &bloomLevels, 0.0f, 1.0f);
                 UI_Section("Depth of field");
                 UI_Toggle("Enabled", &dof);
                 UI_Slider("Focus distance", &focusDistance, 0.5f, 15.0f);
