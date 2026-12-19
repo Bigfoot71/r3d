@@ -12,6 +12,7 @@
 // Includes
 // ================================
 
+#include <ubo/temporal.glsl>
 #include <ubo/frame.glsl>
 #include <wrap/view.glsl>
 
@@ -38,6 +39,7 @@ uniform sampler2D uOrmTex;
 uniform sampler2D uDepthTex;
 
 uniform sampler2D uDepthStencilTex; //< Hardware depth, written when this pass presents into the final target
+uniform sampler2D uVelocityTex;     //< Black when the velocity is not rendered
 
 uniform vec2 uPassSize;     //< Size of the written region, scene or buffer
 uniform vec2 uSceneSize;    //< Size of the scene region in uSceneTex, the output size after the scaling
@@ -169,6 +171,26 @@ vec3 FetchNormal(ivec2 pixCoord)
 vec3 SampleNormal(vec2 texCoord)
 {
     return V_GetViewNormal(uNormalTex, texCoord);
+}
+
+vec2 FetchVelocity(ivec2 pixCoord)
+{
+    ivec2 last = ivec2(F_RegionSize(uVelocityTex)) - 1;
+    vec2 v = texelFetch(uVelocityTex, clamp(pixCoord, ivec2(0), last), 0).xy;
+    if (v.x < 1e4) return v;
+
+    vec2 texCoord = (vec2(pixCoord) + 0.5) / F_RegionSize(uDepthTex);
+    vec4 P = vec4(V_GetWorldPosition(texCoord, FetchDepth(pixCoord)), 1.0);
+    return T_Velocity(uTemporal.viewProj * P, uTemporal.prevViewProj * P);
+}
+
+vec2 SampleVelocity(vec2 texCoord)
+{
+    vec2 v = textureLod(uVelocityTex, F_TexCoordClamped(uVelocityTex, texCoord), 0.0).xy;
+    if (v.x < 1e4) return v;
+
+    vec4 P = vec4(V_GetWorldPosition(texCoord, SampleDepth(texCoord)), 1.0);
+    return T_Velocity(uTemporal.viewProj * P, uTemporal.prevViewProj * P);
 }
 
 vec2 BufferSize(sampler2D buffer)

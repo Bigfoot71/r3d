@@ -23,7 +23,7 @@
 
 /* Temporal pass of a frame */
 typedef enum {
-    R3D_TEMPORAL_OFF,       //< No temporal pass, nothing is jittered or recorded
+    R3D_TEMPORAL_OFF,       //< No temporal pass, nothing is jittered
     R3D_TEMPORAL_NATIVE,    //< TAA at the render size
     R3D_TEMPORAL_UPSCALE,   //< Temporal upscaling to the output size
 } r3d_temporal_mode_t;
@@ -52,13 +52,15 @@ typedef struct {
 
 /* Temporal state of a viewport */
 typedef struct {
-    r3d_temporal_mode_t mode;           //< Mode of the current frame
+    r3d_temporal_mode_t mode;           //< Temporal pass of the current frame
+    bool motion;                        //< The velocity is rendered this frame
     Vector2 jitter;                     //< Jitter of the current frame, in render pixels
     Matrix viewProj;                    //< Unjittered view projection of the current frame
     Matrix prevViewProj;                //< Unjittered view projection of the previous frame
-    bool historyValid;                  //< The previous frame can be used this frame
+    bool historyValid;                  //< The history of the temporal pass can be used this frame
     bool resolved;                      //< The temporal pass ran this frame
     int history;                        //< Index of the history written by the last resolve
+    int motionFrame;                    //< Frame index of the last motion, -1 if none
     int lastFrame;                      //< Frame index of the last resolve, -1 if none
     int ssaoFrame;                      //< Frame index of the last SSAO history, -1 if none
     r3d_temporal_mode_t lastMode;
@@ -77,14 +79,19 @@ typedef struct {
 // MODULE FUNCTIONS
 // ========================================
 
+/* Initializes the state of a new viewport */
+void r3d_temporal_init(r3d_temporal_t* temporal);
+
 /* Mode of a frame from the viewport settings and sizes */
 r3d_temporal_mode_t r3d_temporal_select_mode(const R3D_ViewportSettings* settings, int renderW, int renderH, int outputW, int outputH);
 
-/* Starts a frame, returns the jitter to apply to the projection, in render pixels (zero when off) */
-Vector2 r3d_temporal_begin(r3d_temporal_t* temporal, r3d_temporal_mode_t mode, int frameIndex, int renderW, int renderH, int outputW, int outputH);
-
-/* Records the unjittered view projection of the frame */
-void r3d_temporal_set_view_proj(r3d_temporal_t* temporal, const Matrix* viewProj);
+/*
+ * Starts a frame from its unjittered view projection, the motion is rendered with a temporal pass or when requested.
+ * Returns the jitter to apply to the projection, in render pixels (zero when off).
+ * Without motion, all the resources are released.
+ */
+Vector2 r3d_temporal_begin(r3d_temporal_t* temporal, r3d_temporal_mode_t mode, bool motion, int frameIndex,
+                           const Matrix* viewProj, int renderW, int renderH, int outputW, int outputH);
 
 /* Previous skin texture, the current one when there is none yet */
 GLuint r3d_temporal_prev_skin(r3d_temporal_t* temporal, GLuint skinTexture);
@@ -115,12 +122,5 @@ void r3d_temporal_quit(void);
 
 /* Releases all the resources, the history restarts */
 void r3d_temporal_release(r3d_temporal_t* temporal);
-
-/* True if the temporal state holds resources */
-static inline bool r3d_temporal_has_resources(const r3d_temporal_t* temporal)
-{
-    return temporal->skins.count > 0 || temporal->instances.count > 0
-        || temporal->objectSlots != NULL || temporal->upscaleHistory[0] != 0;
-}
 
 #endif // R3D_MODULE_TEMPORAL_H

@@ -124,6 +124,24 @@ R3DAPI Texture2D R3D_GetBufferORM(const R3D_Viewport* viewport);
  */
 R3DAPI Texture2D R3D_GetBufferDepth(const R3D_Viewport* viewport);
 
+/**
+ * @brief Retrieves the buffer containing the motion of each pixel since the previous frame.
+ *
+ * This texture is an RG16F texture containing the motion in screen UV,
+ * the position of a pixel on the previous frame is its UV minus its velocity.
+ * It is rendered with TAA, temporal upscaling, or when enabled with @ref R3D_SetVelocityEnabled().
+ *
+ * @note Only opaque surfaces write it, the other pixels hold 65504 and only move
+ *       with the camera, their motion can be found from their depth and the camera matrices.
+ * @note The texture has the size of the viewport capacity, only the part
+ *       matching the last render size is valid.
+ * @note The format field is set to R32, raylib has no RG16F format.
+ *
+ * @param viewport Viewport to get the buffer from, NULL for the default one.
+ * @return The velocity buffer texture, with an id of 0 if the last render did not produce it.
+ */
+R3DAPI Texture2D R3D_GetBufferVelocity(const R3D_Viewport* viewport);
+
 // ----------------------------------------
 // UTILS: Camera Matrices Retrieval Functions
 // ----------------------------------------

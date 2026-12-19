@@ -10,6 +10,7 @@
 #define R3D_VIEWPORT_H
 
 #include "./r3d_platform.h"
+#include <stdbool.h>
 #include <stddef.h>
 
 /**
@@ -171,6 +172,7 @@ typedef struct R3D_ViewportSettings {
     R3D_AntiAliasingMode antiAliasingMode;      ///< Anti-aliasing mode (default: NONE)
     R3D_AntiAliasingPreset antiAliasingPreset;  ///< Anti-aliasing quality preset (default: MEDIUM)
     R3D_OutputMode outputMode;                  ///< Buffer presented by R3D_End() (default: SCENE)
+    bool velocity;                              ///< Renders the velocity buffer even without temporal effect (default: false)
 } R3D_ViewportSettings;
 
 // ========================================
@@ -187,6 +189,7 @@ typedef struct R3D_ViewportSettings {
         .antiAliasingMode   = R3D_ANTI_ALIASING_MODE_NONE,     \
         .antiAliasingPreset = R3D_ANTI_ALIASING_PRESET_MEDIUM, \
         .outputMode         = R3D_OUTPUT_SCENE,                \
+        .velocity           = false,                           \
     }
 
 // ========================================
@@ -314,6 +317,24 @@ R3DAPI R3D_OutputMode R3D_GetOutputMode(const R3D_Viewport* viewport);
  * Nothing is presented if the requested buffer has not been rendered.
  */
 R3DAPI void R3D_SetOutputMode(R3D_Viewport* viewport, R3D_OutputMode mode);
+
+/**
+ * @brief Tells if the velocity buffer is requested without temporal effect.
+ */
+R3DAPI bool R3D_IsVelocityEnabled(const R3D_Viewport* viewport);
+
+/**
+ * @brief Renders the velocity buffer even without temporal effect.
+ *
+ * The velocity is the motion of each pixel since the previous frame, readable by the screen
+ * shaders (e.g. for a motion blur) and with @ref R3D_GetBufferVelocity().
+ * The TAA and the temporal upscaling always render it, this setting is only needed without them.
+ *
+ * It costs an extra target written by the opaque surfaces, and keeps the previous state
+ * of the skinned meshes, instance buffers and objects identified with @ref R3D_SetMotionKey().
+ * Disabled by default.
+ */
+R3DAPI void R3D_SetVelocityEnabled(R3D_Viewport* viewport, bool enabled);
 
 #ifdef __cplusplus
 } // extern "C"

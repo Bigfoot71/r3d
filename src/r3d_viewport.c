@@ -158,3 +158,13 @@ void R3D_SetOutputMode(R3D_Viewport* viewport, R3D_OutputMode mode)
 {
     R3D_VIEWPORT(viewport)->settings.outputMode = mode;
 }
+
+bool R3D_IsVelocityEnabled(const R3D_Viewport* viewport)
+{
+    return R3D_VIEWPORT(viewport)->settings.velocity;
+}
+
+void R3D_SetVelocityEnabled(R3D_Viewport* viewport, bool enabled)
+{
+    R3D_VIEWPORT(viewport)->settings.velocity = enabled;
+}

@@ -563,7 +563,7 @@ bool r3d_shader_load_prepare_ssao_accumulate(r3d_shader_custom_t* custom)
     SET_SAMPLER(ssaoAccumulate, uSourceTex, R3D_SHADER_SAMPLER_SOURCE_2D_0);
     SET_SAMPLER(ssaoAccumulate, uDepthTex, R3D_SHADER_SAMPLER_SOURCE_2D_1);
     SET_SAMPLER(ssaoAccumulate, uHistoryTex, R3D_SHADER_SAMPLER_SOURCE_2D_2);
-    SET_SAMPLER(ssaoAccumulate, uVelocityTex, R3D_SHADER_SAMPLER_SOURCE_2D_3);
+    SET_SAMPLER(ssaoAccumulate, uVelocityTex, R3D_SHADER_SAMPLER_BUFFER_VELOCITY);
     SET_SAMPLER(ssaoAccumulate, uSelectorTex, R3D_SHADER_SAMPLER_BUFFER_SELECTOR);
 
     return true;
@@ -1801,6 +1801,7 @@ bool r3d_shader_load_post_screen(r3d_shader_custom_t* custom)
     SET_SAMPLER(screen, uOrmTex, R3D_SHADER_SAMPLER_BUFFER_ORM);
     SET_SAMPLER(screen, uDepthTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH);
     SET_SAMPLER(screen, uDepthStencilTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH_STENCIL);
+    SET_SAMPLER(screen, uVelocityTex, R3D_SHADER_SAMPLER_BUFFER_VELOCITY);
 
     set_custom_samplers(screen->id, custom);
 
@@ -1936,7 +1937,7 @@ bool r3d_shader_load_post_taa(r3d_shader_custom_t* custom)
     USE_SHADER(taa);
     SET_SAMPLER(taa, uSceneTex, R3D_SHADER_SAMPLER_SOURCE_2D_0);
     SET_SAMPLER(taa, uHistoryTex, R3D_SHADER_SAMPLER_SOURCE_2D_1);
-    SET_SAMPLER(taa, uVelocityTex, R3D_SHADER_SAMPLER_SOURCE_2D_2);
+    SET_SAMPLER(taa, uVelocityTex, R3D_SHADER_SAMPLER_BUFFER_VELOCITY);
     SET_SAMPLER(taa, uDepthTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH_STENCIL);
 
     return true;

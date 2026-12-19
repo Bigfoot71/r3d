@@ -370,8 +370,7 @@ R3D_Viewport* r3d_viewport_create(int capacityWidth, int capacityHeight)
     viewport->environment = R3D_ENVIRONMENT_BASE;
     viewport->capacityWidth = capacityWidth;
     viewport->capacityHeight = capacityHeight;
-    viewport->temporal.lastFrame = -1;
-    viewport->temporal.ssaoFrame = -1;
+    r3d_temporal_init(&viewport->temporal);
 
     viewport->next = R3D_MOD_VIEWPORT.list;
     R3D_MOD_VIEWPORT.list = viewport;

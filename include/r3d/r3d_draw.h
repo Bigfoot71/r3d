@@ -157,13 +157,13 @@ R3DAPI void R3D_PushProbe(R3D_Probe probe, bool updateProbe);
 /**
  * @brief Identifies the object of the next draw command, for its motion.
  *
- * With TAA or temporal upscaling, the motion of an object is found by comparing its transform
+ * When the velocity is rendered (TAA, temporal upscaling or @ref R3D_SetVelocityEnabled()), the motion of an object is found by comparing its transform
  * with the one drawn with the same key on the previous frame. Without a key, the transform is
  * assumed unchanged, which suits static objects. Skinning and instance buffers move by themselves.
  *
  * The key applies to the next R3D_Draw* call only, 0 means no key.
  * A key must be unique among the draws of a frame, the address of the object is a natural choice.
- * Ignored when no temporal effect is active.
+ * Ignored when the velocity is not rendered.
  *
  * @param key Identifier of the object, stable from frame to frame.
  */

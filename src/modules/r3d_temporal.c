@@ -87,6 +87,19 @@ static void release_histories(r3d_temporal_t* temporal)
     temporal->objectSlotCount = 0;
 }
 
+static void release_upscale_histories(r3d_temporal_t* temporal)
+{
+    delete_texture(&temporal->upscaleHistory[0]);
+    delete_texture(&temporal->upscaleHistory[1]);
+    temporal->upscaleW = temporal->upscaleH = 0;
+}
+
+static bool has_resources(const r3d_temporal_t* temporal)
+{
+    return temporal->skins.count > 0 || temporal->instances.count > 0
+        || temporal->objectSlots != NULL || temporal->upscaleHistory[0] != 0;
+}
+
 /* Murmur3 finalizer, keys are often addresses whose low bits do not vary */
 static uint32_t hash_key(uint64_t key)
 {
@@ -286,6 +299,14 @@ static size_t end_histories(r3d_temporal_history_t* list, size_t count, bool ski
 // MODULE FUNCTIONS
 // ========================================
 
+void r3d_temporal_init(r3d_temporal_t* temporal)
+{
+    memset(temporal, 0, sizeof(*temporal));
+    temporal->motionFrame = -1;
+    temporal->lastFrame = -1;
+    temporal->ssaoFrame = -1;
+}
+
 r3d_temporal_mode_t r3d_temporal_select_mode(const R3D_ViewportSettings* settings, int renderW, int renderH, int outputW, int outputH)
 {
     if (settings->outputMode != R3D_OUTPUT_SCENE)
@@ -307,26 +328,43 @@ r3d_temporal_mode_t r3d_temporal_select_mode(const R3D_ViewportSettings* setting
     return R3D_TEMPORAL_OFF;
 }
 
-Vector2 r3d_temporal_begin(r3d_temporal_t* temporal, r3d_temporal_mode_t mode, int frameIndex, int renderW, int renderH, int outputW, int outputH)
+Vector2 r3d_temporal_begin(r3d_temporal_t* temporal, r3d_temporal_mode_t mode, bool motion, int frameIndex,
+                           const Matrix* viewProj, int renderW, int renderH, int outputW, int outputH)
 {
     temporal->mode = mode;
+    temporal->motion = motion || (mode != R3D_TEMPORAL_OFF);
+    temporal->jitter = (Vector2) {0};
+    temporal->historyValid = false;
     temporal->resolved = false;
 
-    if (mode == R3D_TEMPORAL_OFF)
+    if (!temporal->motion)
     {
-        temporal->jitter = (Vector2) {0};
+        if (has_resources(temporal)) r3d_temporal_release(temporal);
         return temporal->jitter;
     }
 
-    // Previous data is only usable if the previous frame was temporal too
-    bool continued = (temporal->lastFrame >= 0 && temporal->lastFrame == frameIndex - 1);
+    // The previous data is only usable if the previous frame rendered the motion too
+    bool continued = (temporal->motionFrame >= 0 && temporal->motionFrame == frameIndex - 1);
     if (!continued)
     {
         release_histories(temporal);
     }
 
-    temporal->historyValid = continued && temporal->lastMode == mode
-        && temporal->lastRenderW == renderW && temporal->lastRenderH == renderH
+    temporal->prevViewProj = continued ? temporal->viewProj : *viewProj;
+    temporal->viewProj = *viewProj;
+
+    if (mode != R3D_TEMPORAL_UPSCALE)
+    {
+        release_upscale_histories(temporal);
+    }
+
+    if (mode == R3D_TEMPORAL_OFF)
+    {
+        return temporal->jitter;
+    }
+
+    temporal->historyValid = (temporal->lastFrame >= 0 && temporal->lastFrame == frameIndex - 1)
+        && temporal->lastMode == mode && temporal->lastRenderW == renderW && temporal->lastRenderH == renderH
         && (mode != R3D_TEMPORAL_UPSCALE || (temporal->lastOutputW == outputW && temporal->lastOutputH == outputH));
 
     temporal->lastRenderW = renderW;
@@ -347,16 +385,6 @@ Vector2 r3d_temporal_begin(r3d_temporal_t* temporal, r3d_temporal_mode_t mode, i
     temporal->jitter = (Vector2) {halton(index, 2) - 0.5f, halton(index, 3) - 0.5f};
 
     return temporal->jitter;
-}
-
-void r3d_temporal_set_view_proj(r3d_temporal_t* temporal, const Matrix* viewProj)
-{
-    // Without previous frame, no camera motion
-    if (!temporal->historyValid)
-    {
-        temporal->prevViewProj = *viewProj;
-    }
-    temporal->viewProj = *viewProj;
 }
 
 GLuint r3d_temporal_prev_skin(r3d_temporal_t* temporal, GLuint skinTexture)
@@ -440,20 +468,21 @@ GLuint r3d_temporal_upscale_history(r3d_temporal_t* temporal, int index, int wid
 
 void r3d_temporal_end(r3d_temporal_t* temporal, int frameIndex)
 {
+    if (!temporal->motion) return;
+
     temporal->skins.count = end_histories(temporal->skins.data, temporal->skins.count, true);
     temporal->instances.count = end_histories(temporal->instances.data, temporal->instances.count, false);
     end_objects(temporal);
 
-    temporal->prevViewProj = temporal->viewProj;
+    temporal->motionFrame = frameIndex;
     temporal->lastFrame = temporal->resolved ? frameIndex : -1;
 }
 
 void r3d_temporal_release(r3d_temporal_t* temporal)
 {
     release_histories(temporal);
-    delete_texture(&temporal->upscaleHistory[0]);
-    delete_texture(&temporal->upscaleHistory[1]);
-    temporal->upscaleW = temporal->upscaleH = 0;
+    release_upscale_histories(temporal);
+    temporal->motionFrame = -1;
     temporal->lastFrame = -1;
     temporal->ssaoFrame = -1;
 }

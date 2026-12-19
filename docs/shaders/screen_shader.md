@@ -296,6 +296,39 @@ void fragment() {
 
 Albedo, normals and material properties are written by opaque surfaces and decals only, they are zero on the background, and blended surfaces do not write them.
 
+### Velocity Sampling
+
+Returns the motion of the pixel since the previous frame in screen UV, the pixel was at `TEXCOORD - velocity` on the previous frame.
+
+```glsl
+vec2 FetchVelocity(ivec2 pixCoord);
+vec2 SampleVelocity(vec2 texCoord);
+```
+
+The velocity is rendered with TAA, temporal upscaling, or when enabled on the viewport with `R3D_SetVelocityEnabled()`. Otherwise these functions return zero. The background and the surfaces that do not write it (forward, transparent) only move with the camera.
+
+The motion is per frame, divide it by `DELTA_TIME` for a motion per second.
+
+**Example:**
+```glsl
+uniform float u_strength;   // Fraction of the motion of a frame to blur, 0.5 for a half shutter
+
+void fragment() {
+    vec2 velocity = SampleVelocity(TEXCOORD) * u_strength;
+
+    vec3 color = vec3(0.0);
+    for (int i = 0; i < 8; i++) {
+        color += SampleColor(TEXCOORD - velocity * (float(i) / 7.0 - 0.5)).rgb;
+    }
+
+    COLOR = vec4(color / 8.0, 1.0);
+}
+```
+
+```c
+R3D_SetVelocityEnabled(NULL, true);  // Not needed with TAA or temporal upscaling
+```
+
 ### Fetch vs Sample
 
 - **`Fetch`**: Uses integer pixel coordinates, no filtering, faster
@@ -306,9 +339,9 @@ Albedo, normals and material properties are written by opaque surfaces and decal
   - Best for: Smooth effects, interpolated values
   - Use with: `TEXCOORD`
 
-Only the color and the screen buffers are filtered, the `Sample` functions of depth, normals, albedo and material properties read the nearest pixel, these data cannot be interpolated between surfaces.
+Only the color and the screen buffers are filtered, the `Sample` functions of depth, normals, albedo, material properties and velocity read the nearest pixel, these data cannot be interpolated between surfaces.
 
-`PIXCOORD` is in pixels of the pass, while each `Fetch` function reads its data at its own resolution, the color at the resolution of the scene (the output resolution in the FINAL stage), the depth, normals, albedo and material properties at the render resolution. When they differ, use the `Sample` functions with `TEXCOORD` instead. This is the case in a pass writing a [buffer](#screen-buffers) of lower resolution, and for the geometry data in the FINAL stage when the render size differs from the output size.
+`PIXCOORD` is in pixels of the pass, while each `Fetch` function reads its data at its own resolution, the color at the resolution of the scene (the output resolution in the FINAL stage), the depth, normals, albedo, material properties and velocity at the render resolution. When they differ, use the `Sample` functions with `TEXCOORD` instead. This is the case in a pass writing a [buffer](#screen-buffers) of lower resolution, and for the geometry data in the FINAL stage when the render size differs from the output size.
 
 ---
 
@@ -719,8 +752,8 @@ uniform <type> <name>[N];       // Optional: uniform arrays, N being an integer 
 
 void fragment() {               // Required: fragment stage
     // Read: TEXCOORD, PIXCOORD, RESOLUTION, TEXEL_SIZE, ASPECT
-    // Sample: SampleColor(), SampleAlbedo(), SampleORM(), SampleDepth(), SamplePosition(), SampleNormal()
-    // Fetch: FetchColor(), FetchAlbedo(), FetchORM(), FetchDepth(), FetchPosition(), FetchNormal()
+    // Sample: SampleColor(), SampleAlbedo(), SampleORM(), SampleDepth(), SamplePosition(), SampleNormal(), SampleVelocity()
+    // Fetch: FetchColor(), FetchAlbedo(), FetchORM(), FetchDepth(), FetchPosition(), FetchNormal(), FetchVelocity()
     // Write: COLOR
 }
 ```
@@ -776,6 +809,10 @@ vec3 SamplePosition(vec2 texCoord);
 // Normal (view-space)
 vec3 FetchNormal(ivec2 pixCoord);
 vec3 SampleNormal(vec2 texCoord);
+
+// Velocity (screen UV since the previous frame, zero when not rendered)
+vec2 FetchVelocity(ivec2 pixCoord);
+vec2 SampleVelocity(vec2 texCoord);
 
 // Screen buffers
 vec4 SampleBuffer(sampler2D buffer, vec2 texCoord);

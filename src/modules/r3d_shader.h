@@ -308,16 +308,17 @@ typedef enum {
     R3D_SHADER_SAMPLER_BUFFER_EXPOSURE      = 37,
     R3D_SHADER_SAMPLER_BUFFER_SMAA_EDGES    = 38,
     R3D_SHADER_SAMPLER_BUFFER_SMAA_BLEND    = 39,
+    R3D_SHADER_SAMPLER_BUFFER_VELOCITY      = 40,
 
     // Unamed for special passes
-    R3D_SHADER_SAMPLER_SOURCE_2D_0          = 40,
-    R3D_SHADER_SAMPLER_SOURCE_2D_1          = 41,
-    R3D_SHADER_SAMPLER_SOURCE_2D_2          = 42,
-    R3D_SHADER_SAMPLER_SOURCE_2D_3          = 43,
-    R3D_SHADER_SAMPLER_SOURCE_CUBE_0        = 44,
+    R3D_SHADER_SAMPLER_SOURCE_2D_0          = 41,
+    R3D_SHADER_SAMPLER_SOURCE_2D_1          = 42,
+    R3D_SHADER_SAMPLER_SOURCE_2D_2          = 43,
+    R3D_SHADER_SAMPLER_SOURCE_2D_3          = 44,
+    R3D_SHADER_SAMPLER_SOURCE_CUBE_0        = 45,
 
     // Custom samplers
-    R3D_SHADER_SAMPLER_CUSTOM_1D            = 45,
+    R3D_SHADER_SAMPLER_CUSTOM_1D            = 46,
     R3D_SHADER_SAMPLER_CUSTOM_2D            = R3D_SHADER_SAMPLER_CUSTOM_1D + R3D_MAX_SHADER_SAMPLERS,
     R3D_SHADER_SAMPLER_CUSTOM_3D            = R3D_SHADER_SAMPLER_CUSTOM_2D + R3D_MAX_SHADER_SAMPLERS,
     R3D_SHADER_SAMPLER_CUSTOM_CUBE          = R3D_SHADER_SAMPLER_CUSTOM_3D + R3D_MAX_SHADER_SAMPLERS,
@@ -371,6 +372,7 @@ static const GLenum R3D_MOD_SHADER_SAMPLER_TYPES[R3D_SHADER_SAMPLER_COUNT] =
     [R3D_SHADER_SAMPLER_BUFFER_EXPOSURE]        = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_SMAA_EDGES]      = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_SMAA_BLEND]      = GL_TEXTURE_2D,
+    [R3D_SHADER_SAMPLER_BUFFER_VELOCITY]        = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_SOURCE_2D_0]            = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_SOURCE_2D_1]            = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_SOURCE_2D_2]            = GL_TEXTURE_2D,
@@ -1106,6 +1108,7 @@ typedef struct {
     r3d_shader_uniform_sampler_t uOrmTex;
     r3d_shader_uniform_sampler_t uDepthTex;
     r3d_shader_uniform_sampler_t uDepthStencilTex;
+    r3d_shader_uniform_sampler_t uVelocityTex;
     r3d_shader_uniform_vec2_t uPassSize;
     r3d_shader_uniform_vec2_t uSceneSize;
 } r3d_shader_post_screen_t;

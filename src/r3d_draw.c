@@ -286,17 +286,16 @@ void R3D_End(void)
 
     /* --- Upload and bind uniform buffers --- */
 
-    bool temporal = (R3D.viewport->temporal.mode != R3D_TEMPORAL_OFF);
+    bool motion = R3D.viewport->temporal.motion;
 
     upload_frame_block();
     upload_view_block();
     upload_env_block();
     upload_fx_block();
 
-    if (temporal)
-    {
-        upload_temporal_block();
-    }
+    // Screen shaders reference the block even without motion
+    if (motion) upload_temporal_block();
+    else r3d_shader_bind_uniform_block(R3D_SHADER_BLOCK_TEMPORAL);
 
     /* --- Upload the lights and their lists, for the view then for each probe face --- */
 
@@ -366,7 +365,7 @@ void R3D_End(void)
         .stencilLoad = R3D_LOAD_OP_CLEAR,
     );
 
-    if (temporal)
+    if (motion)
     {
         BIND_TARGETS(.color = {R3D_ATTACH_CLEAR(R3D_TARGET_VELOCITY, 0)});
     }
@@ -477,14 +476,7 @@ void R3D_End(void)
 
     /* --- Reset internal stuff and states changed by R3D --- */
 
-    if (temporal)
-    {
-        r3d_temporal_end(&R3D.viewport->temporal, R3D.viewport->frameIndex);
-    }
-    else if (r3d_temporal_has_resources(&R3D.viewport->temporal))
-    {
-        r3d_temporal_release(&R3D.viewport->temporal);
-    }
+    r3d_temporal_end(&R3D.viewport->temporal, R3D.viewport->frameIndex);
 
     r3d_stack_reset(R3D.stack);
     cleanup_after_render();
@@ -808,7 +800,7 @@ static void push_group(r3d_render_group_t* group)
 {
     if (R3D.motionKey != 0)
     {
-        if (R3D.viewport != NULL && R3D.viewport->temporal.mode != R3D_TEMPORAL_OFF)
+        if (R3D.viewport != NULL && R3D.viewport->temporal.motion)
         {
             group->motion = r3d_temporal_object(&R3D.viewport->temporal, R3D.motionKey, &group->transform);
         }
@@ -915,14 +907,13 @@ void update_view_state(R3D_Camera camera, Rectangle outputRect)
     // Temporal passes render with a sub-pixel jitter, the velocity is computed without it
     int outW = (int)(present.width + 0.5f);
     int outH = (int)(present.height + 0.5f);
-    r3d_temporal_mode_t temporal = r3d_temporal_select_mode(&viewport->settings, viewport->renderWidth, viewport->renderHeight, outW, outH);
+    r3d_temporal_mode_t mode = r3d_temporal_select_mode(&viewport->settings, viewport->renderWidth, viewport->renderHeight, outW, outH);
 
-    if (temporal != R3D_TEMPORAL_OFF)
+    Vector2 jitter = r3d_temporal_begin(&viewport->temporal, mode, viewport->settings.velocity, viewport->frameIndex,
+                                        &matViewProj, viewport->renderWidth, viewport->renderHeight, outW, outH);
+
+    if (mode != R3D_TEMPORAL_OFF)
     {
-        Vector2 jitter = r3d_temporal_begin(&viewport->temporal, temporal, viewport->frameIndex,
-                                            viewport->renderWidth, viewport->renderHeight, outW, outH);
-        r3d_temporal_set_view_proj(&viewport->temporal, &matViewProj);
-
         // Clip space offset: x' = x + dx * w
         float dx = 2.0f * jitter.x / viewport->renderWidth;
         float dy = 2.0f * jitter.y / viewport->renderHeight;
@@ -931,10 +922,6 @@ void update_view_state(R3D_Camera camera, Rectangle outputRect)
         matProj.m1 += dy * matProj.m3;  matProj.m5 += dy * matProj.m7;
         matProj.m9 += dy * matProj.m11; matProj.m13 += dy * matProj.m15;
         matViewProj = MatrixMultiply(matView, matProj);
-    }
-    else
-    {
-        viewport->temporal.mode = R3D_TEMPORAL_OFF;
     }
 
     R3D.viewState.camera = camera;
@@ -1919,7 +1906,7 @@ void pass_scene_probes(void)
 
 void pass_scene_geometry(void)
 {
-    bool motion = (R3D.viewport->temporal.mode != R3D_TEMPORAL_OFF);
+    bool motion = R3D.viewport->temporal.motion;
 
     BIND_TARGETS(
         .color = {
@@ -2713,6 +2700,7 @@ static void run_screen_chain(R3D_ScreenShaderStage stage, r3d_chain_t* chain, bo
         R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uOrmTex, TARGET(R3D_TARGET_ORM));
         R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uDepthTex, TARGET(R3D_TARGET_DEPTH));
         R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uDepthStencilTex, TARGET(R3D_TARGET_DEPTH_STENCIL));
+        R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uVelocityTex, viewport->temporal.motion ? TARGET(R3D_TARGET_VELOCITY) : r3d_texture_get(R3D_TEXTURE_BLACK));
         R3D_SHADER_SET_VEC2_CUSTOM(shader, post.screen, uPassSize, passSize);
         R3D_SHADER_SET_VEC2_CUSTOM(shader, post.screen, uSceneSize, sceneSize);
 
