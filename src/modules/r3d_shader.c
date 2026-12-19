@@ -538,6 +538,37 @@ bool r3d_shader_load_prepare_ssao_denoise_temporal(r3d_shader_custom_t* custom)
     return load_prepare_ssao_denoise(custom, 1);
 }
 
+bool r3d_shader_load_prepare_ssao_accumulate(r3d_shader_custom_t* custom)
+{
+    R3D_UNUSED(custom);
+
+    const char* FS_DEFINES[] = {"ACCUMULATE"};
+
+    shader_source_desc_t desc = {
+        .vsTemplate    = SCREEN_VERT,
+        .vsDefines     = NULL,
+        .vsDefineCount = 0,
+        .fsTemplate    = SSAO_FRAG,
+        .fsDefines     = FS_DEFINES,
+        .fsDefineCount = R3D_ARRAY_SIZE(FS_DEFINES),
+        .userCode      = NULL,
+    };
+
+    DECL_SHADER(r3d_shader_prepare_ssao_accumulate_t, prepare, ssaoAccumulate);
+    LOAD_SHADER_EX(ssaoAccumulate, desc);
+
+    GET_LOCATION(ssaoAccumulate, uHistoryValid);
+
+    USE_SHADER(ssaoAccumulate);
+    SET_SAMPLER(ssaoAccumulate, uSourceTex, R3D_SHADER_SAMPLER_SOURCE_2D_0);
+    SET_SAMPLER(ssaoAccumulate, uDepthTex, R3D_SHADER_SAMPLER_SOURCE_2D_1);
+    SET_SAMPLER(ssaoAccumulate, uHistoryTex, R3D_SHADER_SAMPLER_SOURCE_2D_2);
+    SET_SAMPLER(ssaoAccumulate, uVelocityTex, R3D_SHADER_SAMPLER_SOURCE_2D_3);
+    SET_SAMPLER(ssaoAccumulate, uSelectorTex, R3D_SHADER_SAMPLER_BUFFER_SELECTOR);
+
+    return true;
+}
+
 bool r3d_shader_load_prepare_ssgi(r3d_shader_custom_t* custom)
 {
     R3D_UNUSED(custom);
@@ -2085,6 +2116,7 @@ void r3d_shader_quit(void)
     UNLOAD_SHADER(prepare.ssaoDepth);
     UNLOAD_SHADERS(prepare.ssao);
     UNLOAD_SHADERS(prepare.ssaoDenoise);
+    UNLOAD_SHADER(prepare.ssaoAccumulate);
     UNLOAD_SHADER(prepare.ssgi);
     UNLOAD_SHADER(prepare.ssgiResolve);
     UNLOAD_SHADER(prepare.ssgiBlur);

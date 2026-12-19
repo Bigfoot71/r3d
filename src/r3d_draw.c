@@ -2057,14 +2057,42 @@ r3d_target_t pass_prepare_ssao(void)
     R3D_SHADER_SET_FLOAT(prepare.ssao[temporal], uMaxLevel, (float)(numLevels - 1));
     R3D_GEOMETRY_SCREEN();
 
+    r3d_target_t src = R3D_TARGET_SSAO_0;
+    r3d_target_t dst = R3D_TARGET_SSAO_1;
+
+    /* --- Accumulation of the noise at half resolution, the main temporal pass cannot do it on denoised blobs --- */
+
+    if (temporal)
+    {
+        r3d_temporal_t* state = &R3D.viewport->temporal;
+        int frame = R3D.viewport->frameIndex;
+
+        r3d_target_t histories[2] = {R3D_TARGET_SSAO_HISTORY_0, R3D_TARGET_SSAO_HISTORY_1};
+        r3d_target_t read = histories[(frame + 1) & 1];
+        r3d_target_t write = histories[frame & 1];
+
+        BIND_TARGETS(
+            .color = {R3D_ATTACH_CLEAR(dst, 0), R3D_ATTACH_CLEAR(write, 0)},
+            .depth = R3D_ATTACH_LOAD(R3D_TARGET_SKY_MASK, 0),
+        );
+        R3D_SHADER_USE(prepare.ssaoAccumulate);
+        R3D_SHADER_SET_INT(prepare.ssaoAccumulate, uHistoryValid, state->historyValid && state->ssaoFrame == frame - 1);
+        R3D_SHADER_BIND_SAMPLER(prepare.ssaoAccumulate, uSourceTex, TARGET(src));
+        R3D_SHADER_BIND_SAMPLER(prepare.ssaoAccumulate, uDepthTex, TARGET(R3D_TARGET_SSAO_DEPTH));
+        R3D_SHADER_BIND_SAMPLER(prepare.ssaoAccumulate, uHistoryTex, TARGET(read));
+        R3D_SHADER_BIND_SAMPLER(prepare.ssaoAccumulate, uVelocityTex, TARGET(R3D_TARGET_VELOCITY));
+        R3D_SHADER_BIND_SAMPLER(prepare.ssaoAccumulate, uSelectorTex, TARGET(R3D_TARGET_SELECTOR));
+        R3D_GEOMETRY_SCREEN();
+
+        state->ssaoFrame = frame;
+        R3D_SWAP(r3d_target_t, src, dst);
+    }
+
     /* --- Denoise, the last pass applies the result, without pass the beta keeps the raw term --- */
 
     int passes = R3D_CLAMP(ssao->denoisePasses, 0, 8);
     float beta = (passes == 0) ? 1e4f : 1.2f;
     passes = R3D_MAX(passes, 1);
-
-    r3d_target_t src = R3D_TARGET_SSAO_0;
-    r3d_target_t dst = R3D_TARGET_SSAO_1;
 
     R3D_SHADER_USE(prepare.ssaoDenoise[temporal]);
     R3D_SHADER_BIND_SAMPLER(prepare.ssaoDenoise[temporal], uDepthTex, TARGET(R3D_TARGET_SSAO_DEPTH));

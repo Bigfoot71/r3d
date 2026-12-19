@@ -68,6 +68,8 @@ typedef enum {
     R3D_TARGET_SSAO_0,          //< RG8, visibility and packed edges
     R3D_TARGET_SSAO_1,          //< RG8, ping-pong of the denoiser
     R3D_TARGET_SSAO_DEPTH,      //< R16F, mip chain, linear depth filtered for the SSAO
+    R3D_TARGET_SSAO_HISTORY_0,  //< RG16F, visibility accumulated by a temporal pass and linear depth
+    R3D_TARGET_SSAO_HISTORY_1,  //< RG16F, ping-pong of the history
     R3D_TARGET_SSGI_0,          //< RGBA16F, tonemapped indirect light and visibility
     R3D_TARGET_SSGI_1,          //< RGBA16F, ping-pong of the denoiser
     R3D_TARGET_SSGI_RADIANCE,   //< R11G11B10F, mip chain, direct radiance sampled by the SSGI

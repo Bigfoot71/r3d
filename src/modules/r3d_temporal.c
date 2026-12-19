@@ -455,6 +455,7 @@ void r3d_temporal_release(r3d_temporal_t* temporal)
     delete_texture(&temporal->upscaleHistory[1]);
     temporal->upscaleW = temporal->upscaleH = 0;
     temporal->lastFrame = -1;
+    temporal->ssaoFrame = -1;
 }
 
 void r3d_temporal_quit(void)

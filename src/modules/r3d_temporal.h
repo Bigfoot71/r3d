@@ -60,6 +60,7 @@ typedef struct {
     bool resolved;                      //< The temporal pass ran this frame
     int history;                        //< Index of the history written by the last resolve
     int lastFrame;                      //< Frame index of the last resolve, -1 if none
+    int ssaoFrame;                      //< Frame index of the last SSAO history, -1 if none
     r3d_temporal_mode_t lastMode;
     int lastRenderW, lastRenderH;
     int lastOutputW, lastOutputH;

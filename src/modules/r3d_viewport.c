@@ -93,6 +93,8 @@ static const target_desc_t TARGETS[R3D_TARGET_COUNT] = {
     [R3D_TARGET_SSAO_0]         = {RG8,        HALF, NEAREST, CLEAR(1.0f)},
     [R3D_TARGET_SSAO_1]         = {RG8,        HALF, NEAREST, CLEAR(1.0f)},
     [R3D_TARGET_SSAO_DEPTH]     = {R16F,       HALF, CHAIN, MIP_NEAREST, FAR_DEPTH},
+    [R3D_TARGET_SSAO_HISTORY_0] = {RG16F,      HALF, LINEAR, CLEAR(1.0f, 65504.0f)},
+    [R3D_TARGET_SSAO_HISTORY_1] = {RG16F,      HALF, LINEAR, CLEAR(1.0f, 65504.0f)},
     [R3D_TARGET_SSGI_0]         = {RGBA16F,    HALF, LINEAR, CLEAR(0.0f, 0.0f, 0.0f, 1.0f)},
     [R3D_TARGET_SSGI_1]         = {RGBA16F,    HALF, LINEAR, CLEAR(0.0f, 0.0f, 0.0f, 1.0f)},
     [R3D_TARGET_SSGI_RADIANCE]  = {R11G11B10F, HALF, CHAIN, MIP_LINEAR},
@@ -369,6 +371,7 @@ R3D_Viewport* r3d_viewport_create(int capacityWidth, int capacityHeight)
     viewport->capacityWidth = capacityWidth;
     viewport->capacityHeight = capacityHeight;
     viewport->temporal.lastFrame = -1;
+    viewport->temporal.ssaoFrame = -1;
 
     viewport->next = R3D_MOD_VIEWPORT.list;
     R3D_MOD_VIEWPORT.list = viewport;
