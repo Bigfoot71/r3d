@@ -54,6 +54,7 @@ typedef struct {
     float shadowSlopeBias;      // Slope-scaled depth bias
     float shadowFar;            // Far plane for shadow projection
     int shadowLayer;            // Shadow map layer index, -1 if no shadow
+    R3D_Layer shadowCullMask;   // Layers casting shadows
     R3D_LightType type;
 } r3d_light_data_t;
 
@@ -133,6 +134,12 @@ void r3d_light_clear(void);
 
 /* Sorts the lights in GPU order and uploads the light buffer, see r3d_light_counts_t */
 void r3d_light_upload(void);
+
+/*
+ * Replaces the shadow jobs by the ones of the directional lights, fitted around a point instead
+ * of the camera, then uploads the lights again. Returns false if there is nothing to render.
+ */
+bool r3d_light_fit_dir_shadows(Vector3 center);
 
 /* Returns a light by its GPU index, valid after r3d_light_upload() */
 const r3d_light_data_t* r3d_light_get(int index);

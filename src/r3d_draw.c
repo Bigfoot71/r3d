@@ -70,11 +70,16 @@
 // INTERNAL FUNCTIONS
 // ========================================
 
+static void clear_scene(void);
+static void begin_render(void);
+static void render_lighting(void);
 static void update_view_state(R3D_Camera camera, Rectangle outputRect);
+static void update_view_state_probes(const R3D_Probe* probes, int count);
 static void push_group(r3d_render_group_t* group);
 static void upload_light_block(void);
 static void upload_light_block_list(int listId, bool shadows);
 static void upload_frame_block(void);
+static void upload_frame_block_probes(void);
 static void upload_view_block(const r3d_core_view_t* view);
 static void upload_temporal_block(void);
 static void upload_env_block(void);
@@ -244,22 +249,20 @@ void R3D_BeginEx(R3D_Camera camera)
 
 void R3D_BeginPro(R3D_Viewport* viewport, R3D_Camera camera, RenderTexture target, Rectangle outputRect)
 {
-    if (R3D.viewport != NULL)
+    if (R3D.environment != NULL)
     {
-        R3D_TRACELOG(LOG_WARNING, "R3D_Begin*() called while already rendering, call R3D_End() first");
+        R3D_TRACELOG(LOG_WARNING, "R3D_Begin*() called while already rendering, call R3D_End() or R3D_EndProbes() first");
         return;
     }
 
     rlDrawRenderBatchActive();
 
     R3D.viewport = R3D_VIEWPORT(viewport);
+    R3D.environment = &R3D.viewport->environment;
     R3D.screen = target;
 
     update_view_state(camera, outputRect);
-
-    r3d_render_clear();
-    r3d_probe_clear();
-    r3d_light_clear();
+    clear_scene();
 }
 
 void R3D_End(void)
@@ -270,20 +273,10 @@ void R3D_End(void)
         return;
     }
 
-    if (r3d_render_cluster_active())
-    {
-        R3D_TRACELOG(LOG_WARNING, "R3D_End() called with unclosed clusters, call R3D_EndCluster() first");
-    }
-
     const R3D_ViewportSettings* settings = &R3D.viewport->settings;
-    const R3D_Environment* env = &R3D.viewport->environment;
+    const R3D_Environment* env = R3D.environment;
 
-    r3d_geometry_bind();
-
-    /* --- Forget the OpenGL state left by raylib and save what must be restored --- */
-
-    r3d_pipeline_invalidate();
-    r3d_framebuffer_save_state();
+    begin_render();
 
     /* --- Upload and bind uniform buffers --- */
 
@@ -297,53 +290,9 @@ void R3D_End(void)
     if (motion) upload_temporal_block();
     else r3d_shader_bind_uniform_block(R3D_SHADER_BLOCK_TEMPORAL);
 
-    /* --- Upload the lights and their lists, for the view then for each face captured by a probe --- */
+    /* --- Render the shadow maps and the captures, then select the lights and probes of the view --- */
 
-    r3d_light_upload();
-    r3d_cluster_build();
-
-    int jobCount = 0;
-    r3d_probe_job_t* jobs = r3d_probe_jobs(&jobCount);
-
-    for (int i = 0; i < jobCount; i++)
-    {
-        for (int face = jobs[i].firstFace; face < jobs[i].endFace; face++)
-        {
-            jobs[i].lightLists[face] = r3d_cluster_add_list(&jobs[i].views[face].frustum);
-        }
-    }
-
-    r3d_cluster_upload();
-
-    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_LIGHT_DATA, r3d_light_texture());
-    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_LIGHT_CLUSTERS, r3d_cluster_table_texture());
-    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_LIGHT_INDICES, r3d_cluster_index_texture());
-
-    /* --- Render all shadow maps and bind them --- */
-
-    if (r3d_light_has_shadow_job())
-    {
-        pass_scene_shadows();
-    }
-
-    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_DIR, r3d_light_shadow_map(R3D_LIGHT_DIR));
-    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_SPOT, r3d_light_shadow_map(R3D_LIGHT_SPOT));
-    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_OMNI, r3d_light_shadow_map(R3D_LIGHT_OMNI));
-
-    /* --- Update the probes, then select the ones lighting the view --- */
-
-    if (r3d_probe_any() || env->ambient.map.flags != 0)
-    {
-        r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_IBL_IRRADIANCE, r3d_ibl_texture(R3D_IBL_MAP_IRRADIANCE));
-        r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_IBL_PREFILTER, r3d_ibl_texture(R3D_IBL_MAP_PREFILTER));
-        r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_IBL_BRDF_LUT, r3d_texture_get(R3D_TEXTURE_BRDF_LUT));
-    }
-
-    if (jobCount > 0)
-    {
-        pass_scene_probes();
-        upload_view_block(&R3D.viewState);
-    }
+    render_lighting();
 
     upload_probe_block(&R3D.viewState, NULL);
     upload_light_block();
@@ -489,6 +438,57 @@ void R3D_End(void)
     R3D.viewport->lastRenderTime = GetTime();
     R3D.viewport->frameIndex++;
     R3D.viewport = NULL;
+    R3D.environment = NULL;
+    R3D.motionKey = 0;
+}
+
+void R3D_BeginProbes(const R3D_Environment* env, const R3D_Probe* probes, int count)
+{
+    if (R3D.environment != NULL)
+    {
+        R3D_TRACELOG(LOG_WARNING, "R3D_BeginProbes() called while already rendering, call R3D_End() or R3D_EndProbes() first");
+        return;
+    }
+
+    rlDrawRenderBatchActive();
+
+    if (env == NULL) env = R3D_GetEnvironment(NULL);
+
+    R3D.probeEnvironment = (R3D_Environment) {
+        .background = env->background,
+        .ambient    = env->ambient,
+        .fog        = env->fog,
+    };
+    R3D.environment = &R3D.probeEnvironment;
+
+    update_view_state_probes(probes, count);
+    clear_scene();
+
+    for (int i = 0; i < count; i++)
+    {
+        R3D_PushProbe(probes[i], R3D_PROBE_UPDATE_FULL);
+    }
+}
+
+void R3D_EndProbes(void)
+{
+    if (R3D.environment == NULL || R3D.viewport != NULL)
+    {
+        R3D_TRACELOG(LOG_WARNING, "R3D_EndProbes() called without R3D_BeginProbes()");
+        return;
+    }
+
+    begin_render();
+
+    upload_frame_block_probes();
+    upload_env_block();
+
+    render_lighting();
+
+    r3d_stack_reset(R3D.stack);
+    cleanup_after_render();
+
+    R3D.environment = NULL;
     R3D.motionKey = 0;
 }
 
@@ -806,6 +806,78 @@ void R3D_DrawDecalInstancedPro(R3D_Decal decal, R3D_InstanceBuffer instances, in
 // INTERNAL FUNCTIONS
 // ========================================
 
+static void clear_scene(void)
+{
+    r3d_render_clear();
+    r3d_probe_clear();
+    r3d_light_clear();
+}
+
+/* Forgets the OpenGL state left by raylib and saves what must be restored */
+static void begin_render(void)
+{
+    if (r3d_render_cluster_active())
+    {
+        R3D_TRACELOG(LOG_WARNING, "Rendering with unclosed clusters, call R3D_EndCluster() first");
+    }
+
+    r3d_geometry_bind();
+    r3d_pipeline_invalidate();
+    r3d_framebuffer_save_state();
+}
+
+/* Uploads the lights, then renders the shadow maps and the captures of the probes */
+static void render_lighting(void)
+{
+    /* --- Upload the lights and their lists, for the view then for each face captured by a probe --- */
+
+    r3d_light_upload();
+    r3d_cluster_build();
+
+    int jobCount = 0;
+    r3d_probe_job_t* jobs = r3d_probe_jobs(&jobCount);
+
+    for (int i = 0; i < jobCount; i++)
+    {
+        for (int face = jobs[i].firstFace; face < jobs[i].endFace; face++)
+        {
+            jobs[i].lightLists[face] = r3d_cluster_add_list(&jobs[i].views[face].frustum);
+        }
+    }
+
+    r3d_cluster_upload();
+
+    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_LIGHT_DATA, r3d_light_texture());
+    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_LIGHT_CLUSTERS, r3d_cluster_table_texture());
+    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_LIGHT_INDICES, r3d_cluster_index_texture());
+
+    /* --- Render all shadow maps and bind them --- */
+
+    if (r3d_light_has_shadow_job())
+    {
+        pass_scene_shadows();
+    }
+
+    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_DIR, r3d_light_shadow_map(R3D_LIGHT_DIR));
+    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_SPOT, r3d_light_shadow_map(R3D_LIGHT_SPOT));
+    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_OMNI, r3d_light_shadow_map(R3D_LIGHT_OMNI));
+
+    /* --- Update the probes --- */
+
+    if (r3d_probe_any() || R3D.environment->ambient.map.flags != 0)
+    {
+        r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_IBL_IRRADIANCE, r3d_ibl_texture(R3D_IBL_MAP_IRRADIANCE));
+        r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_IBL_PREFILTER, r3d_ibl_texture(R3D_IBL_MAP_PREFILTER));
+        r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_IBL_BRDF_LUT, r3d_texture_get(R3D_TEXTURE_BRDF_LUT));
+    }
+
+    if (jobCount > 0)
+    {
+        pass_scene_probes();
+        upload_view_block(&R3D.viewState); //< Replaced by the views of the captures
+    }
+}
+
 /* Pushes a group, with the motion of the key given before the draw */
 static void push_group(r3d_render_group_t* group)
 {
@@ -946,6 +1018,31 @@ void update_view_state(R3D_Camera camera, Rectangle outputRect)
     R3D.viewState.aspect = aspect;
 }
 
+/* There is no camera, nothing is culled when the user tests the frustum */
+void update_view_state_probes(const R3D_Probe* probes, int count)
+{
+    R3D_Camera camera = R3D_CAMERA_BASE;
+    camera.rotation = QuaternionIdentity();
+    camera.fovy = 90.0;
+    if (count > 0) camera.position = probes[0].position;
+
+    R3D.viewState = (r3d_core_view_t) {
+        .camera = camera,
+        .view   = R3D_GetCameraView(camera),
+        .proj   = R3D_GetCameraProjection(camera, 1.0),
+        .aspect = 1.0,
+    };
+
+    R3D.viewState.invView = MatrixInvert(R3D.viewState.view);
+    R3D.viewState.invProj = MatrixInvert(R3D.viewState.proj);
+    R3D.viewState.viewProj = MatrixMultiply(R3D.viewState.view, R3D.viewState.proj);
+
+    for (int i = 0; i < R3D_PLANE_COUNT; i++)
+    {
+        R3D.viewState.frustum.planes[i] = (Vector4) {0.0f, 0.0f, 0.0f, FLT_MAX};
+    }
+}
+
 void upload_light_block(void)
 {
     const r3d_light_counts_t* counts = r3d_light_counts();
@@ -999,6 +1096,22 @@ void upload_frame_block(void)
     r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_FRAME, &frame, false);
 }
 
+/* Without viewport the "screen" is a face of the captures */
+void upload_frame_block_probes(void)
+{
+    float size = (float)r3d_ibl_capture_size();
+
+    r3d_shader_block_frame_t frame = {
+        .screenSize = (Vector2) {size, size},
+        .texelSize  = (Vector2) {1.0f / size, 1.0f / size},
+        .targetSize = (Vector2) {size, size},
+        .uvScale    = (Vector2) {1.0f, 1.0f},
+        .time       = (float)GetTime(),
+    };
+
+    r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_FRAME, &frame, false);
+}
+
 void upload_view_block(const r3d_core_view_t* view)
 {
     r3d_shader_block_view_t block = {
@@ -1033,7 +1146,7 @@ void upload_temporal_block(void)
 
 void upload_env_block(void)
 {
-    const R3D_Environment* env = &R3D.viewport->environment;
+    const R3D_Environment* env = R3D.environment;
 
     r3d_shader_block_env_t block = {0};
 
@@ -1655,6 +1768,8 @@ void pass_scene_probes(void)
     int passCount = 0;
     for (int i = 0; i < jobCount; i++) passCount = R3D_MAX(passCount, jobs[i].passCount);
 
+    int fittedJob = -1; //< Job around which the directional shadows are fitted
+
     // All the probes go through a bounce before the next one, so that they light each other
     for (int pass = 0; pass < passCount; pass++)
     {
@@ -1666,6 +1781,14 @@ void pass_scene_probes(void)
             if (job->firstFace < job->endFace)
             {
                 const r3d_core_view_t* view = &job->views[job->firstFace];
+
+                // Without camera the directional shadows follow the captures
+                if (R3D.viewport == NULL && job->shadows && fittedJob != i)
+                {
+                    if (r3d_light_fit_dir_shadows(view->camera.position)) pass_scene_shadows();
+                    fittedJob = i;
+                }
+
                 upload_probe_block(view, job);
                 r3d_render_sort(view->camera.position);
             }
@@ -1689,7 +1812,7 @@ void pass_scene_probes(void)
 void pass_probe_face(const r3d_probe_job_t* job, int face)
 {
     const r3d_core_view_t* view = &job->views[face];
-    const R3D_EnvFog* fog = &R3D.viewport->environment.fog;
+    const R3D_EnvFog* fog = &R3D.environment->fog;
 
     upload_view_block(view);
     upload_light_block_list(job->lightLists[face], job->shadows);
@@ -2237,7 +2360,7 @@ void draw_background(const r3d_core_view_t* view)
 {
     r3d_pipeline_apply(&(r3d_pipeline_t) {.depth.func = GL_LEQUAL});
 
-    const R3D_EnvBackground* bg = &R3D.viewport->environment.background;
+    const R3D_EnvBackground* bg = &R3D.environment->background;
 
     if (bg->sky.texture != 0)
     {

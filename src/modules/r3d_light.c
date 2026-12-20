@@ -178,7 +178,8 @@ static void shadow_array_release_layer(r3d_light_shadow_array_t* arr, int layer)
 // LIGHT FUNCTIONS
 // ========================================
 
-static Matrix light_dir_view_proj(Vector3 dir, float range, R3D_Camera camera, double aspect)
+/* Bounding sphere of what the camera sees within the range of the light */
+static r3d_light_volume_t light_dir_camera_volume(float range, R3D_Camera camera, double aspect)
 {
     float camNear   = range / 1000.0f;
     float camFar    = range;
@@ -192,6 +193,14 @@ static Matrix light_dir_view_proj(Vector3 dir, float range, R3D_Camera camera, d
     Vector3 forward       = R3D_GetCameraForward(camera);
     Vector3 frustumCenter = Vector3Add(camera.position, Vector3Scale(forward, (camNear + camFar) * 0.5f));
 
+    return (r3d_light_volume_t) {.center = frustumCenter, .radius = radius};
+}
+
+static Matrix light_dir_view_proj(Vector3 dir, r3d_light_volume_t volume)
+{
+    Vector3 center = volume.center;
+    float radius = volume.radius;
+
     float ax = fabsf(dir.x);
     float ay = fabsf(dir.y);
     float az = fabsf(dir.z);
@@ -201,9 +210,9 @@ static Matrix light_dir_view_proj(Vector3 dir, float range, R3D_Camera camera, d
     Vector3 lightUp    = Vector3CrossProduct(dir, lightRight);
 
     float texelSize = (radius * 2.0f) / (float)R3D_HINT(R3D_HINT_SHADOW_DIR_SIZE);
-    float cx = floorf(Vector3DotProduct(frustumCenter, lightRight) / texelSize) * texelSize;
-    float cy = floorf(Vector3DotProduct(frustumCenter, lightUp) / texelSize) * texelSize;
-    float cz = Vector3DotProduct(frustumCenter, dir);
+    float cx = floorf(Vector3DotProduct(center, lightRight) / texelSize) * texelSize;
+    float cy = floorf(Vector3DotProduct(center, lightUp) / texelSize) * texelSize;
+    float cz = Vector3DotProduct(center, dir);
 
     Vector3 snappedCenter = Vector3Add(
         Vector3Add(
@@ -310,6 +319,7 @@ static void light_dir_push(const R3D_Light* light, const R3D_ShadowMap* map, R3D
         .range       = light->range,
         .fogEnergy   = light->fogEnergy,
         .type        = light->type,
+        .shadowLayer = -1,
     };
 
     if (map && light->range > 0.0f)
@@ -318,9 +328,14 @@ static void light_dir_push(const R3D_Light* light, const R3D_ShadowMap* map, R3D
 
         r3d_light_shadow_cache_t* cache = r3d_light_shadow_cache(map->type, mapLayer);
 
-        if (!cache->rendered || updateShadow)
+        if (R3D.viewport == NULL)
         {
-            cache->viewProj = light_dir_view_proj(data.direction, data.range, camera, aspect);
+            // No camera to fit, done around each probe by r3d_light_fit_dir_shadows()
+            cache->rendered = false;
+        }
+        else if (!cache->rendered || updateShadow)
+        {
+            cache->viewProj = light_dir_view_proj(data.direction, light_dir_camera_volume(data.range, camera, aspect));
             cache->rendered = true; // Assume it will be rendered in advance
 
             r3d_light_shadow_job_t job = {
@@ -341,10 +356,7 @@ static void light_dir_push(const R3D_Light* light, const R3D_ShadowMap* map, R3D
         data.shadowSlopeBias = map->slopeBias;
         data.shadowFar       = cache->far;
         data.shadowLayer     = mapLayer;
-    }
-    else
-    {
-        data.shadowLayer = -1;
+        data.shadowCullMask  = map->cullMask;
     }
 
     R3D_ARRAY_PUSH(R3D_MOD_LIGHT.lights, data);
@@ -570,6 +582,23 @@ static void light_gpu_write(int index, const r3d_light_data_t* light, bool shado
     memcpy(light_gpu_texels(index * LIGHT_TEXELS, LIGHT_TEXELS), texels, sizeof(texels));
 }
 
+/* Fills and uploads the light buffer, the lights must be in GPU order */
+static void light_gpu_upload(void)
+{
+    R3D_MOD_LIGHT.gpuData.count = 0;
+
+    int count = R3D_MOD_LIGHT.counts.dir + R3D_MOD_LIGHT.counts.local;
+    int shadowTexel = count * LIGHT_TEXELS;
+
+    for (int i = 0; i < count; i++)
+    {
+        const r3d_light_data_t* light = &R3D_MOD_LIGHT.lights.data[i];
+        light_gpu_write(i, light, (light_gpu_group(light) & 1) != 0, &shadowTexel);
+    }
+
+    r3d_gl_stream_texture_upload(&R3D_MOD_LIGHT.data, R3D_MOD_LIGHT.gpuData.data, R3D_MOD_LIGHT.gpuData.count * sizeof(float));
+}
+
 static bool light_check_shadow_validity(const R3D_Light* light, const R3D_ShadowMap* map)
 {
     bool valid = true;
@@ -702,20 +731,40 @@ void r3d_light_upload(void)
     counts->localShadowed = groupSize[3];
     counts->fog = false;
 
-    /* --- Fill and upload the light buffer --- */
-
-    R3D_MOD_LIGHT.gpuData.count = 0;
-
-    int shadowTexel = count * LIGHT_TEXELS;
-
     for (int i = 0; i < count; i++)
     {
-        const r3d_light_data_t* light = &R3D_MOD_LIGHT.lights.data[i];
-        light_gpu_write(i, light, (light_gpu_group(light) & 1) != 0, &shadowTexel);
-        counts->fog |= (light->fogEnergy != 0.0f);
+        counts->fog |= (R3D_MOD_LIGHT.lights.data[i].fogEnergy != 0.0f);
     }
 
-    r3d_gl_stream_texture_upload(&R3D_MOD_LIGHT.data, R3D_MOD_LIGHT.gpuData.data, R3D_MOD_LIGHT.gpuData.count * sizeof(float));
+    light_gpu_upload();
+}
+
+bool r3d_light_fit_dir_shadows(Vector3 center)
+{
+    const r3d_light_counts_t* counts = &R3D_MOD_LIGHT.counts;
+
+    R3D_MOD_LIGHT.shadowJobs.count = 0;
+    if (counts->dirShadowed == 0) return false;
+
+    for (int i = counts->dir - counts->dirShadowed; i < counts->dir; i++)
+    {
+        r3d_light_data_t* light = &R3D_MOD_LIGHT.lights.data[i];
+        light->viewProj = light_dir_view_proj(light->direction, (r3d_light_volume_t) {center, light->range});
+
+        r3d_light_shadow_job_t job = {
+            .frustum     = R3D_ComputeFrustum(light->viewProj),
+            .viewProj    = light->viewProj,
+            .cullMask    = light->shadowCullMask,
+            .type        = light->type,
+            .shadowLayer = light->shadowLayer,
+        };
+
+        R3D_ARRAY_PUSH(R3D_MOD_LIGHT.shadowJobs, job);
+    }
+
+    light_gpu_upload();
+
+    return true;
 }
 
 const r3d_light_data_t* r3d_light_get(int index)

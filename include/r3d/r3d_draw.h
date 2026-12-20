@@ -10,6 +10,7 @@
 #define R3D_DRAW_H
 
 #include "./r3d_animation_player.h"
+#include "./r3d_environment.h"
 #include "./r3d_instance.h"
 #include "./r3d_platform.h"
 #include "./r3d_lighting.h"
@@ -86,6 +87,31 @@ R3DAPI void R3D_BeginPro(R3D_Viewport* viewport, R3D_Camera camera, RenderTextur
 R3DAPI void R3D_End(void);
 
 /**
+ * @brief Begins the capture of probes outside of a frame, to bake static ones in advance.
+ *
+ * ```c
+ * R3D_BeginProbes(R3D_GetEnvironment(NULL), probes, count);
+ *     R3D_PushLightEx(sun, sunShadow, true);
+ *     R3D_DrawModel(level, position, 1.0f);
+ * R3D_EndProbes();
+ * ```
+ *
+ * Push the probes with R3D_PROBE_UPDATE_NONE afterwards to use them in a frame.
+ *
+ * @note Directional shadows are rendered around each probe, within the range of the light.
+ *
+ * @param env Environment to capture (background, ambient and fog), NULL for the default viewport's one.
+ * @param probes Probes to capture, they also light each other.
+ * @param count Number of probes.
+ */
+R3DAPI void R3D_BeginProbes(const R3D_Environment* env, const R3D_Probe* probes, int count);
+
+/**
+ * @brief Captures the probes given to R3D_BeginProbes().
+ */
+R3DAPI void R3D_EndProbes(void);
+
+/**
  * @brief Begins a cluster of draw calls.
  *
  * All draw calls submitted until the matching R3D_EndCluster() are first
@@ -143,6 +169,8 @@ R3DAPI void R3D_PushLightEx(R3D_Light light, R3D_ShadowMap map, bool updateShado
  *
  * The requested update is done even if the probe is off-screen. The other probes pushed in
  * the frame light the capture, as long as they have already been captured themselves.
+ *
+ * Static probes can also be captured in advance, see R3D_BeginProbes().
  *
  * @param probe The probe data to submit (see R3D_Probe).
  * @param update How its capture is updated. With R3D_PROBE_UPDATE_NONE a static probe is
