@@ -345,20 +345,20 @@ static inline float range_dist2(float v, float extent, float lo, float hi)
  * Cone vs sphere test from Bart Wronski "Cull that cone!" without square root
  * the distance from the center to the cone side 'cos * perp - v1 * sin' is compared squared
  */
-static bool cone_intersects_sphere(const cluster_item_t* cl, Vector3 center, float radius)
+static bool cone_intersects_sphere(const cluster_item_t* item, Vector3 center, float radius)
 {
-    Vector3 v = Vector3Subtract(center, cl->apex);
-    float v1 = Vector3DotProduct(v, cl->axis);
-    if (v1 < -radius || v1 > cl->range + radius) return false;
+    Vector3 v = Vector3Subtract(center, item->apex);
+    float v1 = Vector3DotProduct(v, item->axis);
+    if (v1 < -radius || v1 > item->range + radius) return false;
 
-    float rhs = radius + v1 * cl->sinAngle;
+    float rhs = radius + v1 * item->sinAngle;
     if (rhs < 0.0f) return false;
 
     float perp2 = r3d_vector3_len_sq(v) - v1 * v1;
-    return cl->cosAngle2 * perp2 <= rhs * rhs;
+    return item->cosAngle2 * perp2 <= rhs * rhs;
 }
 
-static bool cone_intersects_cell(const cluster_item_t* cl, int z, int y, int x)
+static bool cone_intersects_cell(const cluster_item_t* item, int z, int y, int x)
 {
     const cluster_bounds_t* b = &G.bounds;
 
@@ -368,11 +368,11 @@ static bool cone_intersects_cell(const cluster_item_t* cl, int z, int y, int x)
         0.5f * (b->z0[z] + b->z1[z]),
     };
 
-    return cone_intersects_sphere(cl, center, b->radius[z][y][x]);
+    return cone_intersects_sphere(item, center, b->radius[z][y][x]);
 }
 
 /* Bounding sphere of the cells of a row from 'x0' to 'x1' */
-static bool cone_intersects_row(const cluster_item_t* cl, int z, int y, int x0, int x1)
+static bool cone_intersects_row(const cluster_item_t* item, int z, int y, int x0, int x1)
 {
     const cluster_bounds_t* b = &G.bounds;
 
@@ -382,7 +382,7 @@ static bool cone_intersects_row(const cluster_item_t* cl, int z, int y, int x0, 
 
     Vector3 center = {b->x0[z][x0] + hx, b->y0[z][y] + hy, b->z0[z] + hz};
 
-    return cone_intersects_sphere(cl, center, sqrtf(hx * hx + hy * hy + hz * hz));
+    return cone_intersects_sphere(item, center, sqrtf(hx * hx + hy * hy + hz * hz));
 }
 
 /* Box vs bounding sphere of the cell */

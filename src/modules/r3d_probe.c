@@ -336,8 +336,9 @@ void r3d_probe_prepare(void)
 
     G.dataOffset = r3d_cluster_data_size();
 
-    // Unlikely, it takes thousands of lights
+    // Unlikely, the clusters also use 16 bits indices
     size_t maxCount = (size_t)(r3d_cluster_data_max_size() - G.dataOffset) / PROBE_TEXELS;
+    maxCount = R3D_MIN(maxCount, UINT16_MAX + 1);
     G.entries.count = R3D_MIN(G.entries.count, maxCount);
     if (G.entries.count == 0) return;
 
@@ -369,7 +370,7 @@ bool r3d_probe_has_jobs(void)
     return G.jobs.count > 0;
 }
 
-r3d_probe_job_t* r3d_probe_jobs(int* count)
+const r3d_probe_job_t* r3d_probe_jobs(int* count)
 {
     *count = (int)G.jobs.count;
     return G.jobs.data;

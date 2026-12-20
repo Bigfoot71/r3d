@@ -91,7 +91,7 @@ bool r3d_probe_is_captured(uint32_t handle);
 bool r3d_probe_has_jobs(void);
 
 /* Returns the jobs of the frame */
-r3d_probe_job_t* r3d_probe_jobs(int* count);
+const r3d_probe_job_t* r3d_probe_jobs(int* count);
 
 /* Returns the cubemap to render the job into */
 int r3d_probe_job_capture(const r3d_probe_job_t* job);
