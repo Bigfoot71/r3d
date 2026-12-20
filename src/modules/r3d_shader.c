@@ -284,7 +284,7 @@ static void bind_uniform_blocks(GLuint program)
         {"FrameBlock",      R3D_SHADER_BLOCK_SLOT_FRAME},
         {"ViewBlock",       R3D_SHADER_BLOCK_SLOT_VIEW},
         {"EnvBlock",        R3D_SHADER_BLOCK_SLOT_ENV},
-        {"FxBlock",         R3D_SHADER_BLOCK_SLOT_FX},
+        {"ProbeBlock",      R3D_SHADER_BLOCK_SLOT_PROBE},
         {"LightBlock",      R3D_SHADER_BLOCK_SLOT_LIGHT},
         {"TemporalBlock",   R3D_SHADER_BLOCK_SLOT_TEMPORAL},
         {"UserBlock",       R3D_SHADER_BLOCK_SLOT_USER},
@@ -447,7 +447,7 @@ bool r3d_shader_load_prepare_ssao_depth(r3d_shader_custom_t* custom)
     LOAD_SHADER_EX(ssaoDepth, desc);
 
     SET_UNIFORM_BUFFER(ssaoDepth, FrameBlock, R3D_SHADER_BLOCK_SLOT_FRAME);
-    SET_UNIFORM_BUFFER(ssaoDepth, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
+    SET_UNIFORM_BUFFER(ssaoDepth, EnvBlock, R3D_SHADER_BLOCK_SLOT_ENV);
 
     USE_SHADER(ssaoDepth);
     SET_SAMPLER(ssaoDepth, uDepthTex, R3D_SHADER_SAMPLER_SOURCE_2D_0);
@@ -476,7 +476,7 @@ static bool load_prepare_ssao(r3d_shader_custom_t* custom, int temporal)
 
     SET_UNIFORM_BUFFER(ssao, FrameBlock, R3D_SHADER_BLOCK_SLOT_FRAME);
     SET_UNIFORM_BUFFER(ssao, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
-    SET_UNIFORM_BUFFER(ssao, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
+    SET_UNIFORM_BUFFER(ssao, EnvBlock, R3D_SHADER_BLOCK_SLOT_ENV);
 
     GET_LOCATION(ssao, uMaxLevel);
 
@@ -589,7 +589,7 @@ bool r3d_shader_load_prepare_ssgi(r3d_shader_custom_t* custom)
     LOAD_SHADER_EX(ssgi, desc);
 
     SET_UNIFORM_BUFFER(ssgi, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
-    SET_UNIFORM_BUFFER(ssgi, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
+    SET_UNIFORM_BUFFER(ssgi, EnvBlock, R3D_SHADER_BLOCK_SLOT_ENV);
 
     GET_LOCATION(ssgi, uMaxLevel);
     GET_LOCATION(ssgi, uRadianceMaxLevel);
@@ -670,7 +670,7 @@ bool r3d_shader_load_prepare_ssr(r3d_shader_custom_t* custom)
     LOAD_SHADER(ssr, SCREEN_VERT, SSR_FRAG);
 
     SET_UNIFORM_BUFFER(ssr, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
-    SET_UNIFORM_BUFFER(ssr, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
+    SET_UNIFORM_BUFFER(ssr, EnvBlock, R3D_SHADER_BLOCK_SLOT_ENV);
 
     USE_SHADER(ssr);
 
@@ -689,7 +689,7 @@ bool r3d_shader_load_prepare_dof_coc(r3d_shader_custom_t* custom)
     DECL_SHADER(r3d_shader_prepare_dof_coc_t, prepare, dofCoc);
     LOAD_SHADER(dofCoc, SCREEN_VERT, DOF_COC_FRAG);
 
-    SET_UNIFORM_BUFFER(dofCoc, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
+    SET_UNIFORM_BUFFER(dofCoc, EnvBlock, R3D_SHADER_BLOCK_SLOT_ENV);
 
     USE_SHADER(dofCoc);
     SET_SAMPLER(dofCoc, uDepthTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH);
@@ -718,7 +718,7 @@ bool r3d_shader_load_prepare_dof_blur(r3d_shader_custom_t* custom)
     DECL_SHADER(r3d_shader_prepare_dof_blur_t, prepare, dofBlur);
     LOAD_SHADER(dofBlur, SCREEN_VERT, DOF_BLUR_FRAG);
 
-    SET_UNIFORM_BUFFER(dofBlur, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
+    SET_UNIFORM_BUFFER(dofBlur, EnvBlock, R3D_SHADER_BLOCK_SLOT_ENV);
 
     USE_SHADER(dofBlur);
     SET_SAMPLER(dofBlur, uSceneTex, R3D_SHADER_SAMPLER_BUFFER_DOF);     //< RGB: Color | A: CoC
@@ -734,7 +734,7 @@ bool r3d_shader_load_prepare_bloom_down(r3d_shader_custom_t* custom)
     DECL_SHADER(r3d_shader_prepare_bloom_down_t, prepare, bloomDown);
     LOAD_SHADER(bloomDown, SCREEN_VERT, BLOOM_DOWN_FRAG);
 
-    SET_UNIFORM_BUFFER(bloomDown, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
+    SET_UNIFORM_BUFFER(bloomDown, EnvBlock, R3D_SHADER_BLOCK_SLOT_ENV);
 
     GET_LOCATION(bloomDown, uTexelSize);
     GET_LOCATION(bloomDown, uFirstPass);
@@ -1103,14 +1103,11 @@ bool r3d_shader_load_scene_geometry_motion(r3d_shader_custom_t* custom)
 
 bool r3d_shader_load_scene_forward(r3d_shader_custom_t* custom)
 {
-    char defNumIlluminationProbes[32] = {0};
-    char defNumReflectionProbes[32]   = {0};
-
-    r3d_string_format(defNumIlluminationProbes, sizeof(defNumIlluminationProbes), "MAX_ILLUMINATION_PROBES %i", R3D_SHADER_PROBE_ILLUMINATION_UBO_CAP);
-    r3d_string_format(defNumReflectionProbes, sizeof(defNumReflectionProbes), "MAX_REFLECTION_PROBES %i", R3D_SHADER_PROBE_REFLECTION_UBO_CAP);
+    char defNumProbes[32] = {0};
+    r3d_string_format(defNumProbes, sizeof(defNumProbes), "MAX_PROBES %i", R3D_SHADER_PROBE_UBO_CAP);
 
     const char* VS_DEFINES[] = {"STAGE_VERT", "FORWARD"};
-    const char* FS_DEFINES[] = {"STAGE_FRAG", "FORWARD", defNumIlluminationProbes, defNumReflectionProbes};
+    const char* FS_DEFINES[] = {"STAGE_FRAG", "FORWARD", defNumProbes};
 
     const char* userCode = custom ? custom->program->userCode : NULL;
 
@@ -1130,7 +1127,7 @@ bool r3d_shader_load_scene_forward(r3d_shader_custom_t* custom)
     SET_UNIFORM_BUFFER(forward, FrameBlock, R3D_SHADER_BLOCK_SLOT_FRAME);
     SET_UNIFORM_BUFFER(forward, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
     SET_UNIFORM_BUFFER(forward, EnvBlock, R3D_SHADER_BLOCK_SLOT_ENV);
-    SET_UNIFORM_BUFFER(forward, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
+    SET_UNIFORM_BUFFER(forward, ProbeBlock, R3D_SHADER_BLOCK_SLOT_PROBE);
 
     if (userCode && strstr(userCode, "UserBlock") != NULL)
     {
@@ -1154,7 +1151,6 @@ bool r3d_shader_load_scene_forward(r3d_shader_custom_t* custom)
     GET_LOCATION(forward, uRoughness);
     GET_LOCATION(forward, uMetalness);
     GET_LOCATION(forward, uSpecular);
-    GET_LOCATION(forward, uViewPosition);
 
     USE_SHADER(forward);
 
@@ -1200,7 +1196,7 @@ bool r3d_shader_load_scene_unlit(r3d_shader_custom_t *custom)
 
     SET_UNIFORM_BUFFER(unlit, FrameBlock, R3D_SHADER_BLOCK_SLOT_FRAME);
     SET_UNIFORM_BUFFER(unlit, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
-    SET_UNIFORM_BUFFER(unlit, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
+    SET_UNIFORM_BUFFER(unlit, EnvBlock, R3D_SHADER_BLOCK_SLOT_ENV);
 
     if (userCode && strstr(userCode, "UserBlock") != NULL)
     {
@@ -1366,142 +1362,6 @@ bool r3d_shader_load_scene_depth_cube(r3d_shader_custom_t* custom)
     return true;
 }
 
-bool r3d_shader_load_scene_probe_forward(r3d_shader_custom_t* custom)
-{
-    char defNumIlluminationProbes[32] = {0};
-    char defNumReflectionProbes[32]   = {0};
-
-    r3d_string_format(defNumIlluminationProbes, sizeof(defNumIlluminationProbes), "MAX_ILLUMINATION_PROBES %i", R3D_SHADER_PROBE_ILLUMINATION_UBO_CAP);
-    r3d_string_format(defNumReflectionProbes, sizeof(defNumReflectionProbes), "MAX_REFLECTION_PROBES %i", R3D_SHADER_PROBE_REFLECTION_UBO_CAP);
-
-    const char* VS_DEFINES[] = {"STAGE_VERT", "PROBE", "PROBE_FORWARD"};
-    const char* FS_DEFINES[] = {"STAGE_FRAG", "PROBE", "PROBE_FORWARD", defNumIlluminationProbes, defNumReflectionProbes};
-
-    const char* userCode = custom ? custom->program->userCode : NULL;
-
-    shader_source_desc_t desc = {
-        .vsTemplate    = SCENE_VERT,
-        .vsDefines     = VS_DEFINES,
-        .vsDefineCount = R3D_ARRAY_SIZE(VS_DEFINES),
-        .fsTemplate    = FORWARD_FRAG,
-        .fsDefines     = FS_DEFINES,
-        .fsDefineCount = R3D_ARRAY_SIZE(FS_DEFINES),
-        .userCode      = userCode,
-    };
-
-    DECL_SHADER_SELECT(r3d_shader_scene_probe_forward_t, scene, probeForward, custom);
-    LOAD_SHADER_EX(probeForward, desc);
-
-    SET_UNIFORM_BUFFER(probeForward, FrameBlock, R3D_SHADER_BLOCK_SLOT_FRAME);
-    SET_UNIFORM_BUFFER(probeForward, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
-    SET_UNIFORM_BUFFER(probeForward, EnvBlock, R3D_SHADER_BLOCK_SLOT_ENV);
-    SET_UNIFORM_BUFFER(probeForward, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
-
-    if (userCode && strstr(userCode, "UserBlock") != NULL)
-    {
-        SET_UNIFORM_BUFFER(probeForward, UserBlock, R3D_SHADER_BLOCK_SLOT_USER);
-    }
-
-    GET_LOCATION(probeForward, uMatNormal);
-    GET_LOCATION(probeForward, uMatModel);
-    GET_LOCATION(probeForward, uMatView);
-    GET_LOCATION(probeForward, uMatInvView);
-    GET_LOCATION(probeForward, uMatViewProj);
-    GET_LOCATION(probeForward, uAlbedoColor);
-    GET_LOCATION(probeForward, uEmissionColor);
-    GET_LOCATION(probeForward, uEmissionEnergy);
-    GET_LOCATION(probeForward, uTexCoordOffset);
-    GET_LOCATION(probeForward, uTexCoordScale);
-    GET_LOCATION(probeForward, uInstancing);
-    GET_LOCATION(probeForward, uSkinning);
-    GET_LOCATION(probeForward, uBillboard);
-    GET_LOCATION(probeForward, uAlphaCutoff);
-    GET_LOCATION(probeForward, uCutoffSign);
-    GET_LOCATION(probeForward, uNormalScale);
-    GET_LOCATION(probeForward, uOcclusion);
-    GET_LOCATION(probeForward, uRoughness);
-    GET_LOCATION(probeForward, uMetalness);
-    GET_LOCATION(probeForward, uSpecular);
-    GET_LOCATION(probeForward, uViewPosition);
-    GET_LOCATION(probeForward, uProbeInterior);
-
-    USE_SHADER(probeForward);
-
-    SET_SAMPLER(probeForward, uBoneMatricesTex, R3D_SHADER_SAMPLER_BONE_MATRICES);
-    SET_SAMPLER(probeForward, uAlbedoMap, R3D_SHADER_SAMPLER_MAP_ALBEDO);
-    SET_SAMPLER(probeForward, uEmissionMap, R3D_SHADER_SAMPLER_MAP_EMISSION);
-    SET_SAMPLER(probeForward, uNormalMap, R3D_SHADER_SAMPLER_MAP_NORMAL);
-    SET_SAMPLER(probeForward, uOrmMap, R3D_SHADER_SAMPLER_MAP_ORM);
-    SET_SAMPLER(probeForward, uShadowDirTex, R3D_SHADER_SAMPLER_SHADOW_DIR);
-    SET_SAMPLER(probeForward, uShadowSpotTex, R3D_SHADER_SAMPLER_SHADOW_SPOT);
-    SET_SAMPLER(probeForward, uShadowOmniTex, R3D_SHADER_SAMPLER_SHADOW_OMNI);
-    SET_SAMPLER(probeForward, uIrradianceTex, R3D_SHADER_SAMPLER_IBL_IRRADIANCE);
-    SET_SAMPLER(probeForward, uPrefilterTex, R3D_SHADER_SAMPLER_IBL_PREFILTER);
-    SET_SAMPLER(probeForward, uBrdfLutTex, R3D_SHADER_SAMPLER_IBL_BRDF_LUT);
-
-    if (custom != NULL)
-    {
-        set_custom_samplers(probeForward->id, custom);
-    }
-
-    return true;
-}
-
-bool r3d_shader_load_scene_probe_unlit(r3d_shader_custom_t *custom)
-{
-    const char* VS_DEFINES[] = {"STAGE_VERT", "PROBE", "PROBE_UNLIT"};
-    const char* FS_DEFINES[] = {"STAGE_FRAG", "PROBE", "PROBE_UNLIT"};
-
-    const char* userCode = custom ? custom->program->userCode : NULL;
-
-    shader_source_desc_t desc = {
-        .vsTemplate    = SCENE_VERT,
-        .vsDefines     = VS_DEFINES,
-        .vsDefineCount = R3D_ARRAY_SIZE(VS_DEFINES),
-        .fsTemplate    = UNLIT_FRAG,
-        .fsDefines     = FS_DEFINES,
-        .fsDefineCount = R3D_ARRAY_SIZE(FS_DEFINES),
-        .userCode      = userCode,
-    };
-
-    DECL_SHADER_SELECT(r3d_shader_scene_probe_unlit_t, scene, probeUnlit, custom);
-    LOAD_SHADER_EX(probeUnlit, desc);
-
-    SET_UNIFORM_BUFFER(probeUnlit, FrameBlock, R3D_SHADER_BLOCK_SLOT_FRAME);
-    SET_UNIFORM_BUFFER(probeUnlit, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
-
-    if (userCode && strstr(userCode, "UserBlock") != NULL)
-    {
-        SET_UNIFORM_BUFFER(probeUnlit, UserBlock, R3D_SHADER_BLOCK_SLOT_USER);
-    }
-
-    GET_LOCATION(probeUnlit, uMatNormal);
-    GET_LOCATION(probeUnlit, uMatModel);
-    GET_LOCATION(probeUnlit, uMatView);
-    GET_LOCATION(probeUnlit, uMatInvView);
-    GET_LOCATION(probeUnlit, uMatViewProj);
-    GET_LOCATION(probeUnlit, uAlbedoColor);
-    GET_LOCATION(probeUnlit, uTexCoordOffset);
-    GET_LOCATION(probeUnlit, uTexCoordScale);
-    GET_LOCATION(probeUnlit, uInstancing);
-    GET_LOCATION(probeUnlit, uSkinning);
-    GET_LOCATION(probeUnlit, uBillboard);
-    GET_LOCATION(probeUnlit, uAlphaCutoff);
-    GET_LOCATION(probeUnlit, uCutoffSign);
-
-    USE_SHADER(probeUnlit);
-
-    SET_SAMPLER(probeUnlit, uBoneMatricesTex, R3D_SHADER_SAMPLER_BONE_MATRICES);
-    SET_SAMPLER(probeUnlit, uAlbedoMap, R3D_SHADER_SAMPLER_MAP_ALBEDO);
-
-    if (custom != NULL)
-    {
-        set_custom_samplers(probeUnlit->id, custom);
-    }
-
-    return true;
-}
-
 bool r3d_shader_load_scene_decal(r3d_shader_custom_t* custom)
 {
     const char* VS_DEFINES[] = {"STAGE_VERT", "DECAL"};
@@ -1569,13 +1429,10 @@ bool r3d_shader_load_deferred_ambient(r3d_shader_custom_t* custom)
 {
     R3D_UNUSED(custom);
 
-    char defNumIlluminationProbes[32] = {0};
-    char defNumReflectionProbes[32]   = {0};
+    char defNumProbes[32] = {0};
+    r3d_string_format(defNumProbes, sizeof(defNumProbes), "MAX_PROBES %i", R3D_SHADER_PROBE_UBO_CAP);
 
-    r3d_string_format(defNumIlluminationProbes, sizeof(defNumIlluminationProbes), "MAX_ILLUMINATION_PROBES %i", R3D_SHADER_PROBE_ILLUMINATION_UBO_CAP);
-    r3d_string_format(defNumReflectionProbes, sizeof(defNumReflectionProbes), "MAX_REFLECTION_PROBES %i", R3D_SHADER_PROBE_REFLECTION_UBO_CAP);
-
-    const char* FS_DEFINES[] = {defNumIlluminationProbes, defNumReflectionProbes};
+    const char* FS_DEFINES[] = {defNumProbes};
 
     shader_source_desc_t desc = {
         .vsTemplate    = SCREEN_VERT,
@@ -1589,7 +1446,7 @@ bool r3d_shader_load_deferred_ambient(r3d_shader_custom_t* custom)
 
     SET_UNIFORM_BUFFER(ambient, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
     SET_UNIFORM_BUFFER(ambient, EnvBlock, R3D_SHADER_BLOCK_SLOT_ENV);
-    SET_UNIFORM_BUFFER(ambient, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
+    SET_UNIFORM_BUFFER(ambient, ProbeBlock, R3D_SHADER_BLOCK_SLOT_PROBE);
 
     USE_SHADER(ambient);
 
@@ -1661,7 +1518,7 @@ bool r3d_shader_load_deferred_fog(r3d_shader_custom_t* custom)
     DECL_SHADER(r3d_shader_deferred_fog_t, deferred, fog);
     LOAD_SHADER(fog, SCREEN_VERT, FOG_FRAG);
 
-    SET_UNIFORM_BUFFER(fog, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
+    SET_UNIFORM_BUFFER(fog, EnvBlock, R3D_SHADER_BLOCK_SLOT_ENV);
     SET_UNIFORM_BUFFER(fog, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
 
     USE_SHADER(fog);
@@ -1678,7 +1535,7 @@ bool r3d_shader_load_deferred_vfog_transmittance(r3d_shader_custom_t* custom)
     LOAD_SHADER(vfogTransmittance, SCREEN_VERT, VFOG_TRANSMITTANCE_FRAG);
 
     SET_UNIFORM_BUFFER(vfogTransmittance, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
-    SET_UNIFORM_BUFFER(vfogTransmittance, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
+    SET_UNIFORM_BUFFER(vfogTransmittance, EnvBlock, R3D_SHADER_BLOCK_SLOT_ENV);
 
     USE_SHADER(vfogTransmittance);
     SET_SAMPLER(vfogTransmittance, uDepthTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH);
@@ -1695,7 +1552,7 @@ bool r3d_shader_load_deferred_vfog_radiance(r3d_shader_custom_t* custom)
 
     SET_UNIFORM_BUFFER(vfogRadiance, LightBlock, R3D_SHADER_BLOCK_SLOT_LIGHT);
     SET_UNIFORM_BUFFER(vfogRadiance, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
-    SET_UNIFORM_BUFFER(vfogRadiance, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
+    SET_UNIFORM_BUFFER(vfogRadiance, EnvBlock, R3D_SHADER_BLOCK_SLOT_ENV);
 
     USE_SHADER(vfogRadiance);
     SET_SAMPLER(vfogRadiance, uDepthTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH);
@@ -1742,7 +1599,7 @@ bool r3d_shader_load_post_bloom(r3d_shader_custom_t* custom)
     DECL_SHADER(r3d_shader_post_bloom_t, post, bloom);
     LOAD_SHADER(bloom, SCREEN_VERT, BLOOM_FRAG);
 
-    SET_UNIFORM_BUFFER(bloom, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
+    SET_UNIFORM_BUFFER(bloom, EnvBlock, R3D_SHADER_BLOCK_SLOT_ENV);
 
     USE_SHADER(bloom);
 
@@ -1816,7 +1673,7 @@ bool r3d_shader_load_post_output(r3d_shader_custom_t* custom)
     DECL_SHADER(r3d_shader_post_output_t, post, output);
     LOAD_SHADER(output, SCREEN_VERT, OUTPUT_FRAG);
 
-    SET_UNIFORM_BUFFER(output, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
+    SET_UNIFORM_BUFFER(output, EnvBlock, R3D_SHADER_BLOCK_SLOT_ENV);
 
     USE_SHADER(output);
     SET_SAMPLER(output, uSceneTex, R3D_SHADER_SAMPLER_BUFFER_SCENE);
@@ -2144,8 +2001,6 @@ void r3d_shader_quit(void)
     UNLOAD_SHADER(scene.skybox);
     UNLOAD_SHADER(scene.depth);
     UNLOAD_SHADER(scene.depthCube);
-    UNLOAD_SHADER(scene.probeForward);
-    UNLOAD_SHADER(scene.probeUnlit);
     UNLOAD_SHADER(scene.decal);
 
     UNLOAD_SHADER(deferred.ambient);
@@ -2236,18 +2091,23 @@ void r3d_shader_forget_texture(GLuint texture)
 
 void r3d_shader_set_uniform_block(r3d_shader_block_t block, const void* data, bool orphan)
 {
+    r3d_shader_set_uniform_block_begin(block, data, R3D_SHADER_BLOCK_SIZES[block], orphan);
+}
+
+void r3d_shader_set_uniform_block_begin(r3d_shader_block_t block, const void* data, size_t size, bool orphan)
+{
     R3D_ASSERT(block < R3D_SHADER_BLOCK_COUNT);
+    R3D_ASSERT(size <= (size_t)R3D_SHADER_BLOCK_SIZES[block]);
 
     GLuint ubo = R3D_MOD_SHADER.uniformBuffers[block];
     int blockSlot = R3D_SHADER_BLOCK_SLOTS[block];
-    int blockSize = R3D_SHADER_BLOCK_SIZES[block];
 
     glBindBuffer(GL_UNIFORM_BUFFER, ubo);
     if (orphan)
     {
-        glBufferData(GL_UNIFORM_BUFFER, blockSize, NULL, GL_DYNAMIC_DRAW);
+        glBufferData(GL_UNIFORM_BUFFER, R3D_SHADER_BLOCK_SIZES[block], NULL, GL_DYNAMIC_DRAW);
     }
-    glBufferSubData(GL_UNIFORM_BUFFER, 0, blockSize, data);
+    glBufferSubData(GL_UNIFORM_BUFFER, 0, size, data);
 
     if (R3D_MOD_SHADER.uniformBindings[block] != ubo)
     {
@@ -2341,8 +2201,6 @@ void r3d_shader_custom_free(r3d_shader_custom_t* custom)
             DELETE_PROGRAM(custom->program->scene.unlit.id);
             DELETE_PROGRAM(custom->program->scene.depth.id);
             DELETE_PROGRAM(custom->program->scene.depthCube.id);
-            DELETE_PROGRAM(custom->program->scene.probeForward.id);
-            DELETE_PROGRAM(custom->program->scene.probeUnlit.id);
             DELETE_PROGRAM(custom->program->scene.decal.id);
             break;
         case R3D_SHADER_CUSTOM_SCREEN:

@@ -19,6 +19,7 @@
 // ================================
 
 #include <ubo/frame.glsl>
+#include <ubo/view.glsl>
 #include <lib/math.glsl>
 #include <lib/pbr.glsl>
 
@@ -65,18 +66,12 @@ uniform float uRoughness;
 uniform float uMetalness;
 uniform float uSpecular;
 
-uniform vec3 uViewPosition;
-
-#if defined(PROBE)
-uniform bool uProbeInterior;
-#endif // PROBE
-
 // ================================
 // Herlper Includes
 // ================================
 
+#include <wrap/ambient.glsl>
 #include <wrap/light.glsl>
-#include <wrap/env.glsl>
 #include <wrap/fog.glsl>
 
 // ================================
@@ -97,12 +92,11 @@ void main()
 
     vec3 ORM = vec3(OCCLUSION, ROUGHNESS, METALNESS);
     mat3 TBN = mat3(TANGENT, BITANGENT, NORMAL);
-    float dielectric = (1.0 - METALNESS);
 
     /* Compute F0 (reflectance at normal incidence) and diffuse coefficient */
 
     vec3 F0 = PBR_F0(METALNESS, SPECULAR, ALBEDO);
-    vec3 kD = dielectric * ALBEDO;
+    vec3 kD = (1.0 - METALNESS) * ALBEDO;
 
     /* Sample normal map and compute final normal */
 
@@ -111,7 +105,7 @@ void main()
 
     /* Compute view direction and the dot product of the normal and view direction */
 
-    vec3 V = normalize(uViewPosition - vPosition);
+    vec3 V = normalize(uView.position - vPosition);
     float NoV = max(dot(N, V), 1e-4);
 
     /* Accumulate the direct lighting of all lights */
@@ -129,19 +123,14 @@ void main()
     vec3 spec = vec3(0.0);
 
     L_ComputeDirect(surface, gl_FragCoord.xy * uFrame.texelSize, diff, spec);
-    diff *= dielectric;
+    diff *= kD;
 
     /* Compute ambient */
 
-#if defined(PROBE)
-    if (uProbeInterior) E_ComputeAmbientColor(diff, kD, OCCLUSION);
-    else E_ComputeAmbientOnly(diff, spec, kD, ORM.rgb, F0, vPosition, N, V, NoV);
-#else
-    E_ComputeAmbientAndProbes(diff, spec, kD, ORM.rgb, F0, vPosition, N, V, NoV);
-#endif
+    ComputeAmbient(diff, spec, kD, ORM, F0, vPosition, N, V, NoV);
 
     /* Compute the final fragment color */
 
-    FragColor = vec4(ALBEDO * diff + spec + EMISSION, ALPHA);
+    FragColor = vec4(diff + spec + EMISSION, ALPHA);
     FragColor = FogColorMix(FragColor, vLinearDepth);
 }

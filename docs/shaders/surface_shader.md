@@ -471,7 +471,7 @@ Use `#pragma usage` to specify which variants should be pre-compiled:
 | `unlit` | Unlit rendering (handles opaque, cutoff, and blended **unlit objects**). |
 | `shadow` | Shadow map depth rendering. |
 | `decal` | Decal projection rendering into G-Buffer targets. |
-| `probe` | Reflection probe capture rendering. |
+| `probe` | Capture by the probes, uses the `blend` and `unlit` variants for all objects. |
 
 ### Examples
 

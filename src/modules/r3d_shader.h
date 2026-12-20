@@ -414,7 +414,7 @@ typedef enum {
     R3D_SHADER_BLOCK_FRAME,
     R3D_SHADER_BLOCK_VIEW,
     R3D_SHADER_BLOCK_ENV,
-    R3D_SHADER_BLOCK_FX,
+    R3D_SHADER_BLOCK_PROBE,
     R3D_SHADER_BLOCK_LIGHT,
     R3D_SHADER_BLOCK_TEMPORAL,
     R3D_SHADER_BLOCK_COUNT,
@@ -425,7 +425,7 @@ typedef enum {
 #define R3D_SHADER_BLOCK_SLOT_FRAME         0
 #define R3D_SHADER_BLOCK_SLOT_VIEW          1
 #define R3D_SHADER_BLOCK_SLOT_ENV           2
-#define R3D_SHADER_BLOCK_SLOT_FX            3
+#define R3D_SHADER_BLOCK_SLOT_PROBE         3
 #define R3D_SHADER_BLOCK_SLOT_LIGHT         4
 #define R3D_SHADER_BLOCK_SLOT_TEMPORAL      5
 #define R3D_SHADER_BLOCK_SLOT_USER          6
@@ -459,34 +459,17 @@ typedef struct {
 } r3d_shader_block_view_t;
 
 typedef struct {
-    alignas(16) Vector3 position;
-    alignas(4) float falloff;
-    alignas(4) float range;
-    alignas(4) int32_t layer;
-} r3d_shader_block_env_probe_t;
 
-typedef struct {
-    alignas(16) Vector4 rotation;
-    alignas(16) Vector4 color;
-    alignas(4) float energy;
-    alignas(4) int32_t irradiance;
-    alignas(4) int32_t prefilter;
-} r3d_shader_block_env_ambient_t;
+    struct r3d_shader_block_env_ambient {
+        alignas(16) Vector4 rotation;
+        alignas(16) Vector4 color;
+        alignas(4) float energy;
+        alignas(4) int32_t irradiance;
+        alignas(4) int32_t prefilter;
+        uint8_t _pad[4];
+    } uAmbient;
 
-typedef struct {
-    alignas(16) r3d_shader_block_env_probe_t
-        uIlluminationProbes[R3D_SHADER_PROBE_ILLUMINATION_UBO_CAP];
-    alignas(16) r3d_shader_block_env_probe_t
-        uReflectionProbes[R3D_SHADER_PROBE_REFLECTION_UBO_CAP];
-    alignas(16) r3d_shader_block_env_ambient_t uAmbient;
-    alignas(4) int32_t uNumIlluminationProbes;
-    alignas(4) int32_t uNumReflectionProbes;
-    alignas(4) int32_t uNumPrefilterLevels;
-} r3d_shader_block_env_t;
-
-typedef struct {
-
-    struct r3d_shader_block_fx_ssao {
+    struct r3d_shader_block_env_ssao {
         alignas(4) int32_t sliceCount;
         alignas(4) int32_t stepCount;
         alignas(4) float radius;
@@ -497,7 +480,7 @@ typedef struct {
         uint8_t _pad[4];
     } uSsao;
 
-    struct r3d_shader_block_fx_ssgi {
+    struct r3d_shader_block_env_ssgi {
         alignas(4) int32_t sliceCount;
         alignas(4) float edgeFade;
         alignas(4) float distanceFalloff;
@@ -508,7 +491,7 @@ typedef struct {
         alignas(4) int32_t enabled;
     } uSsgi;
 
-    struct r3d_shader_block_fx_ssr {
+    struct r3d_shader_block_env_ssr {
         alignas(4) int32_t maxLevel;
         alignas(4) int32_t maxIterations;
         alignas(4) float thickness;
@@ -517,7 +500,7 @@ typedef struct {
         uint8_t _pad[12];
     } uSsr;
 
-    struct r3d_shader_block_fx_fog {
+    struct r3d_shader_block_env_fog {
         alignas(16) Vector4 color;
         alignas(4) float start;
         alignas(4) float end;
@@ -527,7 +510,7 @@ typedef struct {
         uint8_t _pad[12];
     } uFog;
 
-    struct r3d_shader_block_fx_vfog {
+    struct r3d_shader_block_env_vfog {
         alignas(16) Vector4 scatteringColor;
         alignas(16) Vector4 emissionColor;
         alignas(4) float scatteringDensity;
@@ -540,7 +523,7 @@ typedef struct {
         alignas(4) int32_t enabled;
     } uVFog;
 
-    struct r3d_shader_block_fx_dof {
+    struct r3d_shader_block_env_dof {
         alignas(4) float focusPoint;
         alignas(4) float focusScale;
         alignas(4) float nearScale;
@@ -549,27 +532,47 @@ typedef struct {
         uint8_t _pad[12];
     } uDof;
 
-    struct r3d_shader_block_fx_bloom {
+    struct r3d_shader_block_env_bloom {
         alignas(16) Vector4 prefilter;
         alignas(4) float intensity;
         alignas(4) int32_t mode;
     } uBloom;
 
-    struct r3d_shader_block_fx_tonemap {
+    struct r3d_shader_block_env_tonemap {
         alignas(4) float exposure;
         alignas(4) float white;
         alignas(4) int32_t mode;
         uint8_t _pad[4];
     } uTonemap;
 
-    struct r3d_shader_block_fx_bcs {
+    struct r3d_shader_block_env_bcs {
         alignas(4) float brightness;
         alignas(4) float contrast;
         alignas(4) float saturation;
         uint8_t _pad[4];
     } uBcs;
 
-} r3d_shader_block_fx_t;
+} r3d_shader_block_env_t;
+
+typedef struct {
+    alignas(16) Vector4 invRotation;
+    alignas(16) Vector3 center;
+    alignas(4) float blend;
+    alignas(16) Vector3 halfSize;
+    alignas(4) float energy;
+    alignas(16) Vector3 capturePosition;
+    alignas(4) int32_t boxProjection;
+    alignas(4) int32_t irradiance;
+    alignas(4) int32_t prefilter;
+    uint8_t _pad[8];
+} r3d_shader_probe_t;
+
+typedef struct {
+    alignas(4) int32_t uNumProbes;
+    alignas(4) int32_t uNumPrefilterLevels;
+    alignas(4) int32_t uUseAmbientMap;
+    alignas(16) r3d_shader_probe_t uProbes[R3D_SHADER_PROBE_UBO_CAP];
+} r3d_shader_block_probe_t;
 
 typedef struct {
     alignas(16) int32_t grid[4];        //< xyz: cluster grid size (x = 0 means flat list), w: logarithmic slices
@@ -594,7 +597,7 @@ static const int R3D_SHADER_BLOCK_SIZES[R3D_SHADER_BLOCK_COUNT] = {
     [R3D_SHADER_BLOCK_FRAME]       = sizeof(r3d_shader_block_frame_t),
     [R3D_SHADER_BLOCK_VIEW]        = sizeof(r3d_shader_block_view_t),
     [R3D_SHADER_BLOCK_ENV]         = sizeof(r3d_shader_block_env_t),
-    [R3D_SHADER_BLOCK_FX]          = sizeof(r3d_shader_block_fx_t),
+    [R3D_SHADER_BLOCK_PROBE]       = sizeof(r3d_shader_block_probe_t),
     [R3D_SHADER_BLOCK_LIGHT]       = sizeof(r3d_shader_block_light_t),
     [R3D_SHADER_BLOCK_TEMPORAL]    = sizeof(r3d_shader_block_temporal_t),
 };
@@ -603,7 +606,7 @@ static const int R3D_SHADER_BLOCK_SLOTS[R3D_SHADER_BLOCK_COUNT] = {
     [R3D_SHADER_BLOCK_FRAME]       = R3D_SHADER_BLOCK_SLOT_FRAME,
     [R3D_SHADER_BLOCK_VIEW]        = R3D_SHADER_BLOCK_SLOT_VIEW,
     [R3D_SHADER_BLOCK_ENV]         = R3D_SHADER_BLOCK_SLOT_ENV,
-    [R3D_SHADER_BLOCK_FX]          = R3D_SHADER_BLOCK_SLOT_FX,
+    [R3D_SHADER_BLOCK_PROBE]       = R3D_SHADER_BLOCK_SLOT_PROBE,
     [R3D_SHADER_BLOCK_LIGHT]       = R3D_SHADER_BLOCK_SLOT_LIGHT,
     [R3D_SHADER_BLOCK_TEMPORAL]    = R3D_SHADER_BLOCK_SLOT_TEMPORAL,
 };
@@ -870,7 +873,6 @@ typedef struct {
     r3d_shader_uniform_float_t uRoughness;
     r3d_shader_uniform_float_t uMetalness;
     r3d_shader_uniform_float_t uSpecular;
-    r3d_shader_uniform_vec3_t uViewPosition;
 } r3d_shader_scene_forward_t;
 
 typedef struct {
@@ -922,62 +924,6 @@ typedef struct {
     r3d_shader_uniform_vec3_t uViewPosition;
     r3d_shader_uniform_float_t uFar;
 } r3d_shader_scene_depth_cube_t;
-
-typedef struct {
-    GLuint id;
-    r3d_shader_uniform_sampler_t uBoneMatricesTex;
-    r3d_shader_uniform_mat4_t uMatNormal;
-    r3d_shader_uniform_mat4_t uMatModel;
-    r3d_shader_uniform_mat4_t uMatView;
-    r3d_shader_uniform_mat4_t uMatInvView;
-    r3d_shader_uniform_mat4_t uMatViewProj;
-    r3d_shader_uniform_col4_t uAlbedoColor;
-    r3d_shader_uniform_col3_t uEmissionColor;
-    r3d_shader_uniform_float_t uEmissionEnergy;
-    r3d_shader_uniform_vec2_t uTexCoordOffset;
-    r3d_shader_uniform_vec2_t uTexCoordScale;
-    r3d_shader_uniform_int_t uInstancing;
-    r3d_shader_uniform_int_t uSkinning;
-    r3d_shader_uniform_int_t uBillboard;
-    r3d_shader_uniform_sampler_t uAlbedoMap;
-    r3d_shader_uniform_sampler_t uEmissionMap;
-    r3d_shader_uniform_sampler_t uNormalMap;
-    r3d_shader_uniform_sampler_t uOrmMap;
-    r3d_shader_uniform_sampler_t uShadowDirTex;
-    r3d_shader_uniform_sampler_t uShadowSpotTex;
-    r3d_shader_uniform_sampler_t uShadowOmniTex;
-    r3d_shader_uniform_sampler_t uIrradianceTex;
-    r3d_shader_uniform_sampler_t uPrefilterTex;
-    r3d_shader_uniform_sampler_t uBrdfLutTex;
-    r3d_shader_uniform_float_t uAlphaCutoff;
-    r3d_shader_uniform_float_t uCutoffSign;
-    r3d_shader_uniform_float_t uNormalScale;
-    r3d_shader_uniform_float_t uOcclusion;
-    r3d_shader_uniform_float_t uRoughness;
-    r3d_shader_uniform_float_t uMetalness;
-    r3d_shader_uniform_float_t uSpecular;
-    r3d_shader_uniform_vec3_t uViewPosition;
-    r3d_shader_uniform_int_t uProbeInterior;
-} r3d_shader_scene_probe_forward_t;
-
-typedef struct {
-    GLuint id;
-    r3d_shader_uniform_sampler_t uBoneMatricesTex;
-    r3d_shader_uniform_mat4_t uMatModel;
-    r3d_shader_uniform_mat4_t uMatNormal;
-    r3d_shader_uniform_mat4_t uMatView;
-    r3d_shader_uniform_mat4_t uMatInvView;
-    r3d_shader_uniform_mat4_t uMatViewProj;
-    r3d_shader_uniform_col4_t uAlbedoColor;
-    r3d_shader_uniform_vec2_t uTexCoordOffset;
-    r3d_shader_uniform_vec2_t uTexCoordScale;
-    r3d_shader_uniform_int_t uInstancing;
-    r3d_shader_uniform_int_t uSkinning;
-    r3d_shader_uniform_int_t uBillboard;
-    r3d_shader_uniform_sampler_t uAlbedoMap;
-    r3d_shader_uniform_float_t uAlphaCutoff;
-    r3d_shader_uniform_float_t uCutoffSign;
-} r3d_shader_scene_probe_unlit_t;
 
 typedef struct {
     GLuint id;
@@ -1226,8 +1172,6 @@ typedef struct {
             r3d_shader_scene_unlit_t unlit;
             r3d_shader_scene_depth_t depth;
             r3d_shader_scene_depth_cube_t depthCube;
-            r3d_shader_scene_probe_forward_t probeForward;
-            r3d_shader_scene_probe_unlit_t probeUnlit;
             r3d_shader_scene_decal_t decal;
         } scene;
         // Must follow the same naming pattern as `r3d_shader_loader`
@@ -1308,8 +1252,6 @@ extern struct r3d_mod_shader {
         r3d_shader_scene_skybox_t skybox;
         r3d_shader_scene_depth_t depth;
         r3d_shader_scene_depth_cube_t depthCube;
-        r3d_shader_scene_probe_forward_t probeForward;
-        r3d_shader_scene_probe_unlit_t probeUnlit;
         r3d_shader_scene_decal_t decal;
     } scene;
 
@@ -1398,8 +1340,6 @@ bool r3d_shader_load_scene_background(r3d_shader_custom_t* custom);
 bool r3d_shader_load_scene_skybox(r3d_shader_custom_t* custom);
 bool r3d_shader_load_scene_depth(r3d_shader_custom_t* custom);
 bool r3d_shader_load_scene_depth_cube(r3d_shader_custom_t* custom);
-bool r3d_shader_load_scene_probe_forward(r3d_shader_custom_t* custom);
-bool r3d_shader_load_scene_probe_unlit(r3d_shader_custom_t* custom);
 bool r3d_shader_load_scene_decal(r3d_shader_custom_t* custom);
 bool r3d_shader_load_deferred_ambient(r3d_shader_custom_t* custom);
 bool r3d_shader_load_deferred_lighting(r3d_shader_custom_t* custom);
@@ -1473,8 +1413,6 @@ static const struct r3d_shader_loader {
         r3d_shader_loader_func skybox;
         r3d_shader_loader_func depth;
         r3d_shader_loader_func depthCube;
-        r3d_shader_loader_func probeForward;
-        r3d_shader_loader_func probeUnlit;
         r3d_shader_loader_func decal;
     } scene;
 
@@ -1562,8 +1500,6 @@ static const struct r3d_shader_loader {
         .skybox = r3d_shader_load_scene_skybox,
         .depth = r3d_shader_load_scene_depth,
         .depthCube = r3d_shader_load_scene_depth_cube,
-        .probeForward = r3d_shader_load_scene_probe_forward,
-        .probeUnlit = r3d_shader_load_scene_probe_unlit,
         .decal = r3d_shader_load_scene_decal,
     },
 
@@ -1644,6 +1580,9 @@ void r3d_shader_forget_texture(GLuint texture);
  * Upload and bind the specified uniform block with the provided data.
  */
 void r3d_shader_set_uniform_block(r3d_shader_block_t block, const void* data, bool orphan);
+
+/* Same, but only uploads the first 'size' bytes, the rest of the block is undefined */
+void r3d_shader_set_uniform_block_begin(r3d_shader_block_t block, const void* data, size_t size, bool orphan);
 
 /*
  * Only bind the specified uniform block without change its data.

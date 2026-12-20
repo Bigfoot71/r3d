@@ -137,22 +137,18 @@ R3DAPI void R3D_PushLight(R3D_Light light);
 R3DAPI void R3D_PushLightEx(R3D_Light light, R3D_ShadowMap map, bool updateShadow);
 
 /**
- * @brief Queues a probe to be rendered for the current frame.
+ * @brief Queues a probe to light the current frame.
  *
- * The probe is submitted for rendering during R3D_End(), and must be pushed
- * again on every frame between R3D_Begin() and R3D_End() to remain active.
+ * Must be pushed again on every frame between R3D_Begin() and R3D_End() to remain active.
  *
- * The probe is re-captured whenever updateProbe is true, or when it has never been
- * captured before (so static probes can safely pass false from the start and still
- * get valid data). This happens even if the probe is currently off-screen, so you
- * can safely ignore visibility when driving updateProbe, or factor it in yourself
- * if you want to defer updates for off-screen probes.
+ * The requested update is done even if the probe is off-screen. The other probes pushed in
+ * the frame light the capture, as long as they have already been captured themselves.
  *
  * @param probe The probe data to submit (see R3D_Probe).
- * @param updateProbe Whether the probe's capture should be re-rendered this frame.
- *                    If false, the previously captured content is reused instead.
+ * @param update How its capture is updated. With R3D_PROBE_UPDATE_NONE a static probe is
+ *               captured once, when it is pushed for the first time.
  */
-R3DAPI void R3D_PushProbe(R3D_Probe probe, bool updateProbe);
+R3DAPI void R3D_PushProbe(R3D_Probe probe, R3D_ProbeUpdate update);
 
 /**
  * @brief Identifies the object of the next draw command, for its motion.

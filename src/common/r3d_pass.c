@@ -18,13 +18,13 @@
 #include "../modules/r3d_pipeline.h"
 #include "../modules/r3d_geometry.h"
 #include "../modules/r3d_shader.h"
-#include "../modules/r3d_env.h"
+#include "../modules/r3d_ibl.h"
 
 // ========================================
-// COMMON ENVIRONMENT GENERATION
+// INTERNAL FUNCTIONS
 // ========================================
 
-void r3d_pass_prepare_irradiance(int layerMap, GLuint srcCubemap, int srcSize)
+static void prepare_irradiance(int layerMap, GLuint srcCubemap, int srcSize)
 {
     Matrix matProj = MatrixPerspective(90.0 * DEG2RAD, 1.0, 0.1, 10.0);
 
@@ -48,13 +48,13 @@ void r3d_pass_prepare_irradiance(int layerMap, GLuint srcCubemap, int srcSize)
 
     for (int i = 0; i < 6; i++)
     {
-        r3d_env_irradiance_bind_fbo(layerMap, i);
+        r3d_ibl_bind_fbo(R3D_IBL_MAP_IRRADIANCE, layerMap, i, 0);
         R3D_SHADER_SET_MAT4(prepare.cubemapIrradiance, uMatView, R3D.matCubeViews[i]);
         R3D_GEOMETRY_CUBE();
     }
 }
 
-void r3d_pass_prepare_prefilter(int layerMap, GLuint srcCubemap, int srcSize)
+static void prepare_prefilter(int layerMap, GLuint srcCubemap, int srcSize)
 {
     Matrix matProj = MatrixPerspective(90.0 * DEG2RAD, 1.0, 0.1, 10.0);
     int srcNumLevels = r3d_get_mip_levels_1d(srcSize);
@@ -69,7 +69,7 @@ void r3d_pass_prepare_prefilter(int layerMap, GLuint srcCubemap, int srcSize)
     R3D_SHADER_SET_INT(prepare.cubemapPrefilter, uSampleCount, R3D_HINT(R3D_HINT_IBL_PREFILTER_SAMPLES));
     R3D_SHADER_SET_MAT4(prepare.cubemapPrefilter, uMatProj, matProj);
 
-    int numLevels = r3d_get_mip_levels_1d(R3D_HINT(R3D_HINT_IBL_PREFILTER_SIZE));
+    int numLevels = r3d_ibl_levels(R3D_IBL_MAP_PREFILTER);
 
     for (int mip = 0; mip < numLevels; mip++)
     {
@@ -78,9 +78,19 @@ void r3d_pass_prepare_prefilter(int layerMap, GLuint srcCubemap, int srcSize)
 
         for (int i = 0; i < 6; i++)
         {
-            r3d_env_prefilter_bind_fbo(layerMap, i, mip);
+            r3d_ibl_bind_fbo(R3D_IBL_MAP_PREFILTER, layerMap, i, mip);
             R3D_SHADER_SET_MAT4(prepare.cubemapPrefilter, uMatView, R3D.matCubeViews[i]);
             R3D_GEOMETRY_CUBE();
         }
     }
+}
+
+// ========================================
+// COMMON ENVIRONMENT GENERATION
+// ========================================
+
+void r3d_pass_prepare_ambient_map(R3D_AmbientMap map, GLuint srcCubemap, int srcSize)
+{
+    if (map.irradiance > 0) prepare_irradiance((int)map.irradiance - 1, srcCubemap, srcSize);
+    if (map.prefilter > 0) prepare_prefilter((int)map.prefilter - 1, srcCubemap, srcSize);
 }

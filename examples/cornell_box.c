@@ -80,11 +80,12 @@ int main(void)
     lightShadow.slopeBias = 0.45f;
     lightShadow.softness  = 20.0f;
 
-    // --- Light probe: interior, the box is closed to the sky ---
+    // --- Light probe: it has the size of the box, interior leaves the background out ---
 
-    R3D_Probe probe = R3D_LoadProbe(R3D_PROBE_ILLUMINATION, true, true);
-    probe.position = (Vector3) {0, 2.75f, 0};
-    probe.range = 6.0f;
+    R3D_Probe probe = R3D_LoadProbe(R3D_AMBIENT_ILLUMINATION, (Vector3) {0, 2.75f, 0}, (Vector3) {5.6f, 5.5f, 5.6f});
+    probe.interior = true;
+    probe.blend = 0.05f; // Less than the thickness of the walls, to not light them from the outside
+    probe.bounces = 3;
 
     // --- Settings, the effects start from their defaults ---
 
@@ -136,7 +137,7 @@ int main(void)
                 if (lightOn) R3D_PushLightEx(light, lightShadow, true);
 
                 // The probe is captured once, then only when asked
-                if (probeOn) R3D_PushProbe(probe, recapture);
+                if (probeOn) R3D_PushProbe(probe, recapture ? R3D_PROBE_UPDATE_FULL : R3D_PROBE_UPDATE_NONE);
                 recapture = false;
 
                 // Box
@@ -162,6 +163,8 @@ int main(void)
                 UI_Slider("Floor metalness", &floorMetalness, 0.0f, 1.0f);
                 UI_Section("Probe");
                 UI_Toggle("Light probe", &probeOn);
+                // Each bounce is a new capture, lit by the previous one
+                recapture |= UI_SliderInt("Bounces", &probe.bounces, 1, 6);
                 // Changes to the light or materials are not seen by the probe until recaptured
                 if (GuiButton(UI_NextRow(UI_ROW), "Recapture")) recapture = true;
                 UI_Section("Screen space");

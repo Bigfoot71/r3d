@@ -8,7 +8,7 @@
 
 #version 330 core
 
-#include <ubo/fx.glsl>
+#include <ubo/env.glsl>
 
 noperspective in vec2 vTexCoord;
 uniform sampler2D uDepthTex;

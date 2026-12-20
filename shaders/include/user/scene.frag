@@ -54,7 +54,7 @@ vec4 SampleAlbedo(vec2 texCoord)
 vec3 SampleEmission(vec2 texCoord)
 {
     vec3 emission = vec3(0.0);
-#if !defined(UNLIT) && !defined(PROBE_UNLIT) && !defined(DEPTH) && !defined(DEPTH_CUBE)
+#if !defined(UNLIT) && !defined(DEPTH) && !defined(DEPTH_CUBE)
     emission = vEmission * texture(uEmissionMap, texCoord).rgb;
 #endif
     return emission;
@@ -63,7 +63,7 @@ vec3 SampleEmission(vec2 texCoord)
 vec3 SampleNormal(vec2 texCoord)
 {
     vec3 normal = vec3(0.0);
-#if !defined(UNLIT) && !defined(PROBE_UNLIT) && !defined(DEPTH) && !defined(DEPTH_CUBE)
+#if !defined(UNLIT) && !defined(DEPTH) && !defined(DEPTH_CUBE)
     normal = texture(uNormalMap, texCoord).rgb;
 #endif
     return normal;
@@ -72,7 +72,7 @@ vec3 SampleNormal(vec2 texCoord)
 vec4 SampleOrm(vec2 texCoord)
 {
     vec4 ORM = vec4(0.0);
-#if !defined(UNLIT) && !defined(PROBE_UNLIT) && !defined(DEPTH) && !defined(DEPTH_CUBE)
+#if !defined(UNLIT) && !defined(DEPTH) && !defined(DEPTH_CUBE)
     ORM = texture(uOrmMap, texCoord);
     ORM.x *= uOcclusion;
     ORM.y *= uRoughness;
@@ -88,7 +88,7 @@ void FetchMaterial(vec2 texCoord)
     ALBEDO = color.rgb;
     ALPHA = color.a;
 
-#if !defined(UNLIT) && !defined(PROBE_UNLIT) && !defined(DEPTH) && !defined(DEPTH_CUBE)
+#if !defined(UNLIT) && !defined(DEPTH) && !defined(DEPTH_CUBE)
     EMISSION   = vEmission * texture(uEmissionMap, texCoord).rgb;
     NORMAL_MAP = texture(uNormalMap, texCoord).rgb;
     vec3 ORM   = texture(uOrmMap, texCoord).rgb;
@@ -129,7 +129,7 @@ void SceneFragment(vec2 texCoord, mat3 tbn, float alphaCutoff, float cutoffSign)
     ALBEDO = color.rgb;
     ALPHA = color.a;
 
-#if !defined(UNLIT) && !defined(PROBE_UNLIT) && !defined(DEPTH) && !defined(DEPTH_CUBE)
+#if !defined(UNLIT) && !defined(DEPTH) && !defined(DEPTH_CUBE)
     EMISSION   = vEmission * texture(uEmissionMap, texCoord).rgb;
     NORMAL_MAP = texture(uNormalMap, texCoord).rgb;
     vec3 ORM   = texture(uOrmMap, texCoord).rgb;
@@ -138,7 +138,7 @@ void SceneFragment(vec2 texCoord, mat3 tbn, float alphaCutoff, float cutoffSign)
     METALNESS  = uMetalness * ORM.z;
     SPECULAR   = uSpecular;
 
-#endif // !R3D_NO_AUTO_FETCH && !UNLIT && !PROBE_UNLIT && !DEPTH && !DEPTH_CUBE
+#endif // !R3D_NO_AUTO_FETCH && !UNLIT && !DEPTH && !DEPTH_CUBE
 #endif // !R3D_NO_AUTO_FETCH
 
     /* --- Fill constants --- */

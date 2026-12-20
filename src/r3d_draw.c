@@ -31,7 +31,8 @@
 #include "./modules/r3d_shader.h"
 #include "./modules/r3d_render.h"
 #include "./modules/r3d_light.h"
-#include "./modules/r3d_env.h"
+#include "./modules/r3d_probe.h"
+#include "./modules/r3d_ibl.h"
 
 // ========================================
 // HELPER MACROS
@@ -74,23 +75,22 @@ static void push_group(r3d_render_group_t* group);
 static void upload_light_block(void);
 static void upload_light_block_list(int listId, bool shadows);
 static void upload_frame_block(void);
-static void upload_view_block(void);
+static void upload_view_block(const r3d_core_view_t* view);
 static void upload_temporal_block(void);
 static void upload_env_block(void);
-static void upload_fx_block(void);
+static void upload_probe_block(const r3d_core_view_t* view, const r3d_probe_job_t* capture);
 
 static void raster_depth(const r3d_render_call_t* call, const Matrix* viewProj, const r3d_light_shadow_job_t* shadowJob);
 static void raster_depth_cube(const r3d_render_call_t* call, const Matrix* viewProj, const r3d_light_shadow_job_t* shadowJob);
-static void raster_probe_forward(const r3d_render_call_t* call, const r3d_env_probe_job_t* job, int face, bool opaque);
-static void raster_probe_unlit(const r3d_render_call_t* call, const r3d_env_probe_job_t* job, int face, bool opaque);
 static void raster_geometry(const r3d_render_call_t* call);
 static void raster_geometry_motion(const r3d_render_call_t* call);
 static void raster_decal(const r3d_render_call_t* call);
-static void raster_forward(const r3d_render_call_t* call);
+static void raster_forward(const r3d_render_call_t* call, bool opaque);
 static void raster_unlit(const r3d_render_call_t* call, bool opaque);
 
 static void pass_scene_shadows(void);
 static void pass_scene_probes(void);
+static void pass_probe_face(const r3d_probe_job_t* job, int face);
 static void pass_scene_geometry(void);
 static void pass_scene_decals(void);
 
@@ -108,6 +108,7 @@ static void pass_deferred_volumetric_fog(r3d_target_t sceneTarget);
 
 static void pass_scene_forward(r3d_target_t sceneTarget);
 static void pass_scene_background(r3d_target_t sceneTarget);
+static void draw_background(const r3d_core_view_t* view);
 
 static r3d_target_t pass_post_setup(r3d_target_t sceneTarget);
 static r3d_target_t pass_post_dof(r3d_target_t sceneTarget);
@@ -256,8 +257,8 @@ void R3D_BeginPro(R3D_Viewport* viewport, R3D_Camera camera, RenderTexture targe
 
     update_view_state(camera, outputRect);
 
-    r3d_env_probe_clear();
     r3d_render_clear();
+    r3d_probe_clear();
     r3d_light_clear();
 }
 
@@ -289,24 +290,26 @@ void R3D_End(void)
     bool motion = R3D.viewport->temporal.motion;
 
     upload_frame_block();
-    upload_view_block();
+    upload_view_block(&R3D.viewState);
     upload_env_block();
-    upload_fx_block();
 
     // Screen shaders reference the block even without motion
     if (motion) upload_temporal_block();
     else r3d_shader_bind_uniform_block(R3D_SHADER_BLOCK_TEMPORAL);
 
-    /* --- Upload the lights and their lists, for the view then for each probe face --- */
+    /* --- Upload the lights and their lists, for the view then for each face captured by a probe --- */
 
     r3d_light_upload();
     r3d_cluster_build();
 
-    R3D_ENV_FOR_EACH_PROBE_JOB(job)
+    int jobCount = 0;
+    r3d_probe_job_t* jobs = r3d_probe_jobs(&jobCount);
+
+    for (int i = 0; i < jobCount; i++)
     {
-        for (int iFace = 0; iFace < 6; iFace++)
+        for (int face = jobs[i].firstFace; face < jobs[i].endFace; face++)
         {
-            r3d_cluster_add_list(&job->frustum[iFace]);
+            jobs[i].lightLists[face] = r3d_cluster_add_list(&jobs[i].views[face].frustum);
         }
     }
 
@@ -327,20 +330,22 @@ void R3D_End(void)
     r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_SPOT, r3d_light_shadow_map(R3D_LIGHT_SPOT));
     r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_OMNI, r3d_light_shadow_map(R3D_LIGHT_OMNI));
 
-    /* --- Update all visible environment probes and render their cubemaps --- */
+    /* --- Update the probes, then select the ones lighting the view --- */
 
-    if (r3d_env_has_any_probes() || env->ambient.map.flags != 0)
+    if (r3d_probe_any() || env->ambient.map.flags != 0)
     {
-        r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_IBL_IRRADIANCE, r3d_env_irradiance_get());
-        r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_IBL_PREFILTER, r3d_env_prefilter_get());
+        r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_IBL_IRRADIANCE, r3d_ibl_texture(R3D_IBL_MAP_IRRADIANCE));
+        r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_IBL_PREFILTER, r3d_ibl_texture(R3D_IBL_MAP_PREFILTER));
         r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_IBL_BRDF_LUT, r3d_texture_get(R3D_TEXTURE_BRDF_LUT));
-
-        if (r3d_env_has_any_probe_jobs())
-        {
-            pass_scene_probes();
-        }
     }
 
+    if (jobCount > 0)
+    {
+        pass_scene_probes();
+        upload_view_block(&R3D.viewState);
+    }
+
+    upload_probe_block(&R3D.viewState, NULL);
     upload_light_block();
 
     /* --- Cull and sort the draw calls of the view --- */
@@ -510,9 +515,15 @@ void R3D_PushLightEx(R3D_Light light, R3D_ShadowMap map, bool updateShadow)
     r3d_light_push(&light, &map, updateShadow);
 }
 
-void R3D_PushProbe(R3D_Probe probe, bool updateProbe)
+void R3D_PushProbe(R3D_Probe probe, R3D_ProbeUpdate update)
 {
-    r3d_env_push_probe(&probe, updateProbe);
+    if (!r3d_probe_is_valid(probe.handle))
+    {
+        R3D_TRACELOG(LOG_WARNING, "Invalid probe pushed (handle: %u)", probe.handle);
+        return;
+    }
+
+    r3d_probe_push(&probe, update);
 }
 
 void R3D_SetMotionKey(uint64_t key)
@@ -988,22 +999,22 @@ void upload_frame_block(void)
     r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_FRAME, &frame, false);
 }
 
-void upload_view_block(void)
+void upload_view_block(const r3d_core_view_t* view)
 {
-    r3d_shader_block_view_t view = {
-        .position = R3D.viewState.camera.position,
-        .view     = MatrixTranspose(R3D.viewState.view),
-        .invView  = MatrixTranspose(R3D.viewState.invView),
-        .proj     = MatrixTranspose(R3D.viewState.proj),
-        .invProj  = MatrixTranspose(R3D.viewState.invProj),
-        .viewProj = MatrixTranspose(R3D.viewState.viewProj),
-        .projMode = R3D.viewState.camera.projection,
-        .aspect   = (float)R3D.viewState.aspect,
-        .near     = (float)R3D.viewState.camera.nearPlane,
-        .far      = (float)R3D.viewState.camera.farPlane,
+    r3d_shader_block_view_t block = {
+        .position = view->camera.position,
+        .view     = MatrixTranspose(view->view),
+        .invView  = MatrixTranspose(view->invView),
+        .proj     = MatrixTranspose(view->proj),
+        .invProj  = MatrixTranspose(view->invProj),
+        .viewProj = MatrixTranspose(view->viewProj),
+        .projMode = view->camera.projection,
+        .aspect   = (float)view->aspect,
+        .near     = (float)view->camera.nearPlane,
+        .far      = (float)view->camera.farPlane,
     };
 
-    r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_VIEW, &view, false);
+    r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_VIEW, &block, true);
 }
 
 void upload_temporal_block(void)
@@ -1022,62 +1033,15 @@ void upload_temporal_block(void)
 
 void upload_env_block(void)
 {
-    R3D_STACK_SCOPE(&R3D.stack, sizeof(r3d_shader_block_env_t))
-    {
-        const R3D_EnvBackground* background = &R3D.viewport->environment.background;
-        const R3D_EnvAmbient* ambient = &R3D.viewport->environment.ambient;
-
-        r3d_shader_block_env_t* env = r3d_stack_alloc(&R3D.stack, sizeof(r3d_shader_block_env_t));
-
-        int iIlluminationProbe = 0;
-        R3D_ENV_FOR_EACH_ILLUMINATION_PROBE(probe)
-        {
-            env->uIlluminationProbes[iIlluminationProbe] = (r3d_shader_block_env_probe_t) {
-                .position = probe->position,
-                .falloff  = probe->falloff,
-                .range    = probe->range,
-                .layer    = (int)probe->handle - 1,
-            };
-            if (++iIlluminationProbe >= R3D_HINT(R3D_HINT_PROBE_ILLUMINATION_MAX_ACTIVE))
-            {
-                break;
-            }
-        }
-
-        int iReflectionProbe = 0;
-        R3D_ENV_FOR_EACH_REFLECTION_PROBE(probe)
-        {
-            env->uReflectionProbes[iReflectionProbe] = (r3d_shader_block_env_probe_t) {
-                .position = probe->position,
-                .falloff  = probe->falloff,
-                .range    = probe->range,
-                .layer    = (int)probe->handle - 1,
-            };
-            if (++iReflectionProbe >= R3D_HINT(R3D_HINT_PROBE_REFLECTION_MAX_ACTIVE))
-            {
-                break;
-            }
-        }
-
-        env->uAmbient.rotation   = background->rotation;
-        env->uAmbient.color      = r3d_color_srgb_to_linear_vec4(ambient->color);
-        env->uAmbient.energy     = ambient->energy;
-        env->uAmbient.irradiance = (int)ambient->map.irradiance - 1;
-        env->uAmbient.prefilter  = (int)ambient->map.prefilter - 1;
-
-        env->uNumIlluminationProbes = iIlluminationProbe;
-        env->uNumReflectionProbes   = iReflectionProbe;
-        env->uNumPrefilterLevels    = r3d_get_mip_levels_1d(R3D_HINT(R3D_HINT_IBL_PREFILTER_SIZE));
-
-        r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_ENV, env, false);
-    }
-}
-
-void upload_fx_block(void)
-{
     const R3D_Environment* env = &R3D.viewport->environment;
 
-    r3d_shader_block_fx_t block = {0};
+    r3d_shader_block_env_t block = {0};
+
+    block.uAmbient.rotation   = env->background.rotation;
+    block.uAmbient.color      = r3d_color_srgb_to_linear_vec4(env->ambient.color);
+    block.uAmbient.energy     = env->ambient.energy;
+    block.uAmbient.irradiance = (int)env->ambient.map.irradiance - 1;
+    block.uAmbient.prefilter  = (int)env->ambient.map.prefilter - 1;
 
     if (env->ssao.enabled)
     {
@@ -1163,7 +1127,49 @@ void upload_fx_block(void)
     block.uBcs.contrast   = env->colorGrading.contrast;
     block.uBcs.saturation = env->colorGrading.saturation;
 
-    r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_FX, &block, false);
+    r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_ENV, &block, false);
+}
+
+/* 'capture' is the job rendering the view, NULL for the camera */
+void upload_probe_block(const r3d_core_view_t* view, const r3d_probe_job_t* capture)
+{
+    // Faces of a capture share the same block, so it takes all the probes
+    uint32_t excluded = (capture != NULL && !capture->seesItself) ? capture->handle : 0;
+    const R3D_Frustum* frustum = (capture != NULL) ? NULL : &view->frustum;
+
+    int probeCount = 0;
+    const r3d_probe_entry_t* entries = r3d_probe_select(frustum, view->camera.position, excluded, &probeCount);
+
+    R3D_STACK_SCOPE(&R3D.stack, sizeof(r3d_shader_block_probe_t))
+    {
+        r3d_shader_block_probe_t* block = r3d_stack_alloc(&R3D.stack, sizeof(r3d_shader_block_probe_t));
+
+        for (int i = 0; i < probeCount; i++)
+        {
+            const R3D_Probe* probe = &entries[i].probe;
+            Quaternion inv = QuaternionInvert(probe->rotation);
+
+            block->uProbes[i] = (r3d_shader_probe_t) {
+                .invRotation     = {inv.x, inv.y, inv.z, inv.w},
+                .center          = probe->position,
+                .blend           = R3D_MAX(probe->blend, 1e-4f),
+                .halfSize        = Vector3Scale(probe->size, 0.5f),
+                .energy          = (capture == NULL) ? probe->energy : 1.0f, //< Bounces could diverge
+                .capturePosition = entries[i].capturePosition,
+                .boxProjection   = probe->boxProjection,
+                .irradiance      = (int)entries[i].map.irradiance - 1,
+                .prefilter       = (int)entries[i].map.prefilter - 1,
+            };
+        }
+
+        block->uNumProbes          = probeCount;
+        block->uNumPrefilterLevels = r3d_ibl_levels(R3D_IBL_MAP_PREFILTER);
+        block->uUseAmbientMap      = (capture == NULL || !capture->interior);
+
+        // Without probes only the header is uploaded
+        size_t size = offsetof(r3d_shader_block_probe_t, uProbes) + probeCount * sizeof(r3d_shader_probe_t);
+        r3d_shader_set_uniform_block_begin(R3D_SHADER_BLOCK_PROBE, block, size, true);
+    }
 }
 
 void raster_depth(const r3d_render_call_t* call, const Matrix* viewProj, const r3d_light_shadow_job_t* shadowJob)
@@ -1294,166 +1300,6 @@ void raster_depth_cube(const r3d_render_call_t* call, const Matrix* viewProj, co
     /* --- Rendering the object corresponding to the draw call --- */
 
     R3D_SHADER_SET_INT_SELECT(scene.depthCube, shader, uInstancing, r3d_render_has_instances(group));
-    r3d_render_draw(call);
-}
-
-void raster_probe_forward(const r3d_render_call_t* call, const r3d_env_probe_job_t* job, int face, bool opaque)
-{
-    R3D_ASSERT(call->type == R3D_RENDER_CALL_MESH); //< Paranoid assert, should be fine
-
-    const r3d_render_group_t* group = r3d_render_get_group(call);
-    const R3D_Material* material = &call->mesh.material;
-
-    /* --- Use shader --- */
-
-    R3D_SurfaceShader* shader = call->mesh.material.shader;
-    if (!R3D_SHADER_USE_SELECT(scene.probeForward, shader)) return;
-
-    /* --- Set probe related data --- */
-
-    R3D_SHADER_SET_VEC3_SELECT(scene.probeForward, shader, uViewPosition, job->position);
-    R3D_SHADER_SET_INT_SELECT(scene.probeForward, shader, uProbeInterior, job->interior);
-
-    /* --- Send matrices --- */
-
-    Matrix matNormal = r3d_matrix_normal(&group->transform);
-
-    R3D_SHADER_SET_MAT4_SELECT(scene.probeForward, shader, uMatModel, group->transform);
-    R3D_SHADER_SET_MAT4_SELECT(scene.probeForward, shader, uMatNormal, matNormal);
-    R3D_SHADER_SET_MAT4_SELECT(scene.probeForward, shader, uMatView, job->view[face]);
-    R3D_SHADER_SET_MAT4_SELECT(scene.probeForward, shader, uMatInvView, job->invView[face]);
-    R3D_SHADER_SET_MAT4_SELECT(scene.probeForward, shader, uMatViewProj, job->viewProj[face]);
-
-    /* --- Send skinning related data --- */
-
-    if (group->skinTexture > 0)
-    {
-        R3D_SHADER_BIND_SAMPLER_SELECT(scene.probeForward, shader, uBoneMatricesTex, group->skinTexture);
-        R3D_SHADER_SET_INT_SELECT(scene.probeForward, shader, uSkinning, true);
-    }
-    else
-    {
-        R3D_SHADER_SET_INT_SELECT(scene.probeForward, shader, uSkinning, false);
-    }
-
-    /* --- Send billboard related data --- */
-
-    R3D_SHADER_SET_INT_SELECT(scene.probeForward, shader, uBillboard, material->billboardMode);
-
-    /* --- Set factor material maps --- */
-
-    bool hybrid = (material->transparencyMode == R3D_TRANSPARENCY_HYBRID);
-    float cutoffSign = opaque ? 1.0f : (hybrid ? -1.0f : 0.0f);
-
-    R3D_SHADER_SET_FLOAT_SELECT(scene.probeForward, shader, uEmissionEnergy, material->emission.energy);
-    R3D_SHADER_SET_FLOAT_SELECT(scene.probeForward, shader, uAlphaCutoff, material->alphaCutoff);
-    R3D_SHADER_SET_FLOAT_SELECT(scene.probeForward, shader, uCutoffSign, cutoffSign);
-    R3D_SHADER_SET_FLOAT_SELECT(scene.probeForward, shader, uNormalScale, material->normal.scale);
-    R3D_SHADER_SET_FLOAT_SELECT(scene.probeForward, shader, uOcclusion, Clamp(material->orm.occlusion, 0.0f, 1.0f));
-    R3D_SHADER_SET_FLOAT_SELECT(scene.probeForward, shader, uRoughness, Clamp(material->orm.roughness, 0.0f, 1.0f));
-    R3D_SHADER_SET_FLOAT_SELECT(scene.probeForward, shader, uMetalness, Clamp(material->orm.metalness, 0.0f, 1.0f));
-    R3D_SHADER_SET_FLOAT_SELECT(scene.probeForward, shader, uSpecular, Clamp(material->orm.specular, 0.0f, 1.0f));
-
-    /* --- Set texcoord offset/scale --- */
-
-    R3D_SHADER_SET_VEC2_SELECT(scene.probeForward, shader, uTexCoordOffset, material->uvOffset);
-    R3D_SHADER_SET_VEC2_SELECT(scene.probeForward, shader, uTexCoordScale, material->uvScale);
-
-    /* --- Set color material maps --- */
-
-    R3D_SHADER_SET_COL4_SELECT(scene.probeForward, shader, uAlbedoColor, material->albedo.color);
-    R3D_SHADER_SET_COL3_SELECT(scene.probeForward, shader, uEmissionColor, material->emission.color);
-
-    /* --- Bind active texture maps --- */
-
-    R3D_SHADER_BIND_SAMPLER_SELECT(scene.probeForward, shader, uAlbedoMap, R3D_TEXTURE_SELECT(material->albedo.texture.id, WHITE));
-    R3D_SHADER_BIND_SAMPLER_SELECT(scene.probeForward, shader, uNormalMap, R3D_TEXTURE_SELECT(material->normal.texture.id, NORMAL));
-    R3D_SHADER_BIND_SAMPLER_SELECT(scene.probeForward, shader, uEmissionMap, R3D_TEXTURE_SELECT(material->emission.texture.id, WHITE));
-    R3D_SHADER_BIND_SAMPLER_SELECT(scene.probeForward, shader, uOrmMap, R3D_TEXTURE_SELECT(material->orm.texture.id, WHITE));
-
-    /* --- Pipeline state --- */
-
-    r3d_pipeline_apply(&(r3d_pipeline_t) {
-        .depth = r3d_pipeline_depth(material->depth, true),
-        .stencil = r3d_pipeline_stencil(material->stencil),
-        .blend = r3d_pipeline_blend(material->blendMode),
-        .cull = r3d_pipeline_cull(material->cullMode),
-    });
-
-    /* --- Rendering the object corresponding to the draw call --- */
-
-    R3D_SHADER_SET_INT_SELECT(scene.probeForward, shader, uInstancing, r3d_render_has_instances(group));
-    r3d_render_draw(call);
-}
-
-void raster_probe_unlit(const r3d_render_call_t* call, const r3d_env_probe_job_t* job, int face, bool opaque)
-{
-    R3D_ASSERT(call->type == R3D_RENDER_CALL_MESH); //< Paranoid assert, should be fine
-
-    const r3d_render_group_t* group = r3d_render_get_group(call);
-    const R3D_Material* material = &call->mesh.material;
-
-    /* --- Use shader --- */
-
-    R3D_SurfaceShader* shader = call->mesh.material.shader;
-    if (!R3D_SHADER_USE_SELECT(scene.probeUnlit, shader)) return;
-
-    /* --- Send matrices --- */
-
-    Matrix matNormal = r3d_matrix_normal(&group->transform);
-
-    R3D_SHADER_SET_MAT4_SELECT(scene.probeUnlit, shader, uMatModel, group->transform);
-    R3D_SHADER_SET_MAT4_SELECT(scene.probeUnlit, shader, uMatNormal, matNormal);
-    R3D_SHADER_SET_MAT4_SELECT(scene.probeUnlit, shader, uMatView, job->view[face]);
-    R3D_SHADER_SET_MAT4_SELECT(scene.probeUnlit, shader, uMatInvView, job->invView[face]);
-    R3D_SHADER_SET_MAT4_SELECT(scene.probeUnlit, shader, uMatViewProj, job->viewProj[face]);
-
-    /* --- Send skinning related data --- */
-
-    if (group->skinTexture > 0)
-    {
-        R3D_SHADER_BIND_SAMPLER_SELECT(scene.probeUnlit, shader, uBoneMatricesTex, group->skinTexture);
-        R3D_SHADER_SET_INT_SELECT(scene.probeUnlit, shader, uSkinning, true);
-    }
-    else
-    {
-        R3D_SHADER_SET_INT_SELECT(scene.probeUnlit, shader, uSkinning, false);
-    }
-
-    /* --- Send billboard related data --- */
-
-    R3D_SHADER_SET_INT_SELECT(scene.probeUnlit, shader, uBillboard, material->billboardMode);
-
-    /* --- Set texcoord offset/scale --- */
-
-    R3D_SHADER_SET_VEC2_SELECT(scene.probeUnlit, shader, uTexCoordOffset, material->uvOffset);
-    R3D_SHADER_SET_VEC2_SELECT(scene.probeUnlit, shader, uTexCoordScale, material->uvScale);
-
-    /* --- Set color material maps --- */
-
-    bool hybrid = (material->transparencyMode == R3D_TRANSPARENCY_HYBRID);
-    float cutoffSign = opaque ? 1.0f : (hybrid ? -1.0f : 0.0f);
-
-    R3D_SHADER_SET_COL4_SELECT(scene.probeUnlit, shader, uAlbedoColor, material->albedo.color);
-    R3D_SHADER_SET_FLOAT_SELECT(scene.probeUnlit, shader, uAlphaCutoff, material->alphaCutoff);
-    R3D_SHADER_SET_FLOAT_SELECT(scene.probeUnlit, shader, uCutoffSign, cutoffSign);
-
-    /* --- Bind active texture maps --- */
-
-    R3D_SHADER_BIND_SAMPLER_SELECT(scene.probeUnlit, shader, uAlbedoMap, R3D_TEXTURE_SELECT(material->albedo.texture.id, WHITE));
-
-    /* --- Pipeline state --- */
-
-    r3d_pipeline_apply(&(r3d_pipeline_t) {
-        .depth = r3d_pipeline_depth(material->depth, true),
-        .stencil = r3d_pipeline_stencil(material->stencil),
-        .blend = r3d_pipeline_blend(material->blendMode),
-        .cull = r3d_pipeline_cull(material->cullMode),
-    });
-
-    /* --- Rendering the object corresponding to the draw call --- */
-
-    R3D_SHADER_SET_INT_SELECT(scene.probeUnlit, shader, uInstancing, r3d_render_has_instances(group));
     r3d_render_draw(call);
 }
 
@@ -1627,7 +1473,7 @@ void raster_decal(const r3d_render_call_t* call)
     r3d_render_draw(call);
 }
 
-void raster_forward(const r3d_render_call_t* call)
+void raster_forward(const r3d_render_call_t* call, bool opaque)
 {
     R3D_ASSERT(call->type == R3D_RENDER_CALL_MESH); //< Paranoid assert, should be fine
 
@@ -1638,11 +1484,6 @@ void raster_forward(const r3d_render_call_t* call)
 
     R3D_SurfaceShader* shader = call->mesh.material.shader;
     if (!R3D_SHADER_USE_SELECT(scene.forward, shader)) return;
-
-    /* --- Set view related data --- */
-
-    // NOTE: We don't use the UBO view position because this shader is reused by probes with their own view position
-    R3D_SHADER_SET_VEC3_SELECT(scene.forward, shader, uViewPosition, R3D.viewState.camera.position);
 
     /* --- Send matrices --- */
 
@@ -1669,9 +1510,12 @@ void raster_forward(const r3d_render_call_t* call)
 
     /* --- Set factor material maps --- */
 
+    bool hybrid = (material->transparencyMode == R3D_TRANSPARENCY_HYBRID);
+    float cutoffSign = opaque ? 1.0f : (hybrid ? -1.0f : 0.0f);
+
     R3D_SHADER_SET_FLOAT_SELECT(scene.forward, shader, uEmissionEnergy, material->emission.energy);
     R3D_SHADER_SET_FLOAT_SELECT(scene.forward, shader, uAlphaCutoff, material->alphaCutoff);
-    R3D_SHADER_SET_FLOAT_SELECT(scene.forward, shader, uCutoffSign, (material->transparencyMode == R3D_TRANSPARENCY_HYBRID) ? -1.0f : 0.0f);
+    R3D_SHADER_SET_FLOAT_SELECT(scene.forward, shader, uCutoffSign, cutoffSign);
     R3D_SHADER_SET_FLOAT_SELECT(scene.forward, shader, uNormalScale, material->normal.scale);
     R3D_SHADER_SET_FLOAT_SELECT(scene.forward, shader, uOcclusion, Clamp(material->orm.occlusion, 0.0f, 1.0f));
     R3D_SHADER_SET_FLOAT_SELECT(scene.forward, shader, uRoughness, Clamp(material->orm.roughness, 0.0f, 1.0f));
@@ -1698,7 +1542,7 @@ void raster_forward(const r3d_render_call_t* call)
     /* --- Pipeline state --- */
 
     r3d_pipeline_apply(&(r3d_pipeline_t) {
-        .depth = r3d_pipeline_depth(material->depth, false),
+        .depth = r3d_pipeline_depth(material->depth, opaque),
         .stencil = r3d_pipeline_stencil(material->stencil),
         .blend = r3d_pipeline_blend(material->blendMode),
         .cull = r3d_pipeline_cull(material->cullMode),
@@ -1805,103 +1649,81 @@ void pass_scene_shadows(void)
 
 void pass_scene_probes(void)
 {
-    #define RASTER_PROBE(opaque)                                    \
-    do {                                                            \
-        if (!call->mesh.material.unlit)                             \
-        {                                                           \
-            raster_probe_forward(call, job, iFace, (opaque));       \
-        }                                                           \
-        else                                                        \
-        {                                                           \
-            raster_probe_unlit(call, job, iFace, (opaque));         \
-        }                                                           \
-    } while(0)
+    int jobCount = 0;
+    const r3d_probe_job_t* jobs = r3d_probe_jobs(&jobCount);
 
-    const R3D_EnvBackground* bg = &R3D.viewport->environment.background;
+    int passCount = 0;
+    for (int i = 0; i < jobCount; i++) passCount = R3D_MAX(passCount, jobs[i].passCount);
+
+    // All the probes go through a bounce before the next one, so that they light each other
+    for (int pass = 0; pass < passCount; pass++)
+    {
+        for (int i = 0; i < jobCount; i++)
+        {
+            const r3d_probe_job_t* job = &jobs[i];
+            if (pass >= job->passCount) continue;
+
+            if (job->firstFace < job->endFace)
+            {
+                const r3d_core_view_t* view = &job->views[job->firstFace];
+                upload_probe_block(view, job);
+                r3d_render_sort(view->camera.position);
+            }
+
+            for (int face = job->firstFace; face < job->endFace; face++)
+            {
+                pass_probe_face(job, face);
+            }
+
+            if (job->finish)
+            {
+                GLuint cubemap = r3d_ibl_capture_resolve(r3d_probe_job_capture(job));
+                r3d_pass_prepare_ambient_map(r3d_probe_job_maps(job), cubemap, r3d_ibl_capture_size());
+            }
+
+            r3d_probe_job_end(job);
+        }
+    }
+}
+
+void pass_probe_face(const r3d_probe_job_t* job, int face)
+{
+    const r3d_core_view_t* view = &job->views[face];
     const R3D_EnvFog* fog = &R3D.viewport->environment.fog;
 
-    int lightList = 0; // Lists were added in the same order, see R3D_End()
+    upload_view_block(view);
+    upload_light_block_list(job->lightLists[face], job->shadows);
 
-    R3D_ENV_FOR_EACH_PROBE_JOB(job)
+    r3d_render_cull(&view->frustum);
+    r3d_ibl_capture_bind_fbo(r3d_probe_job_capture(job), face);
+
+    R3D_RENDER_FOR_EACH(call, R3D_RENDER_LIST_OPAQUE)
     {
-        for (int iFace = 0; iFace < 6; iFace++)
-        {
-            upload_light_block_list(lightList++, job->shadows);
-
-            // Render scene
-            r3d_render_cull(&job->frustum[iFace]);
-            r3d_env_probe_capture_bind_fbo(job->probeType, iFace);
-
-            R3D_RENDER_FOR_EACH(call, R3D_RENDER_LIST_OPAQUE)
-            {
-                RASTER_PROBE(true);
-            }
-
-            R3D_RENDER_FOR_EACH(call, R3D_RENDER_LIST_BLEND)
-            {
-                RASTER_PROBE(false);
-            }
-
-            // Render background
-            r3d_pipeline_apply(&(r3d_pipeline_t) {.depth.func = GL_LEQUAL});
-
-            if (bg->sky.texture != 0)
-            {
-                R3D_SHADER_USE(scene.skybox);
-                float lod = (float)r3d_get_mip_levels_1d(bg->sky.size);
-                R3D_SHADER_BIND_SAMPLER(scene.skybox, uSkyMap, bg->sky.texture);
-                R3D_SHADER_SET_FLOAT(scene.skybox, uEnergy, bg->energy);
-                R3D_SHADER_SET_FLOAT(scene.skybox, uLod, bg->skyBlur * lod);
-                R3D_SHADER_SET_VEC4(scene.skybox, uRotation, bg->rotation);
-                R3D_SHADER_SET_MAT4(scene.skybox, uMatInvView, job->invView[iFace]);
-                R3D_SHADER_SET_MAT4(scene.skybox, uMatInvProj, job->invProj);
-            }
-            else
-            {
-                Vector3 bgColor = r3d_color_srgb_to_linear_vec3(bg->color);
-                bgColor = Vector3Scale(bgColor, bg->energy);
-                if (fog->mode != R3D_FOG_DISABLED)
-                {
-                    Vector3 fogColor = r3d_color_srgb_to_linear_vec3(fog->color);
-                    bgColor = Vector3Lerp(bgColor, fogColor, fog->skyAffect);
-                }
-                R3D_SHADER_USE(scene.background);
-                R3D_SHADER_SET_VEC4(scene.background, uColor, (Vector4) {bgColor.x, bgColor.y, bgColor.z, 1.0f});
-            }
-
-            R3D_GEOMETRY_SCREEN();
-        }
-
-        // Generate irradiance/prefilter map
-
-        switch (job->probeType)
-        {
-        case R3D_PROBE_ILLUMINATION:
-            {
-                r3d_env_probe_capture_gen_mipmaps(job->probeType);
-                GLuint captureTex = r3d_env_probe_capture_get(job->probeType);
-                int captureSize   = r3d_env_probe_capture_size(job->probeType);
-                r3d_pass_prepare_irradiance(job->layer, captureTex, captureSize);
-            }
-            break;
-
-        case R3D_PROBE_REFLECTION:
-            {
-                r3d_env_probe_capture_gen_mipmaps(job->probeType);
-                GLuint captureTex = r3d_env_probe_capture_get(job->probeType);
-                int captureSize   = r3d_env_probe_capture_size(job->probeType);
-                r3d_pass_prepare_prefilter(job->layer, captureTex, captureSize);
-            }
-            break;
-
-        default:
-            R3D_ASSERT(false);
-            break;
-        }
-
+        if (!IS_MESH_VISIBLE(call->mesh.instance, view->camera.cullMask)) continue;
+        if (call->mesh.material.unlit) raster_unlit(call, true);
+        else raster_forward(call, true);
     }
 
-    #undef RASTER_PROBE
+    if (!job->interior)
+    {
+        draw_background(view);
+
+        if (fog->mode != R3D_FOG_DISABLED)
+        {
+            Vector3 color = r3d_color_srgb_to_linear_vec3(fog->color);
+            r3d_pipeline_apply(&(r3d_pipeline_t) {.depth.func = GL_LEQUAL, .blend = R3D_BLEND_MIX});
+            R3D_SHADER_USE(scene.background);
+            R3D_SHADER_SET_VEC4(scene.background, uColor, (Vector4) {color.x, color.y, color.z, fog->skyAffect});
+            R3D_GEOMETRY_SCREEN();
+        }
+    }
+
+    R3D_RENDER_FOR_EACH(call, R3D_RENDER_LIST_BLEND)
+    {
+        if (!IS_MESH_VISIBLE(call->mesh.instance, view->camera.cullMask)) continue;
+        if (call->mesh.material.unlit) raster_unlit(call, false);
+        else raster_forward(call, false);
+    }
 }
 
 void pass_scene_geometry(void)
@@ -2394,7 +2216,7 @@ void pass_scene_forward(r3d_target_t sceneTarget)
 
         if (!call->mesh.material.unlit)
         {
-            raster_forward(call);
+            raster_forward(call, false);
         }
         else
         {
@@ -2407,6 +2229,12 @@ void pass_scene_background(r3d_target_t sceneTarget)
 {
     BIND_TARGETS(.color = {R3D_ATTACH_LOAD(sceneTarget, 0)}, .depth = R3D_ATTACH_LOAD(R3D_TARGET_DEPTH_STENCIL, 0));
 
+    draw_background(&R3D.viewState);
+}
+
+/* Fills the pixels left at the maximum depth */
+void draw_background(const r3d_core_view_t* view)
+{
     r3d_pipeline_apply(&(r3d_pipeline_t) {.depth.func = GL_LEQUAL});
 
     const R3D_EnvBackground* bg = &R3D.viewport->environment.background;
@@ -2419,8 +2247,8 @@ void pass_scene_background(r3d_target_t sceneTarget)
         R3D_SHADER_SET_FLOAT(scene.skybox, uEnergy, bg->energy);
         R3D_SHADER_SET_FLOAT(scene.skybox, uLod, bg->skyBlur * lod);
         R3D_SHADER_SET_VEC4(scene.skybox, uRotation, bg->rotation);
-        R3D_SHADER_SET_MAT4(scene.skybox, uMatInvView, R3D.viewState.invView);
-        R3D_SHADER_SET_MAT4(scene.skybox, uMatInvProj, R3D.viewState.invProj);
+        R3D_SHADER_SET_MAT4(scene.skybox, uMatInvView, view->invView);
+        R3D_SHADER_SET_MAT4(scene.skybox, uMatInvProj, view->invProj);
     }
     else
     {

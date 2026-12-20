@@ -55,8 +55,7 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${R3D_ARCHIVE_OUTPUT_DIRECTORY})
 set(R3D_CONFIG_DEFAULTS
     R3D_MAX_SHADER_CODE_LENGTH              16384
     R3D_MAX_SHADER_SAMPLERS                 4
-    R3D_SHADER_PROBE_ILLUMINATION_UBO_CAP   64
-    R3D_SHADER_PROBE_REFLECTION_UBO_CAP     16
+    R3D_SHADER_PROBE_UBO_CAP                64
     R3D_ENABLE_TRACELOG                     1       #< Log level can be set via raylib
 )
 
@@ -259,11 +258,12 @@ add_library(${PROJECT_NAME}
     "${R3D_ROOT_PATH}/src/modules/r3d_viewport.c"
     "${R3D_ROOT_PATH}/src/modules/r3d_shader.c"
     "${R3D_ROOT_PATH}/src/modules/r3d_pipeline.c"
+    "${R3D_ROOT_PATH}/src/modules/r3d_probe.c"
     "${R3D_ROOT_PATH}/src/modules/r3d_light.c"
     "${R3D_ROOT_PATH}/src/modules/r3d_cluster.c"
     "${R3D_ROOT_PATH}/src/modules/r3d_geometry.c"
     "${R3D_ROOT_PATH}/src/modules/r3d_render.c"
-    "${R3D_ROOT_PATH}/src/modules/r3d_env.c"
+    "${R3D_ROOT_PATH}/src/modules/r3d_ibl.c"
     "${R3D_ROOT_PATH}/src/modules/r3d_temporal.c"
     # Core
     "${R3D_ROOT_PATH}/src/r3d_animation_player.c"

@@ -1,4 +1,4 @@
-/* bloom.glsl -- Bloom helpers using the uniforms defined in 'ubo/fx.glsl'
+/* bloom.glsl -- Bloom helpers using the uniforms defined in 'ubo/env.glsl'
  *
  * Copyright (c) 2025-2026 Le Juez Victor
  *
@@ -6,7 +6,7 @@
  * For conditions of distribution and use, see accompanying LICENSE file.
  */
 
-#include "../ubo/fx.glsl"
+#include "../ubo/env.glsl"
 
 /* Keeps the part of the color above the threshold, with a soft knee */
 vec3 BloomPrefilter(vec3 color)

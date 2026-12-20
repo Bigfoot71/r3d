@@ -238,11 +238,40 @@ static framebuffer_entry_t* get_cached(const r3d_framebuffer_t* fb)
     return slot;
 }
 
+static bool uses_texture(const framebuffer_entry_t* e, GLuint texture)
+{
+    if (e->key.depth.texture == texture) return true;
+    for (int i = 0; i < e->colorCount; i++)
+    {
+        if (e->key.color[i].texture == texture) return true;
+    }
+    return false;
+}
+
 static framebuffer_entry_t* get_scratch(const r3d_framebuffer_t* fb)
 {
-    destroy_entry(&G.scratch);
-    create_fbo(&G.scratch, fb);
-    return &G.scratch;
+    framebuffer_entry_t* e = &G.scratch;
+    framebuffer_key_t key = make_key(fb);
+
+    // Bakes mostly go through the layers and levels of a single texture
+    bool sameTexture = (e->fbo != 0 && e->colorCount == 1 && key.color[1].texture == 0)
+        && (key.depth.texture == 0 && e->key.depth.texture == 0)
+        && (key.color[0].texture == e->key.color[0].texture && key.color[0].target == e->key.color[0].target);
+
+    if (sameTexture)
+    {
+        r3d_framebuffer_bind_external(e->fbo);
+        attach(GL_COLOR_ATTACHMENT0, &fb->color[0]);
+    }
+    else
+    {
+        destroy_entry(e);
+        create_fbo(e, fb);
+    }
+
+    e->key = key;
+
+    return e;
 }
 
 static void apply_load_ops(const framebuffer_entry_t* e, const r3d_framebuffer_t* fb)
@@ -337,16 +366,10 @@ void r3d_framebuffer_forget_texture(GLuint texture)
     for (int i = 0; i < CACHE_SIZE; i++)
     {
         framebuffer_entry_t* e = &G.cache[i];
-        if (e->lastUse == 0) continue;
-
-        bool uses = (e->key.depth.texture == texture);
-        for (int j = 0; j < e->colorCount && !uses; j++)
-        {
-            uses = (e->key.color[j].texture == texture);
-        }
-
-        if (uses) destroy_entry(e);
+        if (e->lastUse != 0 && uses_texture(e, texture)) destroy_entry(e);
     }
+
+    if (G.scratch.fbo != 0 && uses_texture(&G.scratch, texture)) destroy_entry(&G.scratch);
 }
 
 void r3d_framebuffer_save_state(void)

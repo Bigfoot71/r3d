@@ -32,14 +32,11 @@ uniform int uSourceLevelSize;       //< Face size of that level
 // Helper Functions
 // ================================
 
-vec3 FaceDirection(int face, float a, float b)
+/* Adds the texel seen in a direction, weighted by its cosine, accumulated in 'w' */
+void Accumulate(inout vec4 sum, vec3 N, vec3 L, float solidAngle)
 {
-    if (face == 0) return vec3( 1.0,   -b,   -a);
-    if (face == 1) return vec3(-1.0,   -b,    a);
-    if (face == 2) return vec3(   a,  1.0,    b);
-    if (face == 3) return vec3(   a, -1.0,   -b);
-    if (face == 4) return vec3(   a,   -b,  1.0);
-    return vec3(-a, -b, -1.0);
+    float weight = max(dot(N, L), 0.0) * solidAngle;
+    sum += vec4(textureLod(uSourceTex, L, uSourceLevel).rgb, 1.0) * weight;
 }
 
 // ================================
@@ -51,30 +48,25 @@ void main()
     vec3 N = normalize(vPosition);
 
     float texel = 2.0 / float(uSourceLevelSize);
-    vec3 irradiance = vec3(0.0);
-    float weightSum = 0.0;
+    vec4 sum = vec4(0.0);
 
-    for (int face = 0; face < 6; face++)
+    for (int y = 0; y < uSourceLevelSize; y++)
     {
-        for (int y = 0; y < uSourceLevelSize; y++)
+        for (int x = 0; x < uSourceLevelSize; x++)
         {
-            for (int x = 0; x < uSourceLevelSize; x++)
-            {
-                float a = (float(x) + 0.5) * texel - 1.0;
-                float b = (float(y) + 0.5) * texel - 1.0;
+            vec2 p = (vec2(x, y) + 0.5) * texel - 1.0;
+            float invLen = inversesqrt(1.0 + dot(p, p));
+            vec3 d = vec3(p, 1.0) * invLen;
+            float solidAngle = invLen * invLen * invLen;
 
-                float invLen = inversesqrt(1.0 + a * a + b * b);
-                vec3 L = FaceDirection(face, a, b) * invLen;
-
-                float NoL = dot(N, L);
-                if (NoL <= 0.0) continue;
-
-                float weight = NoL * invLen * invLen * invLen;
-                irradiance += textureLod(uSourceTex, L, uSourceLevel).rgb * weight;
-                weightSum += weight;
-            }
+            Accumulate(sum, N,  d.zyx, solidAngle);
+            Accumulate(sum, N, -d.zyx, solidAngle);
+            Accumulate(sum, N,  d.xzy, solidAngle);
+            Accumulate(sum, N, -d.xzy, solidAngle);
+            Accumulate(sum, N,  d.xyz, solidAngle);
+            Accumulate(sum, N, -d.xyz, solidAngle);
         }
     }
 
-    FragColor = vec4(irradiance / weightSum, 1.0);
+    FragColor = vec4(sum.rgb / sum.w, 1.0);
 }

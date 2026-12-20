@@ -24,7 +24,8 @@
 #include "./modules/r3d_shader.h"
 #include "./modules/r3d_render.h"
 #include "./modules/r3d_light.h"
-#include "./modules/r3d_env.h"
+#include "./modules/r3d_probe.h"
+#include "./modules/r3d_ibl.h"
 
 #include "./r3d_core_state.h"
 
@@ -37,8 +38,7 @@ static const int R3D_HINT_DEFAULTS[R3D_HINT_COUNT] = {
     [R3D_HINT_MESH_INDEX_BUFFER_CAPACITY]    = 131072,
     [R3D_HINT_MESH_STREAMING_CAPACITY]       = 128,
     [R3D_HINT_DRAW_CALL_CAPACITY]            = 1024,
-    [R3D_HINT_PROBE_ILLUMINATION_MAX_ACTIVE] = 32,
-    [R3D_HINT_PROBE_REFLECTION_MAX_ACTIVE]   = 8,
+    [R3D_HINT_PROBE_MAX_ACTIVE]              = 32,
     [R3D_HINT_SHADOW_DIR_SIZE]               = 4096,
     [R3D_HINT_SHADOW_SPOT_SIZE]              = 2048,
     [R3D_HINT_SHADOW_OMNI_SIZE]              = 2048,
@@ -86,11 +86,8 @@ void R3D_SetHint(R3D_Hint hint, int value)
     case R3D_HINT_DRAW_CALL_CAPACITY:
         value = R3D_MAX(value, MIN_DRAW_CALLS);
         break;
-    case R3D_HINT_PROBE_ILLUMINATION_MAX_ACTIVE:
-        value = R3D_CLAMP(value, 1, R3D_SHADER_PROBE_ILLUMINATION_UBO_CAP);
-        break;
-    case R3D_HINT_PROBE_REFLECTION_MAX_ACTIVE:
-        value = R3D_CLAMP(value, 1, R3D_SHADER_PROBE_REFLECTION_UBO_CAP);
+    case R3D_HINT_PROBE_MAX_ACTIVE:
+        value = R3D_CLAMP(value, 1, R3D_SHADER_PROBE_UBO_CAP);
         break;
     case R3D_HINT_SHADOW_DIR_SIZE:
         value = R3D_MAX(value, MIN_TEXMAP_SIZE);
@@ -239,9 +236,15 @@ bool R3D_Init(void)
         return false;
     }
 
-    if (!r3d_env_init())
+    if (!r3d_ibl_init())
     {
-        R3D_TRACELOG(LOG_ERROR, "Failed to init env module");
+        R3D_TRACELOG(LOG_ERROR, "Failed to init IBL module");
+        return false;
+    }
+
+    if (!r3d_probe_init())
+    {
+        R3D_TRACELOG(LOG_ERROR, "Failed to init probe module");
         return false;
     }
 
@@ -272,7 +275,8 @@ void R3D_Close(void)
     r3d_geometry_quit();
     r3d_light_quit();
     r3d_cluster_quit();
-    r3d_env_quit();
+    r3d_probe_quit();
+    r3d_ibl_quit();
 
     memset(&R3D, 0, sizeof(R3D));
 }

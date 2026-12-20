@@ -32,7 +32,7 @@ const float OCCLUSION_TERM_SCALE = 1.5;         //< Headroom for the UNORM stora
 
 #include <wrap/view.glsl>
 #include <lib/math.glsl>
-#include <ubo/fx.glsl>
+#include <ubo/env.glsl>
 
 // ================================
 // Common
