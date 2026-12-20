@@ -20,16 +20,6 @@
  */
 
 // ========================================
-// MODULE ENUMS
-// ========================================
-
-typedef enum {
-    R3D_IBL_MAP_IRRADIANCE,
-    R3D_IBL_MAP_PREFILTER,
-    R3D_IBL_MAP_COUNT,
-} r3d_ibl_map_t;
-
-// ========================================
 // MODULE FUNCTIONS
 // ========================================
 
@@ -39,20 +29,26 @@ bool r3d_ibl_init(void);
 /* Deinitialize module (called once during R3D_Close) */
 void r3d_ibl_quit(void);
 
-/* Reserves a layer for each map of the flags, their content is undefined. Returns a null map if there is no room */
+/* Reserves what the components of the flags need, with undefined content. Returns a null map if there is no room */
 R3D_AmbientMap r3d_ibl_acquire(R3D_AmbientFlags flags);
 
-/* Releases the layers of the maps */
+/* Releases what the map has reserved */
 void r3d_ibl_release(R3D_AmbientMap map);
 
-/* Binds a face of a layer as framebuffer */
-void r3d_ibl_bind_fbo(r3d_ibl_map_t map, int layer, int face, int level);
+/* Binds the row of an irradiance as framebuffer, one pixel per texel */
+void r3d_ibl_bind_irradiance(int row);
 
-/* Returns the cubemap array of a kind of map, 0 if no layer was ever needed */
-GLuint r3d_ibl_texture(r3d_ibl_map_t map);
+/* Binds a face of a prefiltered cubemap as framebuffer */
+void r3d_ibl_bind_prefilter(int layer, int face, int level);
 
-/* Returns the number of mip levels of a kind of map */
-int r3d_ibl_levels(r3d_ibl_map_t map);
+/* Returns the 2D texture of all the irradiances, 0 if none was ever needed */
+GLuint r3d_ibl_irradiance_texture(void);
+
+/* Returns the cubemap array of the prefiltered maps, 0 if none was ever needed */
+GLuint r3d_ibl_prefilter_texture(void);
+
+/* Returns the number of mip levels of the prefiltered maps */
+int r3d_ibl_prefilter_levels(void);
 
 /* Reserves a cubemap to capture the scene, reuses the released ones */
 int r3d_ibl_capture_acquire(void);

@@ -83,7 +83,8 @@ static void upload_frame_block_probes(void);
 static void upload_view_block(const r3d_core_view_t* view);
 static void upload_temporal_block(void);
 static void upload_env_block(void);
-static void upload_probe_block(const r3d_core_view_t* view, const r3d_probe_job_t* capture);
+static void upload_probe_block(void);
+static void upload_probe_block_list(int listId, const r3d_probe_job_t* job);
 
 static void raster_depth(const r3d_render_call_t* call, const Matrix* viewProj, const r3d_light_shadow_job_t* shadowJob);
 static void raster_depth_cube(const r3d_render_call_t* call, const Matrix* viewProj, const r3d_light_shadow_job_t* shadowJob);
@@ -95,7 +96,7 @@ static void raster_unlit(const r3d_render_call_t* call, bool opaque);
 
 static void pass_scene_shadows(void);
 static void pass_scene_probes(void);
-static void pass_probe_face(const r3d_probe_job_t* job, int face);
+static void pass_probe_face(const r3d_probe_job_t* job, int face, int lightList, int probeList);
 static void pass_scene_geometry(void);
 static void pass_scene_decals(void);
 
@@ -294,7 +295,7 @@ void R3D_End(void)
 
     render_lighting();
 
-    upload_probe_block(&R3D.viewState, NULL);
+    upload_probe_block();
     upload_light_block();
 
     /* --- Cull and sort the draw calls of the view --- */
@@ -336,7 +337,7 @@ void R3D_End(void)
         pass_scene_geometry();
 
         if (r3d_render_has_list(R3D_RENDER_LIST_DECAL)) pass_scene_decals();
-        if (r3d_light_counts()->dir > 0 || r3d_cluster_has_lights()) pass_deferred_lights();
+        if (r3d_light_counts()->dir > 0 || r3d_cluster_is_active(R3D_CLUSTER_GRID_LIGHT)) pass_deferred_lights();
 
         bool ssao = env->ssao.enabled;
         bool ssgi = env->ssgi.enabled;
@@ -826,30 +827,19 @@ static void begin_render(void)
     r3d_framebuffer_save_state();
 }
 
-/* Uploads the lights, then renders the shadow maps and the captures of the probes */
+/* Uploads the lights and probes, renders the shadow maps and captures, then builds the clusters */
 static void render_lighting(void)
 {
-    /* --- Upload the lights and their lists, for the view then for each face captured by a probe --- */
+    /* --- Upload the lights and probes --- */
 
-    r3d_light_upload();
-    r3d_cluster_build();
+    r3d_cluster_data_clear();
+    r3d_light_prepare();
+    r3d_probe_prepare();
+    r3d_cluster_data_upload();
 
-    int jobCount = 0;
-    r3d_probe_job_t* jobs = r3d_probe_jobs(&jobCount);
-
-    for (int i = 0; i < jobCount; i++)
-    {
-        for (int face = jobs[i].firstFace; face < jobs[i].endFace; face++)
-        {
-            jobs[i].lightLists[face] = r3d_cluster_add_list(&jobs[i].views[face].frustum);
-        }
-    }
-
-    r3d_cluster_upload();
-
-    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_LIGHT_DATA, r3d_light_texture());
-    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_LIGHT_CLUSTERS, r3d_cluster_table_texture());
-    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_LIGHT_INDICES, r3d_cluster_index_texture());
+    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_CLUSTER_DATA, r3d_cluster_data_texture());
+    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_CLUSTER_TABLE, r3d_cluster_table_texture());
+    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_CLUSTER_INDICES, r3d_cluster_index_texture());
 
     /* --- Render all shadow maps and bind them --- */
 
@@ -866,15 +856,23 @@ static void render_lighting(void)
 
     if (r3d_probe_any() || R3D.environment->ambient.map.flags != 0)
     {
-        r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_IBL_IRRADIANCE, r3d_ibl_texture(R3D_IBL_MAP_IRRADIANCE));
-        r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_IBL_PREFILTER, r3d_ibl_texture(R3D_IBL_MAP_PREFILTER));
+        r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_IBL_IRRADIANCE, r3d_ibl_irradiance_texture());
+        r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_IBL_PREFILTER, r3d_ibl_prefilter_texture());
         r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_IBL_BRDF_LUT, r3d_texture_get(R3D_TEXTURE_BRDF_LUT));
     }
 
-    if (jobCount > 0)
+    if (r3d_probe_has_jobs())
     {
         pass_scene_probes();
         upload_view_block(&R3D.viewState); //< Replaced by the views of the captures
+    }
+
+    /* --- Build the clusters of the view, they replace the lists of the captures --- */
+
+    if (R3D.viewport != NULL)
+    {
+        r3d_cluster_build();
+        r3d_cluster_upload();
     }
 }
 
@@ -1046,7 +1044,7 @@ void update_view_state_probes(const R3D_Probe* probes, int count)
 void upload_light_block(void)
 {
     const r3d_light_counts_t* counts = r3d_light_counts();
-    r3d_cluster_slices_t slices = r3d_cluster_slices();
+    r3d_cluster_slices_t slices = r3d_cluster_slices(R3D_CLUSTER_GRID_LIGHT);
 
     r3d_shader_block_light_t block = {
         .grid  = {R3D_CLUSTER_X, R3D_CLUSTER_Y, R3D_CLUSTER_Z, slices.log},
@@ -1243,46 +1241,45 @@ void upload_env_block(void)
     r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_ENV, &block, false);
 }
 
-/* 'capture' is the job rendering the view, NULL for the camera */
-void upload_probe_block(const r3d_core_view_t* view, const r3d_probe_job_t* capture)
+void upload_probe_block(void)
 {
-    // Faces of a capture share the same block, so it takes all the probes
-    uint32_t excluded = (capture != NULL && !capture->seesItself) ? capture->handle : 0;
-    const R3D_Frustum* frustum = (capture != NULL) ? NULL : &view->frustum;
+    r3d_shader_block_probe_t block = {
+        .table              = r3d_cluster_table_offset(R3D_CLUSTER_GRID_PROBE),
+        .data               = r3d_probe_data_offset(),
+        .numPrefilterLevels = r3d_ibl_prefilter_levels(),
+        .useProbeEnergy     = true,
+        .useAmbientMap      = true,
+    };
 
-    int probeCount = 0;
-    const r3d_probe_entry_t* entries = r3d_probe_select(frustum, view->camera.position, excluded, &probeCount);
-
-    R3D_STACK_SCOPE(&R3D.stack, sizeof(r3d_shader_block_probe_t))
+    // Otherwise it is an empty flat list
+    if (r3d_cluster_is_active(R3D_CLUSTER_GRID_PROBE))
     {
-        r3d_shader_block_probe_t* block = r3d_stack_alloc(&R3D.stack, sizeof(r3d_shader_block_probe_t));
+        r3d_cluster_slices_t slices = r3d_cluster_slices(R3D_CLUSTER_GRID_PROBE);
 
-        for (int i = 0; i < probeCount; i++)
-        {
-            const R3D_Probe* probe = &entries[i].probe;
-            Quaternion inv = QuaternionInvert(probe->rotation);
-
-            block->uProbes[i] = (r3d_shader_probe_t) {
-                .invRotation     = {inv.x, inv.y, inv.z, inv.w},
-                .center          = probe->position,
-                .blend           = R3D_MAX(probe->blend, 1e-4f),
-                .halfSize        = Vector3Scale(probe->size, 0.5f),
-                .energy          = (capture == NULL) ? probe->energy : 1.0f, //< Bounces could diverge
-                .capturePosition = entries[i].capturePosition,
-                .boxProjection   = probe->boxProjection,
-                .irradiance      = (int)entries[i].map.irradiance - 1,
-                .prefilter       = (int)entries[i].map.prefilter - 1,
-            };
-        }
-
-        block->uNumProbes          = probeCount;
-        block->uNumPrefilterLevels = r3d_ibl_levels(R3D_IBL_MAP_PREFILTER);
-        block->uUseAmbientMap      = (capture == NULL || !capture->interior);
-
-        // Without probes only the header is uploaded
-        size_t size = offsetof(r3d_shader_block_probe_t, uProbes) + probeCount * sizeof(r3d_shader_probe_t);
-        r3d_shader_set_uniform_block_begin(R3D_SHADER_BLOCK_PROBE, block, size, true);
+        block.grid[0]  = R3D_CLUSTER_X;
+        block.grid[1]  = R3D_CLUSTER_Y;
+        block.grid[2]  = R3D_CLUSTER_Z;
+        block.grid[3]  = slices.log;
+        block.slice[0] = slices.scale;
+        block.slice[1] = slices.bias;
     }
+
+    r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_PROBE, &block, true);
+}
+
+void upload_probe_block_list(int listId, const r3d_probe_job_t* job)
+{
+    r3d_cluster_list_t list = r3d_cluster_get_list(listId, true);
+
+    r3d_shader_block_probe_t block = {
+        .list               = {list.offset, list.count},
+        .data               = r3d_probe_data_offset(),
+        .numPrefilterLevels = r3d_ibl_prefilter_levels(),
+        .useProbeEnergy     = false, //< Bounces could diverge
+        .useAmbientMap      = !job->interior,
+    };
+
+    r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_PROBE, &block, true);
 }
 
 void raster_depth(const r3d_render_call_t* call, const Matrix* viewProj, const r3d_light_shadow_job_t* shadowJob)
@@ -1785,17 +1782,32 @@ void pass_scene_probes(void)
                 // Without camera the directional shadows follow the captures
                 if (R3D.viewport == NULL && job->shadows && fittedJob != i)
                 {
-                    if (r3d_light_fit_dir_shadows(view->camera.position)) pass_scene_shadows();
+                    if (r3d_light_fit_dir_shadows(view->camera.position))
+                    {
+                        r3d_cluster_data_upload();
+                        pass_scene_shadows();
+                    }
                     fittedJob = i;
                 }
 
-                upload_probe_block(view, job);
                 r3d_render_sort(view->camera.position);
             }
 
+            // Lists of each face, the probes captured so far already light this one
+            int lightLists[6] = {0}, probeLists[6] = {0};
+
+            r3d_cluster_clear_lists();
             for (int face = job->firstFace; face < job->endFace; face++)
             {
-                pass_probe_face(job, face);
+                const R3D_Frustum* frustum = &job->views[face].frustum;
+                lightLists[face] = r3d_cluster_add_light_list(frustum);
+                probeLists[face] = r3d_cluster_add_probe_list(frustum, job->seesItself ? 0 : job->handle);
+            }
+            r3d_cluster_upload();
+
+            for (int face = job->firstFace; face < job->endFace; face++)
+            {
+                pass_probe_face(job, face, lightLists[face], probeLists[face]);
             }
 
             if (job->finish)
@@ -1809,13 +1821,14 @@ void pass_scene_probes(void)
     }
 }
 
-void pass_probe_face(const r3d_probe_job_t* job, int face)
+void pass_probe_face(const r3d_probe_job_t* job, int face, int lightList, int probeList)
 {
     const r3d_core_view_t* view = &job->views[face];
     const R3D_EnvFog* fog = &R3D.environment->fog;
 
     upload_view_block(view);
-    upload_light_block_list(job->lightLists[face], job->shadows);
+    upload_light_block_list(lightList, job->shadows);
+    upload_probe_block_list(probeList, job);
 
     r3d_render_cull(&view->frustum);
     r3d_ibl_capture_bind_fbo(r3d_probe_job_capture(job), face);

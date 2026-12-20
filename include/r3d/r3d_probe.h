@@ -78,8 +78,8 @@ extern "C" {
  * @param flags What the probe captures, a single capture is used for both components.
  * @param position Center of the box, in world space.
  * @param size Full size of the box.
- * @return An invalid probe on failure, see R3D_IsProbeValid(). At most 42 probes and ambient maps
- *         can be loaded for each component.
+ * @return An invalid probe on failure, see R3D_IsProbeValid(). Probes and ambient maps
+ *         share the same limits: 1024 with illumination, 42 with reflections.
  */
 R3DAPI R3D_Probe R3D_LoadProbe(R3D_AmbientFlags flags, Vector3 position, Vector3 size);
 

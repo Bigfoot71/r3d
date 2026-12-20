@@ -51,7 +51,7 @@ uniform sampler2D uSsaoTex;
 uniform sampler2D uSsgiTex;
 uniform sampler2D uOrmTex;
 
-uniform samplerCubeArray uIrradianceTex;
+uniform sampler2D uIrradianceTex;
 uniform samplerCubeArray uPrefilterTex;
 uniform sampler2D uBrdfLutTex;
 
@@ -127,7 +127,7 @@ void main()
 
     vec3 diff = vec3(0.0);
     vec3 spec = vec3(0.0);
-    ComputeAmbient(diff, spec, kD, orm.rgb, F0, P, N, V, NoV);
+    ComputeAmbient(diff, spec, kD, orm.rgb, F0, P, N, V, NoV, vTexCoord, depth);
 
     FragRadiance = vec4(diff + indirect, 1.0);
     FragSpecular = vec4(spec, 1.0);

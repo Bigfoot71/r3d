@@ -26,7 +26,7 @@ vec3 ProbeBoxProjection(Probe probe, vec3 P, vec3 localP, vec3 R)
     return P + R * min(t.x, min(t.y, t.z)) - probe.capturePosition;
 }
 
-void ComputeAmbient(inout vec3 outDiff, inout vec3 outSpec, vec3 kD, vec3 orm, vec3 F0, vec3 P, vec3 N, vec3 V, float NoV)
+void ComputeAmbient(inout vec3 outDiff, inout vec3 outSpec, vec3 kD, vec3 orm, vec3 F0, vec3 P, vec3 N, vec3 V, float NoV, vec2 screenCoord, float linearDepth)
 {
     float occlusion = orm.x;
     float roughness = orm.y;
@@ -40,9 +40,11 @@ void ComputeAmbient(inout vec3 outDiff, inout vec3 outSpec, vec3 kD, vec3 orm, v
     float diffLeft = 1.0;
     float specLeft = 1.0;
 
-    for (int i = 0; i < uNumProbes && max(diffLeft, specLeft) > 1e-3; i++)
+    ivec2 probes = P_GetProbes(screenCoord, linearDepth);
+
+    for (int i = 0; i < probes.y && max(diffLeft, specLeft) > 1e-3; i++)
     {
-        Probe probe = uProbes[i];
+        Probe probe = P_GetProbe(C_GetIndex(probes.x + i));
 
         vec3 localP = M_QuatRotate(probe.invRotation, P - probe.center);
         float weight = ProbeWeight(probe, localP);
@@ -62,11 +64,14 @@ void ComputeAmbient(inout vec3 outDiff, inout vec3 outSpec, vec3 kD, vec3 orm, v
         }
     }
 
-    vec3 ambient = uAmbient.color.rgb;
-    if (uUseAmbientMap && uAmbient.irradiance >= 0) ambient = IBL_SampleIrradiance(uIrradianceTex, uAmbient.irradiance, M_QuatRotate(uAmbient.rotation, N));
-    diff += diffLeft * uAmbient.energy * ambient;
+    if (diffLeft > 0.0)
+    {
+        vec3 ambient = uAmbient.color.rgb;
+        if (uUseAmbientMap && uAmbient.irradiance >= 0) ambient = IBL_SampleIrradiance(uIrradianceTex, uAmbient.irradiance, M_QuatRotate(uAmbient.rotation, N));
+        diff += diffLeft * uAmbient.energy * ambient;
+    }
 
-    if (uUseAmbientMap && uAmbient.prefilter >= 0)
+    if (specLeft > 0.0 && uUseAmbientMap && uAmbient.prefilter >= 0)
     {
         spec += specLeft * IBL_SamplePrefilter(uPrefilterTex, uAmbient.prefilter, M_QuatRotate(uAmbient.rotation, R), roughness, uNumPrefilterLevels);
     }

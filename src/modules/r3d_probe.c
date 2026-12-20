@@ -15,6 +15,7 @@
 
 #include "../common/r3d_helper.h"
 #include "../common/r3d_array.h"
+#include "./r3d_cluster.h"
 #include "./r3d_ibl.h"
 
 // ========================================
@@ -24,6 +25,8 @@
 // Steps of a sliced capture, the filtering comes after the faces
 #define STEP_FILTER     6
 #define STEP_COUNT      7
+
+#define PROBE_TEXELS    5   //< Texels per probe in the cluster data
 
 // ========================================
 // MODULE STATE
@@ -47,6 +50,7 @@ static struct {
     R3D_ARRAY(R3D_Probe) pushed;
     R3D_ARRAY(r3d_probe_job_t) jobs;
     R3D_ARRAY(r3d_probe_entry_t) entries;
+    int dataOffset;
 } G;
 
 // ========================================
@@ -168,27 +172,40 @@ static int compare_entries(const void* a, const void* b)
     const r3d_probe_entry_t* x = a;
     const r3d_probe_entry_t* y = b;
 
-    if (x->sortKey != y->sortKey) return (x->sortKey < y->sortKey) ? -1 : 1;
-    return (x->probe.handle > y->probe.handle) - (x->probe.handle < y->probe.handle);
+    if (x->volume != y->volume) return (x->volume < y->volume) ? -1 : 1;
+    return (x->handle > y->handle) - (x->handle < y->handle);
 }
 
-static void sort_entries(void)
+/* Point seen by the maps once the jobs of the frame are done */
+static Vector3 final_capture_position(const probe_state_t* state)
 {
-    qsort(G.entries.data, G.entries.count, sizeof(r3d_probe_entry_t), compare_entries);
+    bool finishes = state->queued && (!state->captured || state->step == STEP_FILTER);
+    return finishes ? capture_position(&state->source) : state->capturePosition;
 }
 
-/* Squared distance from a point to the box of the probe */
-static float box_distance(const R3D_Probe* probe, Vector3 point)
+/*
+ * Probe texels:
+ *   0: rotation from world to box
+ *   1: center, blend distance
+ *   2: half size, energy
+ *   3: capture position, box projection
+ *   4: irradiance, prefilter (-1 if none), unused
+ */
+static void write_texels(float* t, const R3D_Probe* probe)
 {
-    Vector3 local = Vector3RotateByQuaternion(Vector3Subtract(point, probe->position), QuaternionInvert(probe->rotation));
+    const probe_state_t* state = get_state(probe->handle);
 
-    Vector3 outside = {
-        fmaxf(fabsf(local.x) - probe->size.x * 0.5f, 0.0f),
-        fmaxf(fabsf(local.y) - probe->size.y * 0.5f, 0.0f),
-        fmaxf(fabsf(local.z) - probe->size.z * 0.5f, 0.0f),
+    Quaternion inv = QuaternionInvert(probe->rotation);
+    Vector3 capture = final_capture_position(state);
+
+    const float texels[PROBE_TEXELS * 4] = {
+        inv.x, inv.y, inv.z, inv.w,
+        probe->position.x, probe->position.y, probe->position.z, R3D_MAX(probe->blend, 1e-4f),
+        probe->size.x * 0.5f, probe->size.y * 0.5f, probe->size.z * 0.5f, probe->energy,
+        capture.x, capture.y, capture.z, probe->boxProjection ? 1.0f : 0.0f,
+        (float)state->map.irradiance - 1.0f, (float)state->map.prefilter - 1.0f, 0.0f, 0.0f,
     };
-
-    return Vector3LengthSqr(outside);
+    memcpy(t, texels, sizeof(texels));
 }
 
 // ========================================
@@ -300,6 +317,58 @@ bool r3d_probe_any(void)
     return G.pushed.count > 0;
 }
 
+void r3d_probe_prepare(void)
+{
+    G.entries.count = 0;
+
+    R3D_ARRAY_FOR_EACH(G.pushed, R3D_Probe, probe)
+    {
+        r3d_probe_entry_t entry = {
+            .handle = probe->handle,
+            .influence = influence_box(probe),
+            .probe = probe,
+            .volume = probe->size.x * probe->size.y * probe->size.z,
+        };
+        R3D_ARRAY_PUSH(G.entries, entry);
+    }
+
+    qsort(G.entries.data, G.entries.count, sizeof(r3d_probe_entry_t), compare_entries);
+
+    G.dataOffset = r3d_cluster_data_size();
+
+    // Unlikely, it takes thousands of lights
+    size_t maxCount = (size_t)(r3d_cluster_data_max_size() - G.dataOffset) / PROBE_TEXELS;
+    G.entries.count = R3D_MIN(G.entries.count, maxCount);
+    if (G.entries.count == 0) return;
+
+    float* t = r3d_cluster_data(G.dataOffset, (int)G.entries.count * PROBE_TEXELS);
+    for (size_t i = 0; i < G.entries.count; i++)
+    {
+        write_texels(&t[i * PROBE_TEXELS * 4], G.entries.data[i].probe);
+    }
+}
+
+const r3d_probe_entry_t* r3d_probe_entries(int* count)
+{
+    *count = (int)G.entries.count;
+    return G.entries.data;
+}
+
+int r3d_probe_data_offset(void)
+{
+    return G.dataOffset;
+}
+
+bool r3d_probe_is_captured(uint32_t handle)
+{
+    return get_state(handle)->captured;
+}
+
+bool r3d_probe_has_jobs(void)
+{
+    return G.jobs.count > 0;
+}
+
 r3d_probe_job_t* r3d_probe_jobs(int* count)
 {
     *count = (int)G.jobs.count;
@@ -334,48 +403,4 @@ void r3d_probe_job_end(const r3d_probe_job_t* job)
         state->step = (state->step + 1) % STEP_COUNT;
         if (state->step == 0) state->pending--;
     }
-}
-
-const r3d_probe_entry_t* r3d_probe_select(const R3D_Frustum* frustum, Vector3 viewPosition, uint32_t excluded, int* count)
-{
-    G.entries.count = 0;
-
-    for (size_t i = 0; i < G.pushed.count; i++)
-    {
-        const R3D_Probe* probe = &G.pushed.data[i];
-        const probe_state_t* state = get_state(probe->handle);
-
-        if (!state->captured || probe->handle == excluded) continue;
-        if (frustum != NULL && !R3D_FrustumIntersectsOrientedBox(frustum, influence_box(probe))) continue;
-
-        r3d_probe_entry_t entry = {
-            .probe = *probe,
-            .map = state->map,
-            .capturePosition = state->capturePosition,
-        };
-
-        R3D_ARRAY_PUSH(G.entries, entry);
-    }
-
-    size_t maxCount = (size_t)R3D_HINT(R3D_HINT_PROBE_MAX_ACTIVE);
-
-    if (G.entries.count > maxCount)
-    {
-        R3D_ARRAY_FOR_EACH(G.entries, r3d_probe_entry_t, entry)
-        {
-            entry->sortKey = box_distance(&entry->probe, viewPosition);
-        }
-        sort_entries();
-        G.entries.count = maxCount;
-    }
-
-    R3D_ARRAY_FOR_EACH(G.entries, r3d_probe_entry_t, entry)
-    {
-        Vector3 size = entry->probe.size;
-        entry->sortKey = size.x * size.y * size.z;
-    }
-    sort_entries();
-
-    *count = (int)G.entries.count;
-    return G.entries.data;
 }

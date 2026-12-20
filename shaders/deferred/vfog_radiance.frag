@@ -146,7 +146,7 @@ void main()
 
     for (int i = local.x; i < shadowedEnd; i++)
     {
-        Light light = L_GetLight(L_GetListLight(i));
+        Light light = L_GetLight(C_GetIndex(i));
         if (light.fogEnergy == 0.0) continue;
 
         // Chord of the light sphere along the ray

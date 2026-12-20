@@ -17,8 +17,9 @@
 
 #include "../common/r3d_helper.h"
 #include "../common/r3d_math.h"
-#include "./r3d_framebuffer.h"
 #include "../r3d_core_state.h"
+#include "./r3d_framebuffer.h"
+#include "./r3d_cluster.h"
 
 // ========================================
 // CONSTANTS
@@ -511,17 +512,6 @@ static int light_gpu_group(const r3d_light_data_t* light)
     return ((light->type != R3D_LIGHT_DIR) ? 2 : 0) + (shadowed ? 1 : 0);
 }
 
-/* Returns the floats of a texel range of the light buffer, grown if needed */
-static float* light_gpu_texels(int texel, int count)
-{
-    size_t length = (size_t)(texel + count) * 4;
-    if (R3D_MOD_LIGHT.gpuData.count < length)
-    {
-        R3D_ARRAY_RESIZE(R3D_MOD_LIGHT.gpuData, length);
-    }
-    return &R3D_MOD_LIGHT.gpuData.data[texel * 4];
-}
-
 static void light_gpu_write_matrix_rows(float* t, const Matrix* m)
 {
     const float rows[16] = {
@@ -561,7 +551,7 @@ static void light_gpu_write(int index, const r3d_light_data_t* light, bool shado
 
         bool hasMatrix = (light->type != R3D_LIGHT_OMNI);
         int count = SHADOW_TEXELS + (hasMatrix ? SHADOW_MATRIX_TEXELS : 0);
-        float* t = light_gpu_texels(shadow, count);
+        float* t = r3d_cluster_data(shadow, count);
 
         const float params[8] = {
             light->shadowSoftness, light->shadowOpacity, light->shadowDepthBias, light->shadowSlopeBias,
@@ -579,14 +569,12 @@ static void light_gpu_write(int index, const r3d_light_data_t* light, bool shado
         light->color.x * light->energy, light->color.y * light->energy, light->color.z * light->energy, light->specular,
         coneScale, coneOffset, light->fogEnergy, (float)shadow,
     };
-    memcpy(light_gpu_texels(index * LIGHT_TEXELS, LIGHT_TEXELS), texels, sizeof(texels));
+    memcpy(r3d_cluster_data(index * LIGHT_TEXELS, LIGHT_TEXELS), texels, sizeof(texels));
 }
 
-/* Fills and uploads the light buffer, the lights must be in GPU order */
-static void light_gpu_upload(void)
+/* Writes all the lights, they must be in GPU order */
+static void light_gpu_write_all(void)
 {
-    R3D_MOD_LIGHT.gpuData.count = 0;
-
     int count = R3D_MOD_LIGHT.counts.dir + R3D_MOD_LIGHT.counts.local;
     int shadowTexel = count * LIGHT_TEXELS;
 
@@ -595,8 +583,6 @@ static void light_gpu_upload(void)
         const r3d_light_data_t* light = &R3D_MOD_LIGHT.lights.data[i];
         light_gpu_write(i, light, (light_gpu_group(light) & 1) != 0, &shadowTexel);
     }
-
-    r3d_gl_stream_texture_upload(&R3D_MOD_LIGHT.data, R3D_MOD_LIGHT.gpuData.data, R3D_MOD_LIGHT.gpuData.count * sizeof(float));
 }
 
 static bool light_check_shadow_validity(const R3D_Light* light, const R3D_ShadowMap* map)
@@ -634,10 +620,6 @@ bool r3d_light_init(void)
     R3D_MOD_LIGHT.shadowArrays[R3D_LIGHT_SPOT] = shadow_array_create(GL_TEXTURE_2D_ARRAY, R3D_HINT(R3D_HINT_SHADOW_SPOT_SIZE), SHADOW_SPOT_LAYER_GROWTH);
     R3D_MOD_LIGHT.shadowArrays[R3D_LIGHT_OMNI] = shadow_array_create(GL_TEXTURE_CUBE_MAP_ARRAY, R3D_HINT(R3D_HINT_SHADOW_OMNI_SIZE), SHADOW_OMNI_LAYER_GROWTH);
 
-    glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &R3D_MOD_LIGHT.maxTexels);
-
-    r3d_gl_stream_texture_create(&R3D_MOD_LIGHT.data, GL_RGBA32F);
-
     return true;
 }
 
@@ -651,9 +633,6 @@ void r3d_light_quit(void)
     R3D_ARRAY_FREE(R3D_MOD_LIGHT.shadowJobs);
     R3D_ARRAY_FREE(R3D_MOD_LIGHT.lights);
     R3D_ARRAY_FREE(R3D_MOD_LIGHT.sorted);
-    R3D_ARRAY_FREE(R3D_MOD_LIGHT.gpuData);
-
-    r3d_gl_stream_texture_destroy(&R3D_MOD_LIGHT.data);
 }
 
 void r3d_light_push(const R3D_Light* light, const R3D_ShadowMap* map, bool updateShadow)
@@ -689,12 +668,12 @@ void r3d_light_clear(void)
     R3D_MOD_LIGHT.counts = (r3d_light_counts_t) {0};
 }
 
-void r3d_light_upload(void)
+void r3d_light_prepare(void)
 {
     int count = (int)R3D_MOD_LIGHT.lights.count;
 
     // Every light needs its texels, shadows are the worst case
-    int maxLights = R3D_MOD_LIGHT.maxTexels / (LIGHT_TEXELS + SHADOW_TEXELS + SHADOW_MATRIX_TEXELS);
+    int maxLights = r3d_cluster_data_max_size() / (LIGHT_TEXELS + SHADOW_TEXELS + SHADOW_MATRIX_TEXELS);
     if (count > maxLights)
     {
         R3D_TRACELOG(LOG_WARNING, "Too many lights (%d), only %d are rendered", count, maxLights);
@@ -736,7 +715,7 @@ void r3d_light_upload(void)
         counts->fog |= (R3D_MOD_LIGHT.lights.data[i].fogEnergy != 0.0f);
     }
 
-    light_gpu_upload();
+    light_gpu_write_all();
 }
 
 bool r3d_light_fit_dir_shadows(Vector3 center)
@@ -762,7 +741,7 @@ bool r3d_light_fit_dir_shadows(Vector3 center)
         R3D_ARRAY_PUSH(R3D_MOD_LIGHT.shadowJobs, job);
     }
 
-    light_gpu_upload();
+    light_gpu_write_all();
 
     return true;
 }
@@ -770,11 +749,6 @@ bool r3d_light_fit_dir_shadows(Vector3 center)
 const r3d_light_data_t* r3d_light_get(int index)
 {
     return &R3D_MOD_LIGHT.lights.data[index];
-}
-
-GLuint r3d_light_texture(void)
-{
-    return R3D_MOD_LIGHT.data.texture;
 }
 
 const char* r3d_light_type_name(R3D_LightType type)

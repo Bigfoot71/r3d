@@ -35,16 +35,6 @@
 #define R3D_MAX_SHADER_SAMPLERS @R3D_MAX_SHADER_SAMPLERS@
 
 // ========================================
-// Shader Module
-// ========================================
-
-/*
- * Defines the maximum number of probes stored in the UBO.
- * Matches the maximum value allowed for `R3D_HINT_PROBE_MAX_ACTIVE`.
- */
-#define R3D_SHADER_PROBE_UBO_CAP @R3D_SHADER_PROBE_UBO_CAP@
-
-// ========================================
 // Debug
 // ========================================
 

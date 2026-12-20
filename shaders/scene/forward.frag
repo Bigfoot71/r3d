@@ -54,7 +54,7 @@ uniform sampler2DArrayShadow uShadowDirTex;
 uniform sampler2DArrayShadow uShadowSpotTex;
 uniform samplerCubeArrayShadow uShadowOmniTex;
 
-uniform samplerCubeArray uIrradianceTex;
+uniform sampler2D uIrradianceTex;
 uniform samplerCubeArray uPrefilterTex;
 uniform sampler2D uBrdfLutTex;
 
@@ -127,7 +127,7 @@ void main()
 
     /* Compute ambient */
 
-    ComputeAmbient(diff, spec, kD, ORM, F0, vPosition, N, V, NoV);
+    ComputeAmbient(diff, spec, kD, ORM, F0, vPosition, N, V, NoV, gl_FragCoord.xy * uFrame.texelSize, vLinearDepth);
 
     /* Compute the final fragment color */
 

@@ -40,7 +40,7 @@
 #include <shaders/smaa_edge_detection.vert.h>
 #include <shaders/smaa_edge_detection.frag.h>
 #include <shaders/cubemap_from_equirectangular.frag.h>
-#include <shaders/cubemap_irradiance.frag.h>
+#include <shaders/irradiance_sh.frag.h>
 #include <shaders/cubemap_prefilter.frag.h>
 #include <shaders/cubemap_procedural_sky.frag.h>
 #include <shaders/cubemap_custom_sky.frag.h>
@@ -303,9 +303,9 @@ static void bind_uniform_blocks(GLuint program)
 static void bind_shared_samplers(GLuint program)
 {
     static const struct { const char* name; int slot; } SAMPLERS[] = {
-        {"uLightDataTex",       R3D_SHADER_SAMPLER_LIGHT_DATA},
-        {"uLightClusterTex",    R3D_SHADER_SAMPLER_LIGHT_CLUSTERS},
-        {"uLightIndexTex",      R3D_SHADER_SAMPLER_LIGHT_INDICES},
+        {"uClusterDataTex",     R3D_SHADER_SAMPLER_CLUSTER_DATA},
+        {"uClusterTableTex",    R3D_SHADER_SAMPLER_CLUSTER_TABLE},
+        {"uClusterIndexTex",    R3D_SHADER_SAMPLER_CLUSTER_INDICES},
     };
 
     glUseProgram(program);
@@ -916,20 +916,18 @@ bool r3d_shader_load_prepare_cubemap_from_equirectangular(r3d_shader_custom_t* c
     return true;
 }
 
-bool r3d_shader_load_prepare_cubemap_irradiance(r3d_shader_custom_t* custom)
+bool r3d_shader_load_prepare_irradiance_sh(r3d_shader_custom_t* custom)
 {
     R3D_UNUSED(custom);
 
-    DECL_SHADER(r3d_shader_prepare_cubemap_irradiance_t, prepare, cubemapIrradiance);
-    LOAD_SHADER(cubemapIrradiance, CUBEMAP_VERT, CUBEMAP_IRRADIANCE_FRAG);
+    DECL_SHADER(r3d_shader_prepare_irradiance_sh_t, prepare, irradianceSh);
+    LOAD_SHADER(irradianceSh, SCREEN_VERT, IRRADIANCE_SH_FRAG);
 
-    GET_LOCATION(cubemapIrradiance, uMatProj);
-    GET_LOCATION(cubemapIrradiance, uMatView);
-    GET_LOCATION(cubemapIrradiance, uSourceLevel);
-    GET_LOCATION(cubemapIrradiance, uSourceLevelSize);
+    GET_LOCATION(irradianceSh, uSourceLevel);
+    GET_LOCATION(irradianceSh, uSourceLevelSize);
 
-    USE_SHADER(cubemapIrradiance);
-    SET_SAMPLER(cubemapIrradiance, uSourceTex, R3D_SHADER_SAMPLER_SOURCE_CUBE_0);
+    USE_SHADER(irradianceSh);
+    SET_SAMPLER(irradianceSh, uSourceTex, R3D_SHADER_SAMPLER_SOURCE_CUBE_0);
 
     return true;
 }
@@ -1103,11 +1101,8 @@ bool r3d_shader_load_scene_geometry_motion(r3d_shader_custom_t* custom)
 
 bool r3d_shader_load_scene_forward(r3d_shader_custom_t* custom)
 {
-    char defNumProbes[32] = {0};
-    r3d_string_format(defNumProbes, sizeof(defNumProbes), "MAX_PROBES %i", R3D_SHADER_PROBE_UBO_CAP);
-
     const char* VS_DEFINES[] = {"STAGE_VERT", "FORWARD"};
-    const char* FS_DEFINES[] = {"STAGE_FRAG", "FORWARD", defNumProbes};
+    const char* FS_DEFINES[] = {"STAGE_FRAG", "FORWARD"};
 
     const char* userCode = custom ? custom->program->userCode : NULL;
 
@@ -1429,20 +1424,8 @@ bool r3d_shader_load_deferred_ambient(r3d_shader_custom_t* custom)
 {
     R3D_UNUSED(custom);
 
-    char defNumProbes[32] = {0};
-    r3d_string_format(defNumProbes, sizeof(defNumProbes), "MAX_PROBES %i", R3D_SHADER_PROBE_UBO_CAP);
-
-    const char* FS_DEFINES[] = {defNumProbes};
-
-    shader_source_desc_t desc = {
-        .vsTemplate    = SCREEN_VERT,
-        .fsTemplate    = AMBIENT_FRAG,
-        .fsDefines     = FS_DEFINES,
-        .fsDefineCount = R3D_ARRAY_SIZE(FS_DEFINES),
-    };
-
     DECL_SHADER(r3d_shader_deferred_ambient_t, deferred, ambient);
-    LOAD_SHADER_EX(ambient, desc);
+    LOAD_SHADER(ambient, SCREEN_VERT, AMBIENT_FRAG);
 
     SET_UNIFORM_BUFFER(ambient, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
     SET_UNIFORM_BUFFER(ambient, EnvBlock, R3D_SHADER_BLOCK_SLOT_ENV);
@@ -1990,7 +1973,7 @@ void r3d_shader_quit(void)
     UNLOAD_SHADERS(prepare.smaaEdgeDetection);
     UNLOAD_SHADERS(prepare.smaaBlendingWeights);
     UNLOAD_SHADER(prepare.cubemapFromEquirectangular);
-    UNLOAD_SHADER(prepare.cubemapIrradiance);
+    UNLOAD_SHADER(prepare.irradianceSh);
     UNLOAD_SHADER(prepare.cubemapPrefilter);
     UNLOAD_SHADER(prepare.cubemapProceduralSky);
 
@@ -2091,23 +2074,18 @@ void r3d_shader_forget_texture(GLuint texture)
 
 void r3d_shader_set_uniform_block(r3d_shader_block_t block, const void* data, bool orphan)
 {
-    r3d_shader_set_uniform_block_begin(block, data, R3D_SHADER_BLOCK_SIZES[block], orphan);
-}
-
-void r3d_shader_set_uniform_block_begin(r3d_shader_block_t block, const void* data, size_t size, bool orphan)
-{
     R3D_ASSERT(block < R3D_SHADER_BLOCK_COUNT);
-    R3D_ASSERT(size <= (size_t)R3D_SHADER_BLOCK_SIZES[block]);
 
     GLuint ubo = R3D_MOD_SHADER.uniformBuffers[block];
     int blockSlot = R3D_SHADER_BLOCK_SLOTS[block];
+    int blockSize = R3D_SHADER_BLOCK_SIZES[block];
 
     glBindBuffer(GL_UNIFORM_BUFFER, ubo);
     if (orphan)
     {
-        glBufferData(GL_UNIFORM_BUFFER, R3D_SHADER_BLOCK_SIZES[block], NULL, GL_DYNAMIC_DRAW);
+        glBufferData(GL_UNIFORM_BUFFER, blockSize, NULL, GL_DYNAMIC_DRAW);
     }
-    glBufferSubData(GL_UNIFORM_BUFFER, 0, size, data);
+    glBufferSubData(GL_UNIFORM_BUFFER, 0, blockSize, data);
 
     if (R3D_MOD_SHADER.uniformBindings[block] != ubo)
     {

@@ -41,8 +41,8 @@ struct E_Ambient {
     vec4 rotation;
     vec4 color;
     float energy;
-    int irradiance;         //< Layer of the map, -1 if none
-    int prefilter;
+    int irradiance;         //< Row of the spherical harmonics, -1 if none
+    int prefilter;          //< Layer of the cubemap, -1 if none
 };
 
 struct E_Ssao {

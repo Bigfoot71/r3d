@@ -219,7 +219,7 @@ void L_ComputeDirect(LightSurface s, vec2 screenCoord, inout vec3 diff, inout ve
 
     for (int i = local.x; i < localEnd; i++)
     {
-        int index = L_GetListLight(i);
+        int index = C_GetIndex(i);
         vec4 position = L_GetLightTexel(index, L_TEXEL_POSITION);
 
         vec3 Ldelta = position.xyz - s.P;

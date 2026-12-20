@@ -41,22 +41,22 @@ typedef uint32_t R3D_AmbientFlags;
  * @brief Global environment lighting data.
  *
  * An ambient map is built from a cubemap (like a skybox)
- * and preprocessed into two specialized textures:
+ * and preprocessed into two components:
  *
  *  - irradiance:
  *      Low-frequency lighting used for diffuse IBL.
- *      Captures soft ambient light from all directions.
+ *      Captures soft ambient light from all directions, as L2 spherical harmonics.
  *
  *  - prefilter:
  *      Mipmapped environment used for specular reflections.
  *      Higher mip levels simulate rougher surfaces.
  *
- * Both textures are derived from the same source cubemap,
+ * Both are derived from the same source cubemap,
  * but serve different shading purposes.
  */
 typedef struct R3D_AmbientMap {
-    R3D_AmbientFlags flags;  ///< Components generated for this map
-    uint32_t irradiance;    ///< Diffuse IBL cubemap (may be 0 if not generated)
+    R3D_AmbientFlags flags; ///< Components generated for this map
+    uint32_t irradiance;    ///< Diffuse IBL, spherical harmonics (may be 0 if not generated)
     uint32_t prefilter;     ///< Specular prefiltered cubemap (may be 0 if not generated)
 } R3D_AmbientMap;
 
@@ -88,7 +88,7 @@ R3DAPI R3D_AmbientMap R3D_LoadAmbientMapFromImage(Image image, R3D_CubemapLayout
  * The source cubemap should usually be an HDR sky/environment.
  *
  * Depending on the provided flags, this function:
- *  - convolves the cubemap into diffuse irradiance
+ *  - projects the cubemap into diffuse irradiance
  *  - builds a mipmapped prefiltered cubemap for reflections
  *
  * @param cubemap Source cubemap (environment / sky).

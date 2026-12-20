@@ -264,10 +264,10 @@ typedef enum {
     R3D_SHADER_SAMPLER_MAP_NORMAL           = 3,
     R3D_SHADER_SAMPLER_MAP_ORM              = 4,
 
-    // Light buffers
-    R3D_SHADER_SAMPLER_LIGHT_DATA           = 5,
-    R3D_SHADER_SAMPLER_LIGHT_CLUSTERS       = 6,
-    R3D_SHADER_SAMPLER_LIGHT_INDICES        = 7,
+    // Cluster buffers (lights and probes)
+    R3D_SHADER_SAMPLER_CLUSTER_DATA         = 5,
+    R3D_SHADER_SAMPLER_CLUSTER_TABLE        = 6,
+    R3D_SHADER_SAMPLER_CLUSTER_INDICES      = 7,
 
     // Shadow maps
     R3D_SHADER_SAMPLER_SHADOW_DIR           = 10,
@@ -339,13 +339,13 @@ static const GLenum R3D_MOD_SHADER_SAMPLER_TYPES[R3D_SHADER_SAMPLER_COUNT] =
     [R3D_SHADER_SAMPLER_MAP_EMISSION]           = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_MAP_NORMAL]             = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_MAP_ORM]                = GL_TEXTURE_2D,
-    [R3D_SHADER_SAMPLER_LIGHT_DATA]             = GL_TEXTURE_BUFFER,
-    [R3D_SHADER_SAMPLER_LIGHT_CLUSTERS]         = GL_TEXTURE_BUFFER,
-    [R3D_SHADER_SAMPLER_LIGHT_INDICES]          = GL_TEXTURE_BUFFER,
+    [R3D_SHADER_SAMPLER_CLUSTER_DATA]           = GL_TEXTURE_BUFFER,
+    [R3D_SHADER_SAMPLER_CLUSTER_TABLE]          = GL_TEXTURE_BUFFER,
+    [R3D_SHADER_SAMPLER_CLUSTER_INDICES]        = GL_TEXTURE_BUFFER,
     [R3D_SHADER_SAMPLER_SHADOW_DIR]             = GL_TEXTURE_2D_ARRAY,
     [R3D_SHADER_SAMPLER_SHADOW_SPOT]            = GL_TEXTURE_2D_ARRAY,
     [R3D_SHADER_SAMPLER_SHADOW_OMNI]            = GL_TEXTURE_CUBE_MAP_ARRAY,
-    [R3D_SHADER_SAMPLER_IBL_IRRADIANCE]         = GL_TEXTURE_CUBE_MAP_ARRAY,
+    [R3D_SHADER_SAMPLER_IBL_IRRADIANCE]         = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_IBL_PREFILTER]          = GL_TEXTURE_CUBE_MAP_ARRAY,
     [R3D_SHADER_SAMPLER_IBL_BRDF_LUT]           = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BONE_MATRICES]          = GL_TEXTURE_1D,
@@ -555,23 +555,15 @@ typedef struct {
 } r3d_shader_block_env_t;
 
 typedef struct {
-    alignas(16) Vector4 invRotation;
-    alignas(16) Vector3 center;
-    alignas(4) float blend;
-    alignas(16) Vector3 halfSize;
-    alignas(4) float energy;
-    alignas(16) Vector3 capturePosition;
-    alignas(4) int32_t boxProjection;
-    alignas(4) int32_t irradiance;
-    alignas(4) int32_t prefilter;
-    uint8_t _pad[8];
-} r3d_shader_probe_t;
-
-typedef struct {
-    alignas(4) int32_t uNumProbes;
-    alignas(4) int32_t uNumPrefilterLevels;
-    alignas(4) int32_t uUseAmbientMap;
-    alignas(16) r3d_shader_probe_t uProbes[R3D_SHADER_PROBE_UBO_CAP];
+    alignas(16) int32_t grid[4];        //< xyz: cluster grid size (x = 0 means flat list), w: logarithmic slices
+    alignas(8) int32_t list[2];         //< Flat list: offset, count
+    alignas(8) float slice[2];          //< Depth slice scale and bias
+    alignas(4) int32_t table;           //< First entry of the grid in the cluster table
+    alignas(4) int32_t data;            //< First texel of the probes in the data
+    alignas(4) int32_t numPrefilterLevels;
+    alignas(4) int32_t useProbeEnergy;
+    alignas(4) int32_t useAmbientMap;
+    uint8_t _pad[12];
 } r3d_shader_block_probe_t;
 
 typedef struct {
@@ -767,12 +759,10 @@ typedef struct {
 
 typedef struct {
     GLuint id;
-    r3d_shader_uniform_mat4_t uMatProj;
-    r3d_shader_uniform_mat4_t uMatView;
     r3d_shader_uniform_sampler_t uSourceTex;
     r3d_shader_uniform_float_t uSourceLevel;
     r3d_shader_uniform_int_t uSourceLevelSize;
-} r3d_shader_prepare_cubemap_irradiance_t;
+} r3d_shader_prepare_irradiance_sh_t;
 
 typedef struct {
     GLuint id;
@@ -1238,7 +1228,7 @@ extern struct r3d_mod_shader {
         r3d_shader_prepare_smaa_edge_detection_t smaaEdgeDetection[R3D_ANTI_ALIASING_PRESET_COUNT];
         r3d_shader_prepare_smaa_blending_weights_t smaaBlendingWeights[R3D_ANTI_ALIASING_PRESET_COUNT];
         r3d_shader_prepare_cubemap_from_equirectangular_t cubemapFromEquirectangular;
-        r3d_shader_prepare_cubemap_irradiance_t cubemapIrradiance;
+        r3d_shader_prepare_irradiance_sh_t irradianceSh;
         r3d_shader_prepare_cubemap_prefilter_t cubemapPrefilter;
         r3d_shader_prepare_cubemap_procedural_sky_t cubemapProceduralSky;
     } prepare;
@@ -1328,7 +1318,7 @@ bool r3d_shader_load_prepare_smaa_blending_weights_medium(r3d_shader_custom_t* c
 bool r3d_shader_load_prepare_smaa_blending_weights_high(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_smaa_blending_weights_ultra(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_cubemap_from_equirectangular(r3d_shader_custom_t* custom);
-bool r3d_shader_load_prepare_cubemap_irradiance(r3d_shader_custom_t* custom);
+bool r3d_shader_load_prepare_irradiance_sh(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_cubemap_prefilter(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_cubemap_procedural_sky(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_cubemap_custom_sky(r3d_shader_custom_t* custom);
@@ -1398,7 +1388,7 @@ static const struct r3d_shader_loader {
         r3d_shader_loader_func smaaEdgeDetection[R3D_ANTI_ALIASING_PRESET_COUNT];
         r3d_shader_loader_func smaaBlendingWeights[R3D_ANTI_ALIASING_PRESET_COUNT];
         r3d_shader_loader_func cubemapFromEquirectangular;
-        r3d_shader_loader_func cubemapIrradiance;
+        r3d_shader_loader_func irradianceSh;
         r3d_shader_loader_func cubemapPrefilter;
         r3d_shader_loader_func cubemapProceduralSky;
         r3d_shader_loader_func cubemapCustomSky;
@@ -1485,7 +1475,7 @@ static const struct r3d_shader_loader {
         .smaaBlendingWeights[2] = r3d_shader_load_prepare_smaa_blending_weights_high,
         .smaaBlendingWeights[3] = r3d_shader_load_prepare_smaa_blending_weights_ultra,
         .cubemapFromEquirectangular = r3d_shader_load_prepare_cubemap_from_equirectangular,
-        .cubemapIrradiance = r3d_shader_load_prepare_cubemap_irradiance,
+        .irradianceSh = r3d_shader_load_prepare_irradiance_sh,
         .cubemapPrefilter = r3d_shader_load_prepare_cubemap_prefilter,
         .cubemapProceduralSky = r3d_shader_load_prepare_cubemap_procedural_sky,
         .cubemapCustomSky = r3d_shader_load_prepare_cubemap_custom_sky,
@@ -1580,9 +1570,6 @@ void r3d_shader_forget_texture(GLuint texture);
  * Upload and bind the specified uniform block with the provided data.
  */
 void r3d_shader_set_uniform_block(r3d_shader_block_t block, const void* data, bool orphan);
-
-/* Same, but only uploads the first 'size' bytes, the rest of the block is undefined */
-void r3d_shader_set_uniform_block_begin(r3d_shader_block_t block, const void* data, size_t size, bool orphan);
 
 /*
  * Only bind the specified uniform block without change its data.

@@ -18,7 +18,7 @@
 /*
  * Pushed probes give two things during a frame:
  *   - Jobs: what must be captured, a whole capture or a single step of a sliced one.
- *   - Entries: the captured probes lighting a view, returned by r3d_probe_select().
+ *   - Entries: all the pushed probes by priority, the clusters tell which ones light a view.
  *
  * A capture is rendered in a cubemap, then filtered into the maps of the probe.
  */
@@ -31,7 +31,6 @@
 typedef struct {
     uint32_t handle;
     r3d_core_view_t views[6];
-    int lightLists[6];          //< Set when the light lists are built
     int firstFace, endFace;
     int passCount;              //< The job is repeated for each bounce
     bool finish;
@@ -40,12 +39,12 @@ typedef struct {
     bool shadows;
 } r3d_probe_job_t;
 
-/* Probe lighting a view */
+/* Pushed probe, its index is the one used by the shaders */
 typedef struct {
-    R3D_Probe probe;
-    R3D_AmbientMap map;
-    Vector3 capturePosition;    //< The probe may have moved since its capture
-    float sortKey;
+    uint32_t handle;
+    R3D_OrientedBox influence;  //< Box with the distance where the light fades
+    const R3D_Probe* probe;
+    float volume;
 } r3d_probe_entry_t;
 
 // ========================================
@@ -76,6 +75,21 @@ void r3d_probe_push(const R3D_Probe* probe, R3D_ProbeUpdate update);
 /* Returns true if at least one probe was pushed */
 bool r3d_probe_any(void);
 
+/* Sorts the pushed probes, smallest box first, and adds them to the cluster data */
+void r3d_probe_prepare(void);
+
+/* Returns the sorted probes */
+const r3d_probe_entry_t* r3d_probe_entries(int* count);
+
+/* Returns the first texel of the probes in the cluster data */
+int r3d_probe_data_offset(void);
+
+/* Returns true if the maps of the probe can be used */
+bool r3d_probe_is_captured(uint32_t handle);
+
+/* Returns true if at least one job must be done in this frame */
+bool r3d_probe_has_jobs(void);
+
 /* Returns the jobs of the frame */
 r3d_probe_job_t* r3d_probe_jobs(int* count);
 
@@ -87,12 +101,5 @@ R3D_AmbientMap r3d_probe_job_maps(const r3d_probe_job_t* job);
 
 /* Ends the pass of a job, once finished its capture starts lighting the scene */
 void r3d_probe_job_end(const r3d_probe_job_t* job);
-
-/*
- * Returns the captured probes touching a frustum (all of them if NULL), smallest box first.
- * Limited to the closest ones beyond R3D_HINT_PROBE_MAX_ACTIVE. 'excluded' is a handle, 0 if none.
- * The result is valid until the next call.
- */
-const r3d_probe_entry_t* r3d_probe_select(const R3D_Frustum* frustum, Vector3 viewPosition, uint32_t excluded, int* count);
 
 #endif // R3D_MODULE_PROBE_H
