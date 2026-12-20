@@ -39,7 +39,7 @@ bool r3d_ibl_init(void);
 /* Deinitialize module (called once during R3D_Close) */
 void r3d_ibl_quit(void);
 
-/* Reserves a layer for each map of the flags, their content is undefined */
+/* Reserves a layer for each map of the flags, their content is undefined. Returns a null map if there is no room */
 R3D_AmbientMap r3d_ibl_acquire(R3D_AmbientFlags flags);
 
 /* Releases the layers of the maps */

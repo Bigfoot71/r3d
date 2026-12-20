@@ -65,6 +65,8 @@ R3D_AmbientMap R3D_LoadAmbientMapFromImage(Image image, R3D_CubemapLayout layout
 R3D_AmbientMap R3D_GenAmbientMap(R3D_Cubemap cubemap, R3D_AmbientFlags flags)
 {
     R3D_AmbientMap ambientMap = r3d_ibl_acquire(flags);
+    if (ambientMap.flags == 0) return ambientMap;
+
     R3D_UpdateAmbientMap(ambientMap, cubemap);
     return ambientMap;
 }

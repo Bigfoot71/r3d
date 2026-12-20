@@ -211,13 +211,16 @@ void r3d_probe_quit(void)
 
 uint32_t r3d_probe_create(R3D_AmbientFlags flags)
 {
+    R3D_AmbientMap map = r3d_ibl_acquire(flags);
+    if (map.flags == 0) return 0;
+
     size_t index = 0;
     while (index < G.states.count && G.states.data[index].used) index++;
 
     if (index == G.states.count) R3D_ARRAY_RESIZE(G.states, index + 1);
 
     G.states.data[index] = (probe_state_t) {
-        .map = r3d_ibl_acquire(flags),
+        .map = map,
         .capture = -1,
         .used = true,
     };

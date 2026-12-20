@@ -21,6 +21,7 @@
 // ========================================
 
 #define LAYER_GROWTH    8
+#define MAX_LAYERS      (256 / 6)   //< Minimum of GL_MAX_ARRAY_TEXTURE_LAYERS in OpenGL 3.3, a cubemap takes 6
 #define CUBEMAP_FORMAT  GL_RGBA16F
 
 // ========================================
@@ -143,7 +144,7 @@ static void bind_array_fbo(const ibl_array_t* array, int layer, int face, int le
 static void grow_array(ibl_array_t* array)
 {
     int oldCount = (int)array->layers.count;
-    int newCount = oldCount + LAYER_GROWTH;
+    int newCount = R3D_MIN(oldCount + LAYER_GROWTH, MAX_LAYERS);
 
     GLuint texture = create_array_texture(array->size, array->levels, newCount);
 
@@ -172,12 +173,13 @@ static void grow_array(ibl_array_t* array)
     R3D_ARRAY_RESIZE(array->layers, newCount);
 }
 
-/* Returns the index + 1 of the reserved layer, see R3D_AmbientMap */
+/* Returns the index + 1 of the reserved layer, see R3D_AmbientMap, or 0 if the array is full */
 static uint32_t acquire_layer(ibl_array_t* array)
 {
     size_t layer = 0;
     while (layer < array->layers.count && array->layers.data[layer]) layer++;
 
+    if (layer == MAX_LAYERS) return 0;
     if (layer == array->layers.count) grow_array(array);
     array->layers.data[layer] = true;
 
@@ -227,8 +229,18 @@ R3D_AmbientMap r3d_ibl_acquire(R3D_AmbientFlags flags)
 {
     R3D_AmbientMap map = {.flags = flags};
 
-    if (R3D_BIT_ANY(flags, R3D_AMBIENT_ILLUMINATION)) map.irradiance = acquire_layer(&G.maps[R3D_IBL_MAP_IRRADIANCE]);
-    if (R3D_BIT_ANY(flags, R3D_AMBIENT_REFLECTION)) map.prefilter = acquire_layer(&G.maps[R3D_IBL_MAP_PREFILTER]);
+    bool irradiance = R3D_BIT_ANY(flags, R3D_AMBIENT_ILLUMINATION);
+    bool prefilter = R3D_BIT_ANY(flags, R3D_AMBIENT_REFLECTION);
+
+    if (irradiance) map.irradiance = acquire_layer(&G.maps[R3D_IBL_MAP_IRRADIANCE]);
+    if (prefilter) map.prefilter = acquire_layer(&G.maps[R3D_IBL_MAP_PREFILTER]);
+
+    if ((irradiance && map.irradiance == 0) || (prefilter && map.prefilter == 0))
+    {
+        R3D_TRACELOG(LOG_WARNING, "No more room for ambient maps and probes (max: %d per component)", MAX_LAYERS);
+        r3d_ibl_release(map);
+        return (R3D_AmbientMap) {0};
+    }
 
     return map;
 }

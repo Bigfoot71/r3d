@@ -93,7 +93,7 @@ R3DAPI R3D_AmbientMap R3D_LoadAmbientMapFromImage(Image image, R3D_CubemapLayout
  *
  * @param cubemap Source cubemap (environment / sky).
  * @param flags   Which components to generate (irradiance, reflection, or both).
- * @return A fully initialized ambient map.
+ * @return A fully initialized ambient map, zeroed if there is no more room (see R3D_LoadProbe()).
  */
 R3DAPI R3D_AmbientMap R3D_GenAmbientMap(R3D_Cubemap cubemap, R3D_AmbientFlags flags);
 

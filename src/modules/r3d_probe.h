@@ -58,7 +58,7 @@ bool r3d_probe_init(void);
 /* Deinitialize module (called once during R3D_Close) */
 void r3d_probe_quit(void);
 
-/* Creates a probe with the maps of the flags, returns its handle */
+/* Creates a probe with the maps of the flags, returns its handle or 0 if there is no room */
 uint32_t r3d_probe_create(R3D_AmbientFlags flags);
 
 /* Destroys a probe and releases its maps */

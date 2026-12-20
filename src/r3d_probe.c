@@ -25,9 +25,12 @@ R3D_Probe R3D_LoadProbe(R3D_AmbientFlags flags, Vector3 position, Vector3 size)
         return (R3D_Probe) {0};
     }
 
+    uint32_t handle = r3d_probe_create(flags);
+    if (handle == 0) return (R3D_Probe) {0};
+
     R3D_Probe probe = {
         .flags         = flags,
-        .handle        = r3d_probe_create(flags),
+        .handle        = handle,
         .position      = position,
         .rotation      = QuaternionIdentity(),
         .size          = size,
