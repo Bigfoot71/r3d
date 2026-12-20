@@ -58,6 +58,8 @@ typedef struct {
  */
 extern struct r3d_core_state {
     R3D_Viewport* viewport;             //< Viewport being rendered, NULL outside R3D_Begin*()/R3D_End()
+    const R3D_Environment* environment; //< Environment being rendered, also set between R3D_BeginProbes()/R3D_EndProbes()
+    R3D_Environment probeEnvironment;   //< What the captures use of the environment given to R3D_BeginProbes()
     RenderTexture screen;               //< Texture target (screen if null id)
     R3D_Material material;              //< Default material to use
     r3d_core_view_t viewState;          //< Current view state

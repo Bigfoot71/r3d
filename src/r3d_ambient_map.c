@@ -20,7 +20,7 @@
 #include "./modules/r3d_pipeline.h"
 #include "./modules/r3d_geometry.h"
 #include "./modules/r3d_shader.h"
-#include "./modules/r3d_env.h"
+#include "./modules/r3d_ibl.h"
 
 // ========================================
 // PUBLIC API
@@ -64,60 +64,16 @@ R3D_AmbientMap R3D_LoadAmbientMapFromImage(Image image, R3D_CubemapLayout layout
 
 R3D_AmbientMap R3D_GenAmbientMap(R3D_Cubemap cubemap, R3D_AmbientFlags flags)
 {
-    R3D_AmbientMap ambientMap = {0};
+    R3D_AmbientMap ambientMap = r3d_ibl_acquire(flags);
+    if (ambientMap.flags == 0) return ambientMap;
 
-    r3d_pipeline_invalidate();
-    r3d_framebuffer_save_state();
-    r3d_geometry_bind();
-
-    int irradiance = -1;
-    if (R3D_BIT_ANY(flags, R3D_AMBIENT_ILLUMINATION))
-    {
-        irradiance = r3d_env_irradiance_acquire_layer();
-        if (irradiance < 0)
-        {
-            R3D_TRACELOG(LOG_WARNING, "Failed to reserve irradiance cubemap for ambient map");
-            return ambientMap;
-        }
-        r3d_pass_prepare_irradiance(irradiance, cubemap.texture, cubemap.size);
-    }
-
-    int prefilter = -1;
-    if (R3D_BIT_ANY(flags, R3D_AMBIENT_REFLECTION))
-    {
-        prefilter = r3d_env_prefilter_acquire_layer();
-        if (prefilter < 0)
-        {
-            R3D_TRACELOG(LOG_WARNING, "Failed to reserve irradiance cubemap for ambient map");
-            r3d_env_irradiance_release_layer(irradiance);
-            return ambientMap;
-        }
-        r3d_pass_prepare_prefilter(prefilter, cubemap.texture, cubemap.size);
-    }
-
-    r3d_shader_invalidate_cache();
-    glBindVertexArray(0);
-    r3d_framebuffer_restore_state();
-    r3d_pipeline_reset();
-
-    ambientMap.irradiance = irradiance + 1;
-    ambientMap.prefilter  = prefilter + 1;
-    ambientMap.flags      = flags;
-
+    R3D_UpdateAmbientMap(ambientMap, cubemap);
     return ambientMap;
 }
 
 void R3D_UnloadAmbientMap(R3D_AmbientMap ambientMap)
 {
-    if (ambientMap.irradiance > 0)
-    {
-        r3d_env_irradiance_release_layer((int)ambientMap.irradiance - 1);
-    }
-
-    if (ambientMap.prefilter > 0)
-    {
-        r3d_env_prefilter_release_layer((int)ambientMap.prefilter - 1);
-    }
+    r3d_ibl_release(ambientMap);
 }
 
 void R3D_UpdateAmbientMap(R3D_AmbientMap ambientMap, R3D_Cubemap cubemap)
@@ -126,15 +82,7 @@ void R3D_UpdateAmbientMap(R3D_AmbientMap ambientMap, R3D_Cubemap cubemap)
     r3d_framebuffer_save_state();
     r3d_geometry_bind();
 
-    if (R3D_BIT_ANY(ambientMap.flags, R3D_AMBIENT_ILLUMINATION) && ambientMap.irradiance > 0)
-    {
-        r3d_pass_prepare_irradiance((int)ambientMap.irradiance - 1, cubemap.texture, cubemap.size);
-    }
-
-    if (R3D_BIT_ANY(ambientMap.flags, R3D_AMBIENT_REFLECTION) && ambientMap.prefilter > 0)
-    {
-        r3d_pass_prepare_prefilter((int)ambientMap.prefilter - 1, cubemap.texture, cubemap.size);
-    }
+    r3d_pass_prepare_ambient_map(ambientMap, cubemap.texture, cubemap.size);
 
     r3d_shader_invalidate_cache();
     glBindVertexArray(0);

@@ -61,28 +61,28 @@ int main(void)
     R3D_ShadowMap sunShadow = R3D_LoadShadowMap(R3D_LIGHT_DIR);
     sunShadow.softness = 1.5f;
 
-    // --- Probes ---
-    // A probe captures its surroundings from one point. Within its range, this capture replaces
+    // --- Probe ---
+    // A probe captures its surroundings from one point. Within its box, this capture replaces
     // the sky as ambient light and reflections, the arcades receive the light bounced by the
     // sunlit courtyard. 'interior' (false here, the courtyard is open) would leave the sky out
 
-    R3D_Probe lightProbe = R3D_LoadProbe(R3D_PROBE_ILLUMINATION, false, true);
-    lightProbe.position = (Vector3) {0, 3, 0};
-    lightProbe.range = 16.0f;
+    Vector3 center = Vector3Scale(Vector3Add(sponza.aabb.min, sponza.aabb.max), 0.5f);
+    Vector3 size = Vector3Subtract(sponza.aabb.max, sponza.aabb.min);
 
-    R3D_Probe reflectionProbe = R3D_LoadProbe(R3D_PROBE_REFLECTION, false, true);
-    reflectionProbe.position = (Vector3) {0, 1.5f, 0};
-    reflectionProbe.range = 16.0f;
+    R3D_Probe probe = R3D_LoadProbe(R3D_AMBIENT_ILLUMINATION | R3D_AMBIENT_REFLECTION, center, size);
+    probe.energy = env->ambient.energy;
+    probe.bounces = 3;
+    probe.captureOffset = Vector3Subtract((Vector3) {0, 3, 0}, center); // Low enough to see the arcades
 
     // --- Settings ---
 
     float sunYaw = 20.0f, sunPitch = 78.0f;
-    bool probes = true;
+    bool probeOn = true;
     bool ssao = true, ssgi = true, ssr = false;
     float ssaoIntensity = 1.0f, ssgiIntensity = 1.0f;
     bool fog = true;
     int output = R3D_OUTPUT_SCENE;
-    bool probesDirty = true;
+    bool probeDirty = false;
 
     Camera3D camera = {
         .position = {9.5f, 1.6f, 0.0f},
@@ -112,13 +112,12 @@ int main(void)
 
                 R3D_PushLightEx(sun, sunShadow, true);
 
-                // Probes are captured once, then only when asked (here when the sun moves):
-                // a capture renders the scene six times, too costly for every frame
-                if (probes)
+                // The probe is captured once, then only when asked (here when the sun moves).
+                // A capture renders the scene six times, 'sliced' spreads it over several frames
+                if (probeOn)
                 {
-                    R3D_PushProbe(lightProbe, probesDirty);
-                    R3D_PushProbe(reflectionProbe, probesDirty);
-                    probesDirty = false;
+                    R3D_PushProbe(probe, probeDirty ? R3D_PROBE_UPDATE_SLICED : R3D_PROBE_UPDATE_NONE);
+                    probeDirty = false;
                 }
 
                 R3D_DrawModel(sponza, Vector3Zero(), 1.0f);
@@ -127,11 +126,11 @@ int main(void)
 
             UI_Begin("SPONZA");
                 UI_Section("Sun");
-                probesDirty |= UI_Slider("Direction", &sunYaw, -180.0f, 180.0f);
-                probesDirty |= UI_Slider("Height", &sunPitch, 10.0f, 90.0f);
+                probeDirty |= UI_Slider("Direction", &sunYaw, -180.0f, 180.0f);
+                probeDirty |= UI_Slider("Height", &sunPitch, 10.0f, 90.0f);
                 UI_Toggle("Volumetric fog", &fog);
                 UI_Section("Indirect lighting");
-                probesDirty |= UI_Toggle("Probes", &probes);
+                UI_Toggle("Probe", &probeOn);
                 UI_Toggle("SSAO", &ssao);
                 UI_Slider("SSAO intensity", &ssaoIntensity, 0.0f, 3.0f);
                 UI_Toggle("SSGI", &ssgi);
@@ -146,8 +145,7 @@ int main(void)
         EndDrawing();
     }
 
-    R3D_UnloadProbe(reflectionProbe);
-    R3D_UnloadProbe(lightProbe);
+    R3D_UnloadProbe(probe);
     R3D_UnloadShadowMap(sunShadow);
     R3D_UnloadAmbientMap(ambient);
     R3D_UnloadCubemap(sky);

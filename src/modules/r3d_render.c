@@ -270,6 +270,31 @@ static int compare_sort(const void* a, const void* b)
     return (x->call > y->call) - (x->call < y->call);
 }
 
+/* Sorts the calls of a list, only the visible ones if 'visible' is set, returns their number */
+static size_t sort_list(r3d_render_list_enum_t list, const uint8_t* visible, Vector3 viewPosition)
+{
+    int* calls = R3D_MOD_RENDER.lists[list].data;
+    size_t count = R3D_MOD_RENDER.lists[list].count;
+
+    G.sort.count = 0;
+    R3D_ARRAY_RESERVE(G.sort, count);
+
+    for (size_t i = 0; i < count; i++)
+    {
+        if (visible != NULL && !visible[calls[i]]) continue;
+        G.sort.data[G.sort.count++] = make_sort_entry(list, calls[i], viewPosition);
+    }
+
+    qsort(G.sort.data, G.sort.count, sizeof(render_sort_t), compare_sort);
+
+    for (size_t i = 0; i < G.sort.count; i++)
+    {
+        calls[i] = G.sort.data[i].call;
+    }
+
+    return G.sort.count;
+}
+
 // ========================================
 // INTERNAL DRAW FUNCTIONS
 // ========================================
@@ -519,32 +544,19 @@ void r3d_render_cull(const R3D_Frustum* frustum)
     }
 }
 
-void r3d_render_sort_visible(Vector3 viewPosition)
+void r3d_render_sort(Vector3 viewPosition)
 {
-    const uint8_t* visible = R3D_MOD_RENDER.visible.data;
-
     for (int l = 0; l < R3D_RENDER_LIST_COUNT; l++)
     {
-        int* calls = R3D_MOD_RENDER.lists[l].data;
-        size_t count = R3D_MOD_RENDER.lists[l].count;
+        sort_list(l, NULL, viewPosition);
+    }
+}
 
-        G.sort.count = 0;
-        R3D_ARRAY_RESERVE(G.sort, count);
-
-        for (size_t i = 0; i < count; i++)
-        {
-            if (!visible[calls[i]]) continue;
-            G.sort.data[G.sort.count++] = make_sort_entry(l, calls[i], viewPosition);
-        }
-
-        qsort(G.sort.data, G.sort.count, sizeof(render_sort_t), compare_sort);
-
-        for (size_t i = 0; i < G.sort.count; i++)
-        {
-            calls[i] = G.sort.data[i].call;
-        }
-
-        R3D_MOD_RENDER.lists[l].count = G.sort.count;
+void r3d_render_sort_visible(Vector3 viewPosition)
+{
+    for (int l = 0; l < R3D_RENDER_LIST_COUNT; l++)
+    {
+        R3D_MOD_RENDER.lists[l].count = sort_list(l, R3D_MOD_RENDER.visible.data, viewPosition);
     }
 }
 

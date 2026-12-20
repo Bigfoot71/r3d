@@ -54,6 +54,7 @@ typedef struct {
     float shadowSlopeBias;      // Slope-scaled depth bias
     float shadowFar;            // Far plane for shadow projection
     int shadowLayer;            // Shadow map layer index, -1 if no shadow
+    R3D_Layer shadowCullMask;   // Layers casting shadows
     R3D_LightType type;
 } r3d_light_data_t;
 
@@ -107,12 +108,9 @@ typedef struct {
 extern struct r3d_light {
     r3d_light_shadow_array_t shadowArrays[R3D_LIGHT_TYPE_COUNT];
     R3D_ARRAY(r3d_light_shadow_job_t) shadowJobs;
-    r3d_light_data_array_t lights;  // in GPU order after r3d_light_upload()
+    r3d_light_data_array_t lights;  // in GPU order after r3d_light_prepare()
     r3d_light_data_array_t sorted;  // scratch used to sort the lights
-    R3D_ARRAY(float) gpuData;       // content of the light buffer
     r3d_light_counts_t counts;
-    r3d_gl_stream_texture_t data;   // Light data (RGBA32F texels)
-    int maxTexels;                  // GL_MAX_TEXTURE_BUFFER_SIZE
 } R3D_MOD_LIGHT;
 
 // ========================================
@@ -131,14 +129,17 @@ void r3d_light_push(const R3D_Light* light, const R3D_ShadowMap* map, bool updat
 /* Removes all the lights and shadow jobs of the frame */
 void r3d_light_clear(void);
 
-/* Sorts the lights in GPU order and uploads the light buffer, see r3d_light_counts_t */
-void r3d_light_upload(void);
+/* Sorts the lights in GPU order and writes them at the start of the cluster data, see r3d_light_counts_t */
+void r3d_light_prepare(void);
 
-/* Returns a light by its GPU index, valid after r3d_light_upload() */
+/*
+ * Replaces the shadow jobs by the ones of the directional lights, fitted around a point instead
+ * of the camera, then writes the lights again. Returns false if there is nothing to render.
+ */
+bool r3d_light_fit_dir_shadows(Vector3 center);
+
+/* Returns a light by its GPU index, valid after r3d_light_prepare() */
 const r3d_light_data_t* r3d_light_get(int index);
-
-/* Returns the buffer texture of the light data (RGBA32F) */
-GLuint r3d_light_texture(void);
 
 /**/
 const char* r3d_light_type_name(R3D_LightType type);

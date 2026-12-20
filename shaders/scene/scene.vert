@@ -62,9 +62,9 @@ flat   out vec3 vEmission;
 smooth out vec4 vColor;
 smooth out mat3 vTBN;
 
-#if defined(GEOMETRY) || defined(FORWARD) || defined(UNLIT) || defined(PROBE)
+#if defined(GEOMETRY) || defined(FORWARD) || defined(UNLIT)
 smooth out float vLinearDepth;
-#endif // GEOMETRY || FORWARD || UNLIT || PROBE
+#endif // GEOMETRY || FORWARD || UNLIT
 
 #if defined(MOTION)
 smooth out vec4 vClipPosition;
@@ -103,14 +103,10 @@ uniform bool uSkinning;
 uniform int uBillboard;
 #endif // !DECAL
 
-#if defined(PROBE)
-uniform mat4 uMatView;
-#endif // PROBE
-
-#if defined(DEPTH) || defined(DEPTH_CUBE) || defined(PROBE)
+#if defined(DEPTH) || defined(DEPTH_CUBE)
 uniform mat4 uMatInvView;   // inv view only for billboard modes
 uniform mat4 uMatViewProj;
-#endif // DEPTH || DEPTH_CUBE || PROBE
+#endif // DEPTH || DEPTH_CUBE
 
 // ================================
 // Helper Functions
@@ -290,9 +286,7 @@ void main()
 
 #if defined(GEOMETRY) || defined(FORWARD) || defined(UNLIT)
     vLinearDepth = -(uView.view * vec4(vPosition, 1.0)).z;
-#elif defined(PROBE)
-    vLinearDepth = -(uMatView * vec4(vPosition, 1.0)).z;
-#endif // GEOMETRY || FORWARD || UNLIT || PROBE
+#endif // GEOMETRY || FORWARD || UNLIT
 
     gl_Position = MATRIX_VIEW_PROJECTION * vec4(vPosition, 1.0);
 

@@ -18,43 +18,37 @@
 #include "../modules/r3d_pipeline.h"
 #include "../modules/r3d_geometry.h"
 #include "../modules/r3d_shader.h"
-#include "../modules/r3d_env.h"
+#include "../modules/r3d_ibl.h"
 
 // ========================================
-// COMMON ENVIRONMENT GENERATION
+// INTERNAL FUNCTIONS
 // ========================================
 
-void r3d_pass_prepare_irradiance(int layerMap, GLuint srcCubemap, int srcSize)
+static void prepare_irradiance(int row, GLuint srcCubemap, int srcSize)
 {
-    Matrix matProj = MatrixPerspective(90.0 * DEG2RAD, 1.0, 0.1, 10.0);
+    // Only low frequencies are kept, a small level of the source is enough
+    const int maxSize = 8;
 
-    // First source level not larger than the requested integration size
-    int maxSize = R3D_HINT(R3D_HINT_IBL_IRRADIANCE_QUALITY);
     int level = 0, levelSize = srcSize;
-    while (levelSize > maxSize && levelSize > 1)
+    while (levelSize > maxSize)
     {
         levelSize >>= 1;
         level++;
     }
 
-    R3D_SHADER_USE(prepare.cubemapIrradiance);
+    R3D_SHADER_USE(prepare.irradianceSh);
     r3d_pipeline_apply(&(r3d_pipeline_t) {0});
 
-    R3D_SHADER_BIND_SAMPLER(prepare.cubemapIrradiance, uSourceTex, srcCubemap);
+    R3D_SHADER_BIND_SAMPLER(prepare.irradianceSh, uSourceTex, srcCubemap);
 
-    R3D_SHADER_SET_FLOAT(prepare.cubemapIrradiance, uSourceLevel, (float)level);
-    R3D_SHADER_SET_INT(prepare.cubemapIrradiance, uSourceLevelSize, levelSize);
-    R3D_SHADER_SET_MAT4(prepare.cubemapIrradiance, uMatProj, matProj);
+    R3D_SHADER_SET_FLOAT(prepare.irradianceSh, uSourceLevel, (float)level);
+    R3D_SHADER_SET_INT(prepare.irradianceSh, uSourceLevelSize, levelSize);
 
-    for (int i = 0; i < 6; i++)
-    {
-        r3d_env_irradiance_bind_fbo(layerMap, i);
-        R3D_SHADER_SET_MAT4(prepare.cubemapIrradiance, uMatView, R3D.matCubeViews[i]);
-        R3D_GEOMETRY_CUBE();
-    }
+    r3d_ibl_bind_irradiance(row);
+    R3D_GEOMETRY_SCREEN();
 }
 
-void r3d_pass_prepare_prefilter(int layerMap, GLuint srcCubemap, int srcSize)
+static void prepare_prefilter(int layerMap, GLuint srcCubemap, int srcSize)
 {
     Matrix matProj = MatrixPerspective(90.0 * DEG2RAD, 1.0, 0.1, 10.0);
     int srcNumLevels = r3d_get_mip_levels_1d(srcSize);
@@ -69,7 +63,7 @@ void r3d_pass_prepare_prefilter(int layerMap, GLuint srcCubemap, int srcSize)
     R3D_SHADER_SET_INT(prepare.cubemapPrefilter, uSampleCount, R3D_HINT(R3D_HINT_IBL_PREFILTER_SAMPLES));
     R3D_SHADER_SET_MAT4(prepare.cubemapPrefilter, uMatProj, matProj);
 
-    int numLevels = r3d_get_mip_levels_1d(R3D_HINT(R3D_HINT_IBL_PREFILTER_SIZE));
+    int numLevels = r3d_ibl_prefilter_levels();
 
     for (int mip = 0; mip < numLevels; mip++)
     {
@@ -78,9 +72,19 @@ void r3d_pass_prepare_prefilter(int layerMap, GLuint srcCubemap, int srcSize)
 
         for (int i = 0; i < 6; i++)
         {
-            r3d_env_prefilter_bind_fbo(layerMap, i, mip);
+            r3d_ibl_bind_prefilter(layerMap, i, mip);
             R3D_SHADER_SET_MAT4(prepare.cubemapPrefilter, uMatView, R3D.matCubeViews[i]);
             R3D_GEOMETRY_CUBE();
         }
     }
+}
+
+// ========================================
+// COMMON ENVIRONMENT GENERATION
+// ========================================
+
+void r3d_pass_prepare_ambient_map(R3D_AmbientMap map, GLuint srcCubemap, int srcSize)
+{
+    if (map.irradiance > 0) prepare_irradiance((int)map.irradiance - 1, srcCubemap, srcSize);
+    if (map.prefilter > 0) prepare_prefilter((int)map.prefilter - 1, srcCubemap, srcSize);
 }

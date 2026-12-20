@@ -9,6 +9,7 @@
 #ifndef R3D_COMMON_PASS_H
 #define R3D_COMMON_PASS_H
 
+#include <r3d/r3d_ambient_map.h>
 #include <raylib.h>
 #include <glad.h>
 
@@ -16,7 +17,7 @@
 // COMMON ENVIRONMENT GENERATION
 // ========================================
 
-void r3d_pass_prepare_irradiance(int layerMap, GLuint srcCubemap, int srcSize);
-void r3d_pass_prepare_prefilter(int layerMap, GLuint srcCubemap, int srcSize);
+/* Filters a cubemap with mipmaps into each map that the ambient map has */
+void r3d_pass_prepare_ambient_map(R3D_AmbientMap map, GLuint srcCubemap, int srcSize);
 
 #endif // R3D_COMMON_PASS_H

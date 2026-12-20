@@ -143,8 +143,13 @@ void r3d_render_call_push(const r3d_render_call_t* call);
 void r3d_render_cull(const R3D_Frustum* frustum);
 
 /*
- * Removes the calls culled by the last r3d_render_cull() from the lists and sorts them:
+ * Sorts all the calls of the lists, to render several views from the same position:
  * opaque front to back by material, blend back to front, decals by material.
+ */
+void r3d_render_sort(Vector3 viewPosition);
+
+/*
+ * Same sort, but first removes the calls culled by the last r3d_render_cull() from the lists.
  * The removed calls are gone for the following culls, call it after the other views.
  */
 void r3d_render_sort_visible(Vector3 viewPosition);

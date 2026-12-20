@@ -18,7 +18,7 @@
   Allow the use of a transparent background color, making it transparent by default.
   We could either keep the background color as an option, or simply remove it and let the buffer being rendered to determine the background when no skybox is present.
 
-* [ ] **Work on a more efficient method for illumination probes**
+* [x] **Work on a more efficient method for illumination probes**
   This could use spherical harmonics, or simply the same approach with fewer iterations. It will depend on what proves feasible.
 
 * [X] **Adding an optional scene context system**

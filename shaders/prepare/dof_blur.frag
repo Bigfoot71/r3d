@@ -16,7 +16,7 @@
 
 #include <ubo/frame.glsl>
 #include <lib/math.glsl>
-#include <ubo/fx.glsl>
+#include <ubo/env.glsl>
 
 noperspective in vec2 vTexCoord;
 

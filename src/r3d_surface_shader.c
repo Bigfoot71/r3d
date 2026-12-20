@@ -28,7 +28,7 @@ typedef uint32_t usage_hint_t;
 #define USAGE_HINT_UNLIT   (1 << 3)   //< Build: unlit
 #define USAGE_HINT_SHADOW  (1 << 4)   //< Build: depth, depthCube
 #define USAGE_HINT_DECAL   (1 << 5)   //< Build: decal
-#define USAGE_HINT_PROBE   (1 << 6)   //< Build: probeForward, probeUnlit
+#define USAGE_HINT_PROBE   (1 << 6)   //< Build: forward, unlit
 
 // ========================================
 // INTERNAL FUNCTIONS
@@ -423,13 +423,11 @@ bool compile_shader_variants(R3D_SurfaceShader* shader, usage_hint_t usage)
         r3d_shader_loader_func func;
     } variants[] = {
         {"geometry",      USAGE_HINT_OPAQUE, R3D_MOD_SHADER_LOADER.scene.geometry[R3D_SHADER_GEOMETRY_BASE]},
-        {"forward",       USAGE_HINT_BLEND , R3D_MOD_SHADER_LOADER.scene.forward},
-        {"unlit",         USAGE_HINT_UNLIT,  R3D_MOD_SHADER_LOADER.scene.unlit},
+        {"forward",       USAGE_HINT_BLEND | USAGE_HINT_PROBE, R3D_MOD_SHADER_LOADER.scene.forward},
+        {"unlit",         USAGE_HINT_UNLIT | USAGE_HINT_PROBE,  R3D_MOD_SHADER_LOADER.scene.unlit},
         {"depth",         USAGE_HINT_SHADOW, R3D_MOD_SHADER_LOADER.scene.depth},
         {"depth-cube",    USAGE_HINT_SHADOW, R3D_MOD_SHADER_LOADER.scene.depthCube},
         {"decal",         USAGE_HINT_DECAL,  R3D_MOD_SHADER_LOADER.scene.decal},
-        {"probe-forward", USAGE_HINT_PROBE,  R3D_MOD_SHADER_LOADER.scene.probeForward},
-        {"probe-unlit",   USAGE_HINT_PROBE,  R3D_MOD_SHADER_LOADER.scene.probeUnlit},
     };
 
     for (int i = 0; i < (int)R3D_ARRAY_SIZE(variants); i++)

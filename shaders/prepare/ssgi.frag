@@ -28,7 +28,7 @@ const float SAME_SURFACE_NORMAL = 0.95;
 #include <wrap/view.glsl>
 #include <lib/color.glsl>
 #include <lib/math.glsl>
-#include <ubo/fx.glsl>
+#include <ubo/env.glsl>
 
 // ================================
 // Common

@@ -9,65 +9,59 @@
 #include <r3d/r3d_probe.h>
 #include <r3d_config.h>
 #include <raymath.h>
-#include <stddef.h>
-#include <stdint.h>
 
-#include "./modules/r3d_env.h"
+#include "./common/r3d_helper.h"
+#include "./modules/r3d_probe.h"
 
 // ========================================
 // PUBLIC API
 // ========================================
 
-R3D_Probe R3D_LoadProbe(R3D_ProbeType type, bool interior, bool shadow)
+R3D_Probe R3D_LoadProbe(R3D_AmbientFlags flags, Vector3 position, Vector3 size)
 {
-    R3D_Probe probe = {0};
-
-    int layer = -1;
-    switch (type)
+    if (!R3D_BIT_ANY(flags, R3D_AMBIENT_ILLUMINATION | R3D_AMBIENT_REFLECTION))
     {
-    case R3D_PROBE_ILLUMINATION:
-        layer = r3d_env_irradiance_acquire_layer();
-        break;
-    case R3D_PROBE_REFLECTION:
-        layer = r3d_env_prefilter_acquire_layer();
-        break;
+        R3D_TRACELOG(LOG_WARNING, "Failed to load probe, the flags don't select any component");
+        return (R3D_Probe) {0};
     }
 
-    if (!r3d_env_probe_layer_is_valid(type, layer))
-    {
-        R3D_TRACELOG(LOG_WARNING, "Failed to load probe (type: %s)", r3d_env_probe_type_name(type));
-        return probe;
-    }
+    uint32_t handle = r3d_probe_create(flags);
+    if (handle == 0) return (R3D_Probe) {0};
 
-    probe.type     = type;
-    probe.handle   = (uint32_t)(1 + layer);
-    probe.position = (Vector3) {0};
-    probe.falloff  = 1.0f;
-    probe.range    = 10.0f;
-    probe.interior = interior;
-    probe.shadows  = shadow;
+    R3D_Probe probe = {
+        .flags         = flags,
+        .handle        = handle,
+        .position      = position,
+        .rotation      = QuaternionIdentity(),
+        .size          = size,
+        .blend         = 0.5f,
+        .energy        = 1.0f,
+        .nearPlane     = 0.05f,
+        .farPlane      = 1000.0f,
+        .cullMask      = R3D_LAYER_ALL,
+        .bounces       = 1,
+        .boxProjection = true,
+        .interior      = false,
+        .shadows       = true,
+    };
 
-    R3D_TRACELOG(LOG_INFO, "Probe loaded successfully (type: %s)", r3d_env_probe_type_name(type));
+    R3D_TRACELOG(LOG_INFO, "Probe loaded successfully (illumination: %s | reflection: %s)",
+        R3D_BIT_ANY(flags, R3D_AMBIENT_ILLUMINATION) ? "yes" : "no",
+        R3D_BIT_ANY(flags, R3D_AMBIENT_REFLECTION) ? "yes" : "no"
+    );
 
     return probe;
 }
 
 void R3D_UnloadProbe(R3D_Probe probe)
 {
-    switch (probe.type)
-    {
-    case R3D_PROBE_ILLUMINATION:
-        r3d_env_irradiance_release_layer((int)probe.handle - 1);
-        break;
-    case R3D_PROBE_REFLECTION:
-        r3d_env_prefilter_release_layer((int)probe.handle - 1);
-        break;
-    }
+    if (!r3d_probe_is_valid(probe.handle)) return;
 
-    R3D_TRACELOG(LOG_INFO, "Probe unloaded successfully (type: %s)", r3d_env_probe_type_name(probe.type));
+    r3d_probe_destroy(probe.handle);
+    R3D_TRACELOG(LOG_INFO, "Probe unloaded successfully");
 }
 
 bool R3D_IsProbeValid(R3D_Probe probe)
 {
-    return r3d_env_probe_layer_is_valid(probe.type, (int)probe.handle - 1);
+    return r3d_probe_is_valid(probe.handle);
 }
