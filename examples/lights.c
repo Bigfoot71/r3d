@@ -90,13 +90,13 @@ int main(void)
     // --- Lights with shadows ---
 
     R3D_Light moon = R3D_CreateDirLight((Vector3) {0.4f, -1, 0.3f}, (Color) {120, 140, 200, 255}, 0.3f);
-    R3D_ShadowMap moonShadow = R3D_LoadShadowMap(R3D_LIGHT_DIR);
+    R3D_ShadowMap moonShadow = R3D_LoadShadowMap(R3D_LIGHT_DIR, 4096);
 
     R3D_Light spot = R3D_CreateSpotLight((Vector3) {0, 12, 0}, (Vector3) {0, -1, 0}, 40.0f, (Color) {255, 230, 190, 255}, 6.0f);
     spot.outerCutOff = 18.0f;   // Cone angle, in degrees
     spot.innerCutOff = 12.0f;   // Full intensity inside this angle, fading to the outer one
     spot.fogEnergy = 2.0f;
-    R3D_ShadowMap spotShadow = R3D_LoadShadowMap(R3D_LIGHT_SPOT);
+    R3D_ShadowMap spotShadow = R3D_LoadShadowMap(R3D_LIGHT_SPOT, 2048);
 
     // --- Settings ---
 
@@ -106,7 +106,7 @@ int main(void)
     bool animate = true;
     bool moonOn = true;
     bool spotOn = true;
-    float softness = 2.0f;
+    float softness = 0.05f;
     bool fog = true;
     float fogDensity = 0.02f;
     float time = 0.0f;
@@ -172,7 +172,7 @@ int main(void)
                 UI_Section("Shadow casters");
                 UI_Toggle("Moon (directional)", &moonOn);
                 UI_Toggle("Searchlight (spot)", &spotOn);
-                UI_Slider("Shadow softness", &softness, 0.0f, 8.0f);
+                UI_Slider("Shadow softness", &softness, 0.0f, 0.3f);
                 UI_Section("Volumetric fog");
                 UI_Toggle("Enabled", &fog);
                 UI_Slider("Density", &fogDensity, 0.0f, 0.1f);

@@ -72,6 +72,13 @@ static inline int32_t r3d_log2i_fast(uint32_t value)
     return r3d_lsb_index(value);
 }
 
+static inline int r3d_next_power_of_two(int value)
+{
+    int result = 1;
+    while (result < value) result *= 2;
+    return result;
+}
+
 // ========================================
 // COLOR FUNCTIONS
 // ========================================

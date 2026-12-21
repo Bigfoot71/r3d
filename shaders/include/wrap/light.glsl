@@ -33,6 +33,9 @@ vec3 L_Specular(vec3 F0, float roughness, float NoV, float NoL, float NoH, float
 
 #define SHADOW_SAMPLES 8
 
+#define SHADOW_SPOT_RADIUS 0.25     //< Maximum filter radius, over the half size of the tile
+#define SHADOW_OMNI_RADIUS 0.0625   //< Same, limited by the margin of the faces (OMNI_GUARD)
+
 const vec2 VOGEL_DISK[8] = vec2[8](
     vec2(0.250000, 0.000000),
     vec2(-0.319290, 0.292496),
@@ -57,73 +60,72 @@ vec4 L_ShadowProject(Shadow shadow, vec3 Pws)
     return vec4(dot(shadow.viewProj[0], P), dot(shadow.viewProj[1], P), dot(shadow.viewProj[2], P), dot(shadow.viewProj[3], P));
 }
 
-float L_SampleShadowDir(Shadow shadow, float range, vec3 Pws, float Zvs, float NoL, mat2 diskRot)
+/* Averages the visibility on a disk of the tile, 'p' is in [-1, 1] */
+float L_FilterShadow(Shadow shadow, vec4 tile, vec2 p, float depth, float radius, mat2 diskRot)
 {
-    vec4 Pls = L_ShadowProject(shadow, Pws);
-    vec3 projCoords = Pls.xyz / Pls.w * 0.5 + 0.5;
-    float bias = shadow.depthBias + shadow.slopeBias * (1.0 - NoL);
-    float compareDepth = projCoords.z - bias;
+    vec2 center = tile.xy + p * tile.z;
+    vec2 lo = tile.xy - shadow.tileExtent;
+    vec2 hi = tile.xy + shadow.tileExtent;
 
     float visibility = 0.0;
     for (int i = 0; i < SHADOW_SAMPLES; ++i)
     {
-        vec2 offset = diskRot * VOGEL_DISK[i] * shadow.softness;
-        visibility += texture(uShadowDirTex, vec4(projCoords.xy + offset, shadow.layer, compareDepth));
+        vec2 uv = clamp(center + diskRot * VOGEL_DISK[i] * radius, lo, hi);
+        visibility += texture(uShadowTex, vec4(uv, tile.w, depth));
     }
-    visibility /= float(SHADOW_SAMPLES);
+    return visibility / float(SHADOW_SAMPLES);
+}
 
-    vec3 distToBorder = min(projCoords, 1.0 - projCoords);
-    float edgeFade = smoothstep(0.0, 0.05, min(distToBorder.x, min(distToBorder.y, distToBorder.z)));
+float L_SampleShadowDir(Shadow shadow, float range, vec3 Pws, float Zvs, float NoL, mat2 diskRot)
+{
+    vec3 p = L_ShadowProject(shadow, Pws).xyz;
+    float bias = shadow.depthBias + shadow.slopeBias * (1.0 - NoL);
+    float visibility = L_FilterShadow(shadow, L_GetShadowTile(shadow, 0), p.xy, p.z * 0.5 + 0.5 - bias, shadow.radius, diskRot);
+
+    float edgeFade = smoothstep(1.0, 0.9, max(abs(p.x), abs(p.y)));
     float distFade = smoothstep(range, range * 0.75, Zvs);
 
     return mix(1.0, visibility, edgeFade * distFade * shadow.opacity);
 }
 
-float L_SampleShadowSpot(Shadow shadow, vec3 lightPos, vec3 Pws, float NoL, mat2 diskRot)
+float L_SampleShadowSpot(Shadow shadow, vec3 P, mat2 diskRot)
 {
-    float bias = shadow.depthBias + shadow.slopeBias * (1.0 - NoL);
-    vec4 Pls = L_ShadowProject(shadow, Pws + normalize(lightPos - Pws) * bias);
-    vec3 projCoords = Pls.xyz / Pls.w * 0.5 + 0.5;
-    float compareDepth = projCoords.z;
-
-    float visibility = 0.0;
-    for (int i = 0; i < SHADOW_SAMPLES; ++i)
-    {
-        vec2 offset = diskRot * VOGEL_DISK[i] * shadow.softness;
-        visibility += texture(uShadowSpotTex, vec4(projCoords.xy + offset, shadow.layer, compareDepth));
-    }
-    visibility /= float(SHADOW_SAMPLES);
-
-    return mix(1.0, visibility, shadow.opacity);
+    vec4 p = L_ShadowProject(shadow, P);
+    vec4 tile = L_GetShadowTile(shadow, 0);
+    float radius = min(shadow.radius / p.w, SHADOW_SPOT_RADIUS * tile.z);
+    return L_FilterShadow(shadow, tile, p.xy / p.w, p.z / p.w * 0.5 + 0.5, radius, diskRot);
 }
 
-float L_SampleShadowOmni(Shadow shadow, vec3 lightPos, vec3 Pws, float NoL, mat2 diskRot)
+float L_SampleShadowOmni(Shadow shadow, vec3 lightToP, mat2 diskRot)
 {
-    vec3 lightToFrag = Pws - lightPos;
-    float currentDepth = length(lightToFrag);
+    vec3 v = lightToP;
+    vec3 a = abs(v);
 
-    float bias = shadow.depthBias + shadow.slopeBias * (1.0 - NoL);
-    float compareDepth = (currentDepth - bias) / shadow.far;
+    // Same faces as a cube map
+    int face;
+    vec3 p;
+    if (a.x >= a.y && a.x >= a.z) face = (v.x > 0.0) ? 0 : 1, p = vec3((v.x > 0.0) ? -v.z : v.z, -v.y, a.x);
+    else if (a.y >= a.z) face = (v.y > 0.0) ? 2 : 3, p = vec3(v.x, (v.y > 0.0) ? v.z : -v.z, a.y);
+    else face = (v.z > 0.0) ? 4 : 5, p = vec3((v.z > 0.0) ? v.x : -v.x, -v.y, a.z);
 
-    mat3 OBN = M_OrthonormalBasis(lightToFrag / currentDepth);
-
-    float visibility = 0.0;
-    for (int i = 0; i < SHADOW_SAMPLES; ++i)
-    {
-        vec2 diskOffset = diskRot * VOGEL_DISK[i] * shadow.softness;
-        visibility += texture(uShadowOmniTex, vec4(OBN * vec3(diskOffset.xy, 1.0), shadow.layer), compareDepth);
-    }
-    visibility /= float(SHADOW_SAMPLES);
-
-    return mix(1.0, visibility, shadow.opacity);
+    vec4 tile = L_GetShadowTile(shadow, face);
+    float radius = min(shadow.radius / p.z, SHADOW_OMNI_RADIUS * tile.z);
+    return L_FilterShadow(shadow, tile, p.xy / p.z, shadow.depthProj.x / p.z + shadow.depthProj.y, radius, diskRot);
 }
 
 /* Shadow of a local light (spot/omni) */
 float L_SampleShadowLocal(int shadowTexel, vec3 lightPos, vec3 Pws, float NoL, mat2 diskRot)
 {
     Shadow shadow = L_GetShadow(shadowTexel);
-    if (shadow.type == LIGHT_SPOT) return L_SampleShadowSpot(shadow, lightPos, Pws, NoL, diskRot);
-    return L_SampleShadowOmni(shadow, lightPos, Pws, NoL, diskRot);
+
+    float bias = shadow.depthBias + shadow.slopeBias * (1.0 - NoL);
+    vec3 P = Pws + normalize(lightPos - Pws) * bias;
+
+    float visibility = (shadow.type == LIGHT_SPOT)
+        ? L_SampleShadowSpot(shadow, P, diskRot)
+        : L_SampleShadowOmni(shadow, P - lightPos, diskRot);
+
+    return mix(1.0, visibility, shadow.opacity);
 }
 
 float L_SampleShadowLocal(Light light, vec3 Pws, float NoL, mat2 diskRot)

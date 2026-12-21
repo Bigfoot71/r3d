@@ -13,6 +13,7 @@
 #include <math.h>
 #include <rlgl.h>
 
+#include "./modules/r3d_shadow.h"
 #include "./modules/r3d_light.h"
 
 // ========================================
@@ -84,19 +85,20 @@ R3D_Light R3D_CreateOmniLight(Vector3 pos, float range, Color color, float energ
 // Shadow Config Functions
 // ----------------------------------------
 
-R3D_ShadowMap R3D_LoadShadowMap(R3D_LightType type)
+R3D_ShadowMap R3D_LoadShadowMap(R3D_LightType type, int size)
 {
     R3D_ShadowMap shadowMap = {0};
 
-    int layer = r3d_light_acquire_shadow_layer(type);
-    if (!r3d_light_shadow_layer_is_valid(type, layer))
+    uint32_t handle = r3d_shadow_load(type, &size);
+    if (handle == 0)
     {
         R3D_TRACELOG(LOG_WARNING, "Failed to load shadow map (type: %s)", r3d_light_type_name(type));
         return shadowMap;
     }
 
-    shadowMap.handle   = (uint32_t)(1 + layer);
-    shadowMap.softness = 1.0f;
+    shadowMap.handle   = handle;
+    shadowMap.size     = size;
+    shadowMap.softness = 0.03f;
     shadowMap.opacity  = 1.0f;
     shadowMap.cullMask = R3D_LAYER_ALL;
     shadowMap.type     = type;
@@ -104,8 +106,8 @@ R3D_ShadowMap R3D_LoadShadowMap(R3D_LightType type)
     switch (type)
     {
     case R3D_LIGHT_DIR:
-        shadowMap.depthBias = 0.0001f;
-        shadowMap.slopeBias = 0.0015f;
+        shadowMap.depthBias = 0.02f;
+        shadowMap.slopeBias = 0.3f;
         break;
 
     case R3D_LIGHT_SPOT:
@@ -122,21 +124,23 @@ R3D_ShadowMap R3D_LoadShadowMap(R3D_LightType type)
         break;
     }
 
-    R3D_TRACELOG(LOG_INFO, "Shadow map loaded successfully (type: %s)", r3d_light_type_name(type));
+    R3D_TRACELOG(LOG_INFO, "Shadow map loaded successfully (type: %s | size: %d)", r3d_light_type_name(type), size);
 
     return shadowMap;
 }
 
 void R3D_UnloadShadowMap(R3D_ShadowMap shadowMap)
 {
-    r3d_light_release_shadow_layer(shadowMap.type, (int)shadowMap.handle - 1);
+    if (!R3D_IsShadowMapValid(shadowMap)) return;
+
+    r3d_shadow_unload(shadowMap.handle);
 
     R3D_TRACELOG(LOG_INFO, "Shadow map unloaded successfully (type: %s)", r3d_light_type_name(shadowMap.type));
 }
 
 bool R3D_IsShadowMapValid(R3D_ShadowMap shadowMap)
 {
-    return r3d_light_shadow_layer_is_valid(shadowMap.type, (int)shadowMap.handle - 1);
+    return r3d_shadow_is_valid(shadowMap.handle, shadowMap.type);
 }
 
 // ----------------------------------------

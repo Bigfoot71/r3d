@@ -270,9 +270,7 @@ typedef enum {
     R3D_SHADER_SAMPLER_CLUSTER_INDICES      = 7,
 
     // Shadow maps
-    R3D_SHADER_SAMPLER_SHADOW_DIR           = 10,
-    R3D_SHADER_SAMPLER_SHADOW_SPOT          = 11,
-    R3D_SHADER_SAMPLER_SHADOW_OMNI          = 12,
+    R3D_SHADER_SAMPLER_SHADOW               = 10,
 
     // IBL maps
     R3D_SHADER_SAMPLER_IBL_IRRADIANCE       = 13,
@@ -342,9 +340,7 @@ static const GLenum R3D_MOD_SHADER_SAMPLER_TYPES[R3D_SHADER_SAMPLER_COUNT] =
     [R3D_SHADER_SAMPLER_CLUSTER_DATA]           = GL_TEXTURE_BUFFER,
     [R3D_SHADER_SAMPLER_CLUSTER_TABLE]          = GL_TEXTURE_BUFFER,
     [R3D_SHADER_SAMPLER_CLUSTER_INDICES]        = GL_TEXTURE_BUFFER,
-    [R3D_SHADER_SAMPLER_SHADOW_DIR]             = GL_TEXTURE_2D_ARRAY,
-    [R3D_SHADER_SAMPLER_SHADOW_SPOT]            = GL_TEXTURE_2D_ARRAY,
-    [R3D_SHADER_SAMPLER_SHADOW_OMNI]            = GL_TEXTURE_CUBE_MAP_ARRAY,
+    [R3D_SHADER_SAMPLER_SHADOW]                 = GL_TEXTURE_2D_ARRAY,
     [R3D_SHADER_SAMPLER_IBL_IRRADIANCE]         = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_IBL_PREFILTER]          = GL_TEXTURE_CUBE_MAP_ARRAY,
     [R3D_SHADER_SAMPLER_IBL_BRDF_LUT]           = GL_TEXTURE_2D,
@@ -850,9 +846,7 @@ typedef struct {
     r3d_shader_uniform_sampler_t uEmissionMap;
     r3d_shader_uniform_sampler_t uNormalMap;
     r3d_shader_uniform_sampler_t uOrmMap;
-    r3d_shader_uniform_sampler_t uShadowDirTex;
-    r3d_shader_uniform_sampler_t uShadowSpotTex;
-    r3d_shader_uniform_sampler_t uShadowOmniTex;
+    r3d_shader_uniform_sampler_t uShadowTex;
     r3d_shader_uniform_sampler_t uIrradianceTex;
     r3d_shader_uniform_sampler_t uPrefilterTex;
     r3d_shader_uniform_sampler_t uBrdfLutTex;
@@ -896,24 +890,6 @@ typedef struct {
     r3d_shader_uniform_sampler_t uAlbedoMap;
     r3d_shader_uniform_float_t uAlphaCutoff;
 } r3d_shader_scene_depth_t;
-
-typedef struct {
-    GLuint id;
-    r3d_shader_uniform_sampler_t uBoneMatricesTex;
-    r3d_shader_uniform_mat4_t uMatModel;
-    r3d_shader_uniform_mat4_t uMatInvView;
-    r3d_shader_uniform_mat4_t uMatViewProj;
-    r3d_shader_uniform_col4_t uAlbedoColor;
-    r3d_shader_uniform_vec2_t uTexCoordOffset;
-    r3d_shader_uniform_vec2_t uTexCoordScale;
-    r3d_shader_uniform_int_t uInstancing;
-    r3d_shader_uniform_int_t uSkinning;
-    r3d_shader_uniform_int_t uBillboard;
-    r3d_shader_uniform_sampler_t uAlbedoMap;
-    r3d_shader_uniform_float_t uAlphaCutoff;
-    r3d_shader_uniform_vec3_t uViewPosition;
-    r3d_shader_uniform_float_t uFar;
-} r3d_shader_scene_depth_cube_t;
 
 typedef struct {
     GLuint id;
@@ -979,9 +955,7 @@ typedef struct {
     r3d_shader_uniform_sampler_t uNormalTex;
     r3d_shader_uniform_sampler_t uDepthTex;
     r3d_shader_uniform_sampler_t uOrmTex;
-    r3d_shader_uniform_sampler_t uShadowDirTex;
-    r3d_shader_uniform_sampler_t uShadowSpotTex;
-    r3d_shader_uniform_sampler_t uShadowOmniTex;
+    r3d_shader_uniform_sampler_t uShadowTex;
 } r3d_shader_deferred_lighting_t;
 
 typedef struct {
@@ -1007,9 +981,7 @@ typedef struct {
 typedef struct {
     GLuint id;
     r3d_shader_uniform_sampler_t uDepthTex;
-    r3d_shader_uniform_sampler_t uShadowDirTex;
-    r3d_shader_uniform_sampler_t uShadowSpotTex;
-    r3d_shader_uniform_sampler_t uShadowOmniTex;
+    r3d_shader_uniform_sampler_t uShadowTex;
 } r3d_shader_deferred_vfog_radiance_t;
 
 typedef struct {
@@ -1161,7 +1133,6 @@ typedef struct {
             r3d_shader_scene_forward_t forward;
             r3d_shader_scene_unlit_t unlit;
             r3d_shader_scene_depth_t depth;
-            r3d_shader_scene_depth_cube_t depthCube;
             r3d_shader_scene_decal_t decal;
         } scene;
         // Must follow the same naming pattern as `r3d_shader_loader`
@@ -1241,7 +1212,6 @@ extern struct r3d_mod_shader {
         r3d_shader_scene_background_t background;
         r3d_shader_scene_skybox_t skybox;
         r3d_shader_scene_depth_t depth;
-        r3d_shader_scene_depth_cube_t depthCube;
         r3d_shader_scene_decal_t decal;
     } scene;
 
@@ -1329,7 +1299,6 @@ bool r3d_shader_load_scene_unlit(r3d_shader_custom_t* custom);
 bool r3d_shader_load_scene_background(r3d_shader_custom_t* custom);
 bool r3d_shader_load_scene_skybox(r3d_shader_custom_t* custom);
 bool r3d_shader_load_scene_depth(r3d_shader_custom_t* custom);
-bool r3d_shader_load_scene_depth_cube(r3d_shader_custom_t* custom);
 bool r3d_shader_load_scene_decal(r3d_shader_custom_t* custom);
 bool r3d_shader_load_deferred_ambient(r3d_shader_custom_t* custom);
 bool r3d_shader_load_deferred_lighting(r3d_shader_custom_t* custom);
@@ -1402,7 +1371,6 @@ static const struct r3d_shader_loader {
         r3d_shader_loader_func background;
         r3d_shader_loader_func skybox;
         r3d_shader_loader_func depth;
-        r3d_shader_loader_func depthCube;
         r3d_shader_loader_func decal;
     } scene;
 
@@ -1489,7 +1457,6 @@ static const struct r3d_shader_loader {
         .background = r3d_shader_load_scene_background,
         .skybox = r3d_shader_load_scene_skybox,
         .depth = r3d_shader_load_scene_depth,
-        .depthCube = r3d_shader_load_scene_depth_cube,
         .decal = r3d_shader_load_scene_decal,
     },
 

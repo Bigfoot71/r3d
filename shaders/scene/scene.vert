@@ -103,10 +103,10 @@ uniform bool uSkinning;
 uniform int uBillboard;
 #endif // !DECAL
 
-#if defined(DEPTH) || defined(DEPTH_CUBE)
+#if defined(DEPTH)
 uniform mat4 uMatInvView;   // inv view only for billboard modes
 uniform mat4 uMatViewProj;
-#endif // DEPTH || DEPTH_CUBE
+#endif // DEPTH
 
 // ================================
 // Helper Functions
@@ -289,6 +289,11 @@ void main()
 #endif // GEOMETRY || FORWARD || UNLIT
 
     gl_Position = MATRIX_VIEW_PROJECTION * vec4(vPosition, 1.0);
+
+#if defined(DEPTH)
+    // Clips what touches a spot or omni light, like the mesh of its bulb (w is 1 for directional lights)
+    gl_ClipDistance[0] = gl_Position.w - 0.05;
+#endif // DEPTH
 
 #if defined(MOTION)
     // Same transformations with the previous model matrix, bones and instances

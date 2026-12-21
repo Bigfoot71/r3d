@@ -26,7 +26,7 @@ typedef uint32_t usage_hint_t;
 #define USAGE_HINT_OPAQUE  (1 << 0)   //< Build: geometry
 #define USAGE_HINT_BLEND   (1 << 2)   //< Build: forward
 #define USAGE_HINT_UNLIT   (1 << 3)   //< Build: unlit
-#define USAGE_HINT_SHADOW  (1 << 4)   //< Build: depth, depthCube
+#define USAGE_HINT_SHADOW  (1 << 4)   //< Build: depth
 #define USAGE_HINT_DECAL   (1 << 5)   //< Build: decal
 #define USAGE_HINT_PROBE   (1 << 6)   //< Build: forward, unlit
 
@@ -426,7 +426,6 @@ bool compile_shader_variants(R3D_SurfaceShader* shader, usage_hint_t usage)
         {"forward",       USAGE_HINT_BLEND | USAGE_HINT_PROBE, R3D_MOD_SHADER_LOADER.scene.forward},
         {"unlit",         USAGE_HINT_UNLIT | USAGE_HINT_PROBE,  R3D_MOD_SHADER_LOADER.scene.unlit},
         {"depth",         USAGE_HINT_SHADOW, R3D_MOD_SHADER_LOADER.scene.depth},
-        {"depth-cube",    USAGE_HINT_SHADOW, R3D_MOD_SHADER_LOADER.scene.depthCube},
         {"decal",         USAGE_HINT_DECAL,  R3D_MOD_SHADER_LOADER.scene.decal},
     };
 

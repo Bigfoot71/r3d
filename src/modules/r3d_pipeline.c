@@ -24,6 +24,8 @@ typedef struct {
     uint8_t depthTest;
     GLenum depthFunc;
     uint8_t depthMask;
+    uint8_t depthClamp;
+    uint8_t clipDistance;
     float rangeNear, rangeFar;
     uint8_t offset;
     float offsetFactor, offsetUnits;
@@ -188,6 +190,9 @@ void r3d_pipeline_apply(const r3d_pipeline_t* pipeline)
         glDepthRange(rangeNear, rangeFar);
     }
 
+    set_cap(GL_DEPTH_CLAMP, &G_state.depthClamp, depth->clamp);
+    set_cap(GL_CLIP_DISTANCE0, &G_state.clipDistance, depth->clipDistance);
+
     bool offset = (depth->offsetFactor != 0.0f || depth->offsetUnits != 0.0f);
     set_polygon_offset(offset);
     if (offset && (G_state.offsetFactor != depth->offsetFactor || G_state.offsetUnits != depth->offsetUnits))
@@ -282,6 +287,12 @@ void r3d_pipeline_begin_clear(void)
     set_cap(GL_SCISSOR_TEST, &G_state.scissorTest, false);
 }
 
+void r3d_pipeline_clear_area(int x, int y, int w, int h)
+{
+    r3d_pipeline_set_scissor(x, y, w, h);
+    set_cap(GL_SCISSOR_TEST, &G_state.scissorTest, true);
+}
+
 void r3d_pipeline_end_clear(void)
 {
     if (G_hasCurrent) r3d_pipeline_apply(&G_current);
@@ -297,6 +308,8 @@ void r3d_pipeline_reset(void)
 {
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_STENCIL_TEST);
+    glDisable(GL_DEPTH_CLAMP);
+    glDisable(GL_CLIP_DISTANCE0);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_POLYGON_OFFSET_FILL);
     glDisable(GL_POLYGON_OFFSET_LINE);

@@ -274,6 +274,12 @@ static framebuffer_entry_t* get_scratch(const r3d_framebuffer_t* fb)
     return e;
 }
 
+static void begin_clear(const r3d_framebuffer_t* fb)
+{
+    r3d_pipeline_begin_clear();
+    if (fb->clearArea) r3d_pipeline_clear_area(fb->x, fb->y, fb->width, fb->height);
+}
+
 static void apply_load_ops(const framebuffer_entry_t* e, const r3d_framebuffer_t* fb)
 {
     bool clearDepth = (fb->depth.texture != 0 && fb->depth.load == R3D_LOAD_OP_CLEAR);
@@ -285,7 +291,7 @@ static void apply_load_ops(const framebuffer_entry_t* e, const r3d_framebuffer_t
         const r3d_attachment_t* a = &fb->color[i];
         if (a->load != R3D_LOAD_OP_CLEAR) continue;
 
-        if (!prepared) r3d_pipeline_begin_clear(), prepared = true;
+        if (!prepared) begin_clear(fb), prepared = true;
 
         switch (e->colorClear[i])
         {
@@ -307,7 +313,7 @@ static void apply_load_ops(const framebuffer_entry_t* e, const r3d_framebuffer_t
         return;
     }
 
-    if (!prepared) r3d_pipeline_begin_clear();
+    if (!prepared) begin_clear(fb);
 
     float depth = fb->depth.clear[0];
     GLint stencil = (GLint)fb->depth.clear[1];
@@ -348,7 +354,7 @@ void r3d_framebuffer_bind(const r3d_framebuffer_t* framebuffer)
         G.bound = e->fbo;
     }
 
-    glViewport(0, 0, framebuffer->width, framebuffer->height);
+    glViewport(framebuffer->x, framebuffer->y, framebuffer->width, framebuffer->height);
     apply_load_ops(e, framebuffer);
 }
 
@@ -357,6 +363,33 @@ void r3d_framebuffer_bind_external(GLuint fbo)
     if (G.bound == fbo) return;
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
     G.bound = fbo;
+}
+
+void r3d_framebuffer_copy_layers(const r3d_framebuffer_copy_t* copy)
+{
+    r3d_framebuffer_save_state();
+    glActiveTexture(GL_TEXTURE0);
+
+    for (int level = 0; level < copy->levels; level++)
+    {
+        int size = R3D_MAX(copy->size >> level, 1);
+
+        for (int layer = 0; layer < copy->layers; layer++)
+        {
+            r3d_attachment_t src = {.texture = copy->src, .target = copy->target, .level = level, .layer = layer};
+            r3d_framebuffer_t fb = {.width = size, .height = size, .uncached = true};
+
+            if (copy->depth) fb.depth = src;
+            else fb.color[0] = src;
+
+            r3d_framebuffer_bind(&fb);
+            glBindTexture(copy->target, copy->dst);
+            glCopyTexSubImage3D(copy->target, level, 0, 0, layer, 0, 0, size, size);
+        }
+    }
+
+    glBindTexture(copy->target, 0);
+    r3d_framebuffer_restore_state();
 }
 
 void r3d_framebuffer_forget_texture(GLuint texture)

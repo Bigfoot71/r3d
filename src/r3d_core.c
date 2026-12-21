@@ -23,6 +23,7 @@
 #include "./modules/r3d_cluster.h"
 #include "./modules/r3d_shader.h"
 #include "./modules/r3d_render.h"
+#include "./modules/r3d_shadow.h"
 #include "./modules/r3d_light.h"
 #include "./modules/r3d_probe.h"
 #include "./modules/r3d_ibl.h"
@@ -38,9 +39,7 @@ static const int R3D_HINT_DEFAULTS[R3D_HINT_COUNT] = {
     [R3D_HINT_MESH_INDEX_BUFFER_CAPACITY]    = 131072,
     [R3D_HINT_MESH_STREAMING_CAPACITY]       = 128,
     [R3D_HINT_DRAW_CALL_CAPACITY]            = 1024,
-    [R3D_HINT_SHADOW_DIR_SIZE]               = 4096,
-    [R3D_HINT_SHADOW_SPOT_SIZE]              = 2048,
-    [R3D_HINT_SHADOW_OMNI_SIZE]              = 2048,
+    [R3D_HINT_SHADOW_PAGE_SIZE]              = 4096,
     [R3D_HINT_IBL_PREFILTER_SIZE]            = 128,
     [R3D_HINT_IBL_PREFILTER_SAMPLES]         = 64,
     [R3D_HINT_DEFAULT_VIEWPORT_WIDTH]        = 0,
@@ -68,6 +67,8 @@ void R3D_SetHint(R3D_Hint hint, int value)
     const int MIN_DRAW_CALLS  = 1;
     const int MIN_FREE_SLOTS  = 1;
     const int MIN_TEXMAP_SIZE = 2;
+    const int MIN_SHADOW_PAGE = 256;
+    const int MAX_SHADOW_PAGE = 32768;
 
     switch (hint)
     {
@@ -83,14 +84,8 @@ void R3D_SetHint(R3D_Hint hint, int value)
     case R3D_HINT_DRAW_CALL_CAPACITY:
         value = R3D_MAX(value, MIN_DRAW_CALLS);
         break;
-    case R3D_HINT_SHADOW_DIR_SIZE:
-        value = R3D_MAX(value, MIN_TEXMAP_SIZE);
-        break;
-    case R3D_HINT_SHADOW_SPOT_SIZE:
-        value = R3D_MAX(value, MIN_TEXMAP_SIZE);
-        break;
-    case R3D_HINT_SHADOW_OMNI_SIZE:
-        value = R3D_MAX(value, MIN_TEXMAP_SIZE);
+    case R3D_HINT_SHADOW_PAGE_SIZE:
+        value = r3d_next_power_of_two(R3D_CLAMP(value, MIN_SHADOW_PAGE, MAX_SHADOW_PAGE));
         break;
     case R3D_HINT_IBL_PREFILTER_SIZE:
         value = R3D_MAX(value, MIN_TEXMAP_SIZE);
@@ -158,8 +153,7 @@ bool R3D_Init(void)
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexSize);
 
     static const R3D_Hint textureHints[] = {
-        R3D_HINT_SHADOW_DIR_SIZE, R3D_HINT_SHADOW_SPOT_SIZE, R3D_HINT_SHADOW_OMNI_SIZE,
-        R3D_HINT_IBL_PREFILTER_SIZE,
+        R3D_HINT_SHADOW_PAGE_SIZE, R3D_HINT_IBL_PREFILTER_SIZE,
         R3D_HINT_DEFAULT_VIEWPORT_WIDTH, R3D_HINT_DEFAULT_VIEWPORT_HEIGHT,
     };
 
@@ -209,6 +203,12 @@ bool R3D_Init(void)
     if (!r3d_render_init())
     {
         R3D_TRACELOG(LOG_ERROR, "Failed to init render module");
+        return false;
+    }
+
+    if (!r3d_shadow_init())
+    {
+        R3D_TRACELOG(LOG_ERROR, "Failed to init shadow module");
         return false;
     }
 
@@ -262,6 +262,7 @@ void R3D_Close(void)
     r3d_render_quit();
     r3d_geometry_quit();
     r3d_light_quit();
+    r3d_shadow_quit();
     r3d_cluster_quit();
     r3d_probe_quit();
     r3d_ibl_quit();

@@ -161,21 +161,10 @@ static void grow_prefilter(void)
 
     if (oldCount > 0)
     {
-        r3d_framebuffer_save_state();
-
-        for (int level = 0; level < G.prefilter.levels; level++)
-        {
-            int size = R3D_MAX(G.prefilter.size >> level, 1);
-            for (int i = 0; i < oldCount * 6; i++)
-            {
-                r3d_ibl_bind_prefilter(i / 6, i % 6, level);
-                glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, texture);
-                glCopyTexSubImage3D(GL_TEXTURE_CUBE_MAP_ARRAY, level, 0, 0, i, 0, 0, size, size);
-            }
-        }
-
-        glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, 0);
-        r3d_framebuffer_restore_state();
+        r3d_framebuffer_copy_layers(&(r3d_framebuffer_copy_t) {
+            .src = G.prefilter.texture, .dst = texture, .target = GL_TEXTURE_CUBE_MAP_ARRAY,
+            .size = G.prefilter.size, .levels = G.prefilter.levels, .layers = oldCount * 6,
+        });
     }
 
     destroy_texture(&G.prefilter.texture);
@@ -277,9 +266,8 @@ void r3d_ibl_bind_irradiance(int row)
 {
     r3d_framebuffer_bind(&(r3d_framebuffer_t) {
         .color = {{.texture = G.irradiance.texture}},
-        .width = IRRADIANCE_TEXELS, .height = MAX_IRRADIANCES,
+        .y = row, .width = IRRADIANCE_TEXELS, .height = 1,
     });
-    glViewport(0, row, IRRADIANCE_TEXELS, 1);
 }
 
 void r3d_ibl_bind_prefilter(int layer, int face, int level)

@@ -43,9 +43,7 @@ uniform sampler2D uNormalTex;
 uniform sampler2D uDepthTex;
 uniform sampler2D uOrmTex;
 
-uniform sampler2DArrayShadow uShadowDirTex;
-uniform sampler2DArrayShadow uShadowSpotTex;
-uniform samplerCubeArrayShadow uShadowOmniTex;
+uniform sampler2DArrayShadow uShadowTex;
 
 // ================================
 // Helper Includes

@@ -63,8 +63,8 @@ int main(void)
     R3D_Light spot = R3D_CreateSpotLight((Vector3) {0, 6, 2}, (Vector3) {0, -6, -2}, 15.0f, (Color) {255, 235, 210, 255}, 8.0f);
     spot.outerCutOff = 25.0f;
     spot.innerCutOff = 15.0f;
-    R3D_ShadowMap spotShadow = R3D_LoadShadowMap(R3D_LIGHT_SPOT);
-    spotShadow.softness = 3.0f;
+    R3D_ShadowMap spotShadow = R3D_LoadShadowMap(R3D_LIGHT_SPOT, 2048);
+    spotShadow.softness = 0.02f;
 
     // --- Settings ---
 
