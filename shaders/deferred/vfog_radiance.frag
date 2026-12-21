@@ -40,9 +40,7 @@ out vec3 FragRadiance;
 
 uniform sampler2D uDepthTex;
 
-uniform sampler2DArrayShadow uShadowDirTex;
-uniform sampler2DArrayShadow uShadowSpotTex;
-uniform samplerCubeArrayShadow uShadowOmniTex;
+uniform sampler2DArrayShadow uShadowTex;
 
 // ================================
 // Helper Includes

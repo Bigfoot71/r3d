@@ -42,14 +42,16 @@ struct Light {
     int shadow;                     //< Texel of the shadow parameters, -1 if none
 };
 
+// Positions and sizes are in UV of the page
 struct Shadow {
-    float softness;
+    float radius;                   //< Radius of the filter, at one unit from the light for spot/omni
     float opacity;
     float depthBias;
     float slopeBias;
-    float far;
-    float layer;
     int type;
+    float tileExtent;               //< Half size of the tiles, without their border
+    vec2 depthProj;                 //< Depth of the projection is 'x / z + y' (omni)
+    int tiles;                      //< Texel of the first tile, see L_GetShadowTile()
     vec4 viewProj[4];               //< Rows of the view projection (dir/spot)
 };
 
@@ -86,20 +88,27 @@ Shadow L_GetShadow(int texel)
     vec4 t1 = texelFetch(uClusterDataTex, texel + 1);
 
     Shadow shadow;
-    shadow.softness = t0.x;
+    shadow.radius = t0.x;
     shadow.opacity = t0.y;
     shadow.depthBias = t0.z;
     shadow.slopeBias = t0.w;
-    shadow.far = t1.x;
-    shadow.layer = t1.y;
-    shadow.type = int(t1.z);
+    shadow.type = int(t1.x);
+    shadow.tileExtent = t1.y;
+    shadow.depthProj = t1.zw;
+    shadow.tiles = texel + 2;
 
     if (shadow.type != LIGHT_OMNI)
     {
-        for (int i = 0; i < 4; i++) shadow.viewProj[i] = texelFetch(uClusterDataTex, texel + 2 + i);
+        for (int i = 0; i < 4; i++) shadow.viewProj[i] = texelFetch(uClusterDataTex, shadow.tiles + 1 + i);
     }
 
     return shadow;
+}
+
+/* Tile of a shadow in the atlas: center, scale, page */
+vec4 L_GetShadowTile(Shadow shadow, int face)
+{
+    return texelFetch(uClusterDataTex, shadow.tiles + face);
 }
 
 /* List of a cluster: offset, count without shadow, count with shadow */

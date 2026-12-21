@@ -82,8 +82,8 @@ int main(void)
     // A strong light over a dark ambient gives the contrast of a moonlit night
     R3D_Light moon = R3D_CreateDirLight(skyParams.sunDirection, (Color) {170, 190, 255, 255}, 2.5f);
     moon.fogEnergy = 3.0f;
-    R3D_ShadowMap moonShadow = R3D_LoadShadowMap(R3D_LIGHT_DIR);
-    moonShadow.softness = 0.6f;
+    R3D_ShadowMap moonShadow = R3D_LoadShadowMap(R3D_LIGHT_DIR, 4096);
+    moonShadow.softness = 0.015f;
 
     // --- Terrain built from a noise image used as a height map ---
 

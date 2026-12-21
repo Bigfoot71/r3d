@@ -40,7 +40,8 @@ int main(void)
     env->ssao.enabled = true;
 
     R3D_Light sun = R3D_CreateDirLight((Vector3) {-1, -1.5f, -0.7f}, WHITE, 2.5f);
-    R3D_ShadowMap sunShadow = R3D_LoadShadowMap(R3D_LIGHT_DIR);
+    R3D_ShadowMap sunShadow = R3D_LoadShadowMap(R3D_LIGHT_DIR, 4096);
+    sunShadow.softness = 0.1f;
 
     // --- Level: a ground, some boxes and a slope ---
     // Each element exists twice, a mesh to draw, and a shape to collide with

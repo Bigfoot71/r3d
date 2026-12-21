@@ -25,8 +25,8 @@ int main()
 
     // Create light
     R3D_Light light = R3D_CreateSpotLight({0, 10, 5}, {0, -1, -0.5f}, 50.0f, WHITE, 1.0f);
-    R3D_ShadowMap shadow = R3D_LoadShadowMap(R3D_LIGHT_SPOT);
-    shadow.softness = 4.0f;
+    R3D_ShadowMap shadow = R3D_LoadShadowMap(R3D_LIGHT_SPOT, 2048);
+    shadow.softness = 0.04f;
 
     // Setup camera
     Camera3D camera = {};

@@ -36,7 +36,6 @@ int main(void)
     InitWindow(1280, 720, "[r3d] - Cornell box");
     SetTargetFPS(60);
 
-    R3D_SetHint(R3D_HINT_SHADOW_SPOT_SIZE, 4096);
     R3D_Init();
 
     R3D_Environment* env = R3D_GetEnvironment(NULL);
@@ -75,10 +74,8 @@ int main(void)
     R3D_Light light = R3D_CreateSpotLight((Vector3) {0, 5.5f, 0}, (Vector3) {0, -1, 0}, 12.0f, (Color) {255, 235, 200, 255}, 14.0f);
     light.outerCutOff = 90.0f;
     light.innerCutOff = 30.0f;
-    R3D_ShadowMap lightShadow = R3D_LoadShadowMap(R3D_LIGHT_SPOT);
-    lightShadow.depthBias = 0.02f;
-    lightShadow.slopeBias = 0.45f;
-    lightShadow.softness  = 20.0f;
+    R3D_ShadowMap lightShadow = R3D_LoadShadowMap(R3D_LIGHT_SPOT, 4096);
+    lightShadow.softness = 0.05f;
 
     // --- Light probe: it has the size of the box, interior leaves the background out ---
 

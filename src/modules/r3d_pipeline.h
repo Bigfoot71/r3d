@@ -23,6 +23,8 @@ typedef struct {
     bool write;                         //< Depth write (enables the test with GL_ALWAYS if func is GL_NONE)
     float rangeNear, rangeFar;          //< Depth range, both zero means [0, 1]
     float offsetFactor, offsetUnits;    //< Polygon offset, both zero disables it
+    bool clamp;                         //< Clamps the depth instead of clipping on the near and far planes
+    bool clipDistance;                  //< Clips with gl_ClipDistance[0]
 } r3d_pipeline_depth_t;
 
 typedef struct {
@@ -77,6 +79,9 @@ void r3d_pipeline_set_scissor(int x, int y, int w, int h);
 
 /* Enables every write mask and disables the scissor test, so that clears affect everything */
 void r3d_pipeline_begin_clear(void);
+
+/* Limits the following clears to a rectangle, after r3d_pipeline_begin_clear() */
+void r3d_pipeline_clear_area(int x, int y, int w, int h);
 
 /* Restores the state of the last applied pipeline after clears */
 void r3d_pipeline_end_clear(void);

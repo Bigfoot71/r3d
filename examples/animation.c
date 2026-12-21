@@ -59,8 +59,8 @@ int main(void)
     env->ssao.enabled = true;
 
     R3D_Light light = R3D_CreateDirLight((Vector3) {-1, -2, -1}, WHITE, 2.5f);
-    R3D_ShadowMap shadow = R3D_LoadShadowMap(R3D_LIGHT_DIR);
-    shadow.softness = 2.0f;
+    R3D_ShadowMap shadow = R3D_LoadShadowMap(R3D_LIGHT_DIR, 4096);
+    shadow.softness = 0.05f;
 
     R3D_Mesh floor = R3D_GenMeshPlane(100, 100, 1, 1);
     R3D_Material floorMat = R3D_GetDefaultMaterial();

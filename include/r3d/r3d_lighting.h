@@ -60,11 +60,12 @@ typedef struct R3D_Light {
  * @brief Represents an allocated shadow map for a light.
  */
 typedef struct R3D_ShadowMap {
-    uint32_t handle;        ///< Internal shadow map handle (don't touch)
-    float softness;         ///< Softness factor for penumbra
-    float opacity;          ///< Shadow opacity factor
-    float depthBias;        ///< Constant depth bias, in world units for spot and omni lights
-    float slopeBias;        ///< Slope-scaled depth bias, in world units for spot and omni lights
+    uint32_t handle;        ///< Internal shadow map handle (read only)
+    int size;               ///< Size of the map in pixels, per face for omni lights (read only)
+    float softness;         ///< Blur radius of the shadow edges, in world units (default: 0.03)
+    float opacity;          ///< Shadow opacity factor (default: 1.0)
+    float depthBias;        ///< Constant depth bias, in world units
+    float slopeBias;        ///< Depth bias added on surfaces at grazing angles to the light, in world units
     R3D_Layer cullMask;     ///< Layers considered when culling shadow casters for this map
     R3D_LightType type;     ///< Light type this shadow map was allocated for
 } R3D_ShadowMap;
@@ -101,24 +102,25 @@ R3DAPI R3D_Light R3D_CreateOmniLight(Vector3 pos, float range, Color color, floa
 // ----------------------------------------
 
 /**
- * @brief Allocates a shadow map layer for a given light type.
+ * @brief Loads a shadow map for a type of light.
  *
- * The shadow map resolution is fixed per light type and configured via
- * R3D_HINT_SHADOW_DIR_SIZE, R3D_HINT_SHADOW_SPOT_SIZE and R3D_HINT_SHADOW_OMNI_SIZE
- * before R3D is initialized.
+ * Shadow maps share texture pages, see R3D_HINT_SHADOW_PAGE_SIZE. Good starting points are
+ * 4096 for directional lights, 2048 for spots, and 1024 for omni lights which use six faces.
  *
- * @param type The light type this shadow map will be used with (must match
- *             the type of the light it is later passed to via R3D_PushLight()).
+ * @param type Type of the lights it will be pushed with, see R3D_PushLightEx().
+ * @param size Size in pixels, per face for omni lights. Rounded up to a power of two.
+ * @return An invalid shadow map on failure (size not in the range of a page, or no more room),
+ *         see R3D_IsShadowMapValid().
  */
-R3DAPI R3D_ShadowMap R3D_LoadShadowMap(R3D_LightType type);
+R3DAPI R3D_ShadowMap R3D_LoadShadowMap(R3D_LightType type, int size);
 
 /**
- * @brief Releases a shadow map, freeing its layer for reuse.
+ * @brief Unloads a shadow map.
  */
 R3DAPI void R3D_UnloadShadowMap(R3D_ShadowMap shadowMap);
 
 /**
- * @brief Returns whether the shadow map has a valid allocated layer.
+ * @brief Returns whether the shadow map is loaded.
  */
 R3DAPI bool R3D_IsShadowMapValid(R3D_ShadowMap shadowMap);
 

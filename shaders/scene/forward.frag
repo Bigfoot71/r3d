@@ -50,9 +50,7 @@ uniform sampler2D uEmissionMap;
 uniform sampler2D uNormalMap;
 uniform sampler2D uOrmMap;
 
-uniform sampler2DArrayShadow uShadowDirTex;
-uniform sampler2DArrayShadow uShadowSpotTex;
-uniform samplerCubeArrayShadow uShadowOmniTex;
+uniform sampler2DArrayShadow uShadowTex;
 
 uniform sampler2D uIrradianceTex;
 uniform samplerCubeArray uPrefilterTex;

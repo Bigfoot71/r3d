@@ -36,7 +36,7 @@ int main(void)
     env->ambient.map = ambient;
 
     R3D_Light sun = R3D_CreateDirLight((Vector3) {0, -1, 0}, WHITE, 3.0f);
-    R3D_ShadowMap sunShadow = R3D_LoadShadowMap(R3D_LIGHT_DIR);
+    R3D_ShadowMap sunShadow = R3D_LoadShadowMap(R3D_LIGHT_DIR, 4096);
 
     // --- Island ---
 

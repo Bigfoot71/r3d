@@ -70,7 +70,7 @@ int main(void)
     R3D_SetBloom(minimapView, R3D_ENV_BLOOM_BASE);
 
     R3D_Light sun = R3D_CreateDirLight((Vector3) {-1, -2, -0.5f}, WHITE, 2.5f);
-    R3D_ShadowMap sunShadow = R3D_LoadShadowMap(R3D_LIGHT_DIR);
+    R3D_ShadowMap sunShadow = R3D_LoadShadowMap(R3D_LIGHT_DIR, 4096);
 
     R3D_Mesh ground = R3D_GenMeshPlane(1000, 1000, 1, 1);
     R3D_Material groundMat = R3D_GetDefaultMaterial();

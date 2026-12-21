@@ -49,7 +49,6 @@
 #include <shaders/forward.frag.h>
 #include <shaders/unlit.frag.h>
 #include <shaders/depth.frag.h>
-#include <shaders/depth_cube.frag.h>
 #include <shaders/decal.frag.h>
 #include <shaders/skybox.vert.h>
 #include <shaders/skybox.frag.h>
@@ -1154,9 +1153,7 @@ bool r3d_shader_load_scene_forward(r3d_shader_custom_t* custom)
     SET_SAMPLER(forward, uEmissionMap, R3D_SHADER_SAMPLER_MAP_EMISSION);
     SET_SAMPLER(forward, uNormalMap, R3D_SHADER_SAMPLER_MAP_NORMAL);
     SET_SAMPLER(forward, uOrmMap, R3D_SHADER_SAMPLER_MAP_ORM);
-    SET_SAMPLER(forward, uShadowDirTex, R3D_SHADER_SAMPLER_SHADOW_DIR);
-    SET_SAMPLER(forward, uShadowSpotTex, R3D_SHADER_SAMPLER_SHADOW_SPOT);
-    SET_SAMPLER(forward, uShadowOmniTex, R3D_SHADER_SAMPLER_SHADOW_OMNI);
+    SET_SAMPLER(forward, uShadowTex, R3D_SHADER_SAMPLER_SHADOW);
     SET_SAMPLER(forward, uIrradianceTex, R3D_SHADER_SAMPLER_IBL_IRRADIANCE);
     SET_SAMPLER(forward, uPrefilterTex, R3D_SHADER_SAMPLER_IBL_PREFILTER);
     SET_SAMPLER(forward, uBrdfLutTex, R3D_SHADER_SAMPLER_IBL_BRDF_LUT);
@@ -1304,59 +1301,6 @@ bool r3d_shader_load_scene_depth(r3d_shader_custom_t* custom)
     return true;
 }
 
-bool r3d_shader_load_scene_depth_cube(r3d_shader_custom_t* custom)
-{
-    const char* VS_DEFINES[] = {"STAGE_VERT", "DEPTH_CUBE"};
-    const char* FS_DEFINES[] = {"STAGE_FRAG", "DEPTH_CUBE"};
-
-    const char* userCode = custom ? custom->program->userCode : NULL;
-
-    shader_source_desc_t desc = {
-        .vsTemplate    = SCENE_VERT,
-        .vsDefines     = VS_DEFINES,
-        .vsDefineCount = R3D_ARRAY_SIZE(VS_DEFINES),
-        .fsTemplate    = DEPTH_CUBE_FRAG,
-        .fsDefines     = FS_DEFINES,
-        .fsDefineCount = R3D_ARRAY_SIZE(FS_DEFINES),
-        .userCode      = userCode,
-    };
-
-    DECL_SHADER_SELECT(r3d_shader_scene_depth_cube_t, scene, depthCube, custom);
-    LOAD_SHADER_EX(depthCube, desc);
-
-    SET_UNIFORM_BUFFER(depthCube, FrameBlock, R3D_SHADER_BLOCK_SLOT_FRAME);
-
-    if (userCode && strstr(userCode, "UserBlock") != NULL)
-    {
-        SET_UNIFORM_BUFFER(depthCube, UserBlock, R3D_SHADER_BLOCK_SLOT_USER);
-    }
-
-    GET_LOCATION(depthCube, uMatModel);
-    GET_LOCATION(depthCube, uMatInvView);
-    GET_LOCATION(depthCube, uMatViewProj);
-    GET_LOCATION(depthCube, uAlbedoColor);
-    GET_LOCATION(depthCube, uTexCoordOffset);
-    GET_LOCATION(depthCube, uTexCoordScale);
-    GET_LOCATION(depthCube, uInstancing);
-    GET_LOCATION(depthCube, uSkinning);
-    GET_LOCATION(depthCube, uBillboard);
-    GET_LOCATION(depthCube, uAlphaCutoff);
-    GET_LOCATION(depthCube, uViewPosition);
-    GET_LOCATION(depthCube, uFar);
-
-    USE_SHADER(depthCube);
-
-    SET_SAMPLER(depthCube, uBoneMatricesTex, R3D_SHADER_SAMPLER_BONE_MATRICES);
-    SET_SAMPLER(depthCube, uAlbedoMap, R3D_SHADER_SAMPLER_MAP_ALBEDO);
-
-    if (custom != NULL)
-    {
-        set_custom_samplers(depthCube->id, custom);
-    }
-
-    return true;
-}
-
 bool r3d_shader_load_scene_decal(r3d_shader_custom_t* custom)
 {
     const char* VS_DEFINES[] = {"STAGE_VERT", "DECAL"};
@@ -1467,9 +1411,7 @@ bool r3d_shader_load_deferred_lighting(r3d_shader_custom_t* custom)
     SET_SAMPLER(lighting, uDepthTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH);
     SET_SAMPLER(lighting, uOrmTex, R3D_SHADER_SAMPLER_BUFFER_ORM);
 
-    SET_SAMPLER(lighting, uShadowDirTex, R3D_SHADER_SAMPLER_SHADOW_DIR);
-    SET_SAMPLER(lighting, uShadowSpotTex, R3D_SHADER_SAMPLER_SHADOW_SPOT);
-    SET_SAMPLER(lighting, uShadowOmniTex, R3D_SHADER_SAMPLER_SHADOW_OMNI);
+    SET_SAMPLER(lighting, uShadowTex, R3D_SHADER_SAMPLER_SHADOW);
 
     return true;
 }
@@ -1539,9 +1481,7 @@ bool r3d_shader_load_deferred_vfog_radiance(r3d_shader_custom_t* custom)
 
     USE_SHADER(vfogRadiance);
     SET_SAMPLER(vfogRadiance, uDepthTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH);
-    SET_SAMPLER(vfogRadiance, uShadowDirTex, R3D_SHADER_SAMPLER_SHADOW_DIR);
-    SET_SAMPLER(vfogRadiance, uShadowSpotTex, R3D_SHADER_SAMPLER_SHADOW_SPOT);
-    SET_SAMPLER(vfogRadiance, uShadowOmniTex, R3D_SHADER_SAMPLER_SHADOW_OMNI);
+    SET_SAMPLER(vfogRadiance, uShadowTex, R3D_SHADER_SAMPLER_SHADOW);
 
     return true;
 }
@@ -1983,7 +1923,6 @@ void r3d_shader_quit(void)
     UNLOAD_SHADER(scene.background);
     UNLOAD_SHADER(scene.skybox);
     UNLOAD_SHADER(scene.depth);
-    UNLOAD_SHADER(scene.depthCube);
     UNLOAD_SHADER(scene.decal);
 
     UNLOAD_SHADER(deferred.ambient);
@@ -2178,7 +2117,6 @@ void r3d_shader_custom_free(r3d_shader_custom_t* custom)
             DELETE_PROGRAM(custom->program->scene.forward.id);
             DELETE_PROGRAM(custom->program->scene.unlit.id);
             DELETE_PROGRAM(custom->program->scene.depth.id);
-            DELETE_PROGRAM(custom->program->scene.depthCube.id);
             DELETE_PROGRAM(custom->program->scene.decal.id);
             break;
         case R3D_SHADER_CUSTOM_SCREEN:

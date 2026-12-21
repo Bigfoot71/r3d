@@ -58,8 +58,10 @@ int main(void)
     R3D_Light sun = R3D_CreateDirLight(Vector3Zero(), (Color) {255, 240, 220, 255}, 6.0f);
     sun.range = 30.0f;
 
-    R3D_ShadowMap sunShadow = R3D_LoadShadowMap(R3D_LIGHT_DIR);
-    sunShadow.softness = 1.5f;
+    R3D_ShadowMap sunShadow = R3D_LoadShadowMap(R3D_LIGHT_DIR, 4096);
+    sunShadow.depthBias = 0.03f;
+    sunShadow.slopeBias = 0.08f;
+    sunShadow.softness = 0.025f;
 
     // --- Probe ---
     // A probe captures its surroundings from one point. Within its box, this capture replaces

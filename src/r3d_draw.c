@@ -30,6 +30,7 @@
 #include "./modules/r3d_cluster.h"
 #include "./modules/r3d_shader.h"
 #include "./modules/r3d_render.h"
+#include "./modules/r3d_shadow.h"
 #include "./modules/r3d_light.h"
 #include "./modules/r3d_probe.h"
 #include "./modules/r3d_ibl.h"
@@ -86,8 +87,7 @@ static void upload_env_block(void);
 static void upload_probe_block(void);
 static void upload_probe_block_list(int listId, const r3d_probe_job_t* job);
 
-static void raster_depth(const r3d_render_call_t* call, const Matrix* viewProj, const r3d_light_shadow_job_t* shadowJob);
-static void raster_depth_cube(const r3d_render_call_t* call, const Matrix* viewProj, const r3d_light_shadow_job_t* shadowJob);
+static void raster_depth(const r3d_render_call_t* call, const Matrix* viewProj);
 static void raster_geometry(const r3d_render_call_t* call);
 static void raster_geometry_motion(const r3d_render_call_t* call);
 static void raster_decal(const r3d_render_call_t* call);
@@ -812,6 +812,7 @@ static void clear_scene(void)
     r3d_render_clear();
     r3d_probe_clear();
     r3d_light_clear();
+    r3d_shadow_clear();
 }
 
 /* Forgets the OpenGL state left by raylib and saves what must be restored */
@@ -835,22 +836,17 @@ static void render_lighting(void)
     r3d_cluster_data_clear();
     r3d_light_prepare();
     r3d_probe_prepare();
+    r3d_shadow_prepare();
     r3d_cluster_data_upload();
 
     r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_CLUSTER_DATA, r3d_cluster_data_texture());
     r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_CLUSTER_TABLE, r3d_cluster_table_texture());
     r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_CLUSTER_INDICES, r3d_cluster_index_texture());
 
-    /* --- Render all shadow maps and bind them --- */
+    /* --- Render the shadow maps --- */
 
-    if (r3d_light_has_shadow_job())
-    {
-        pass_scene_shadows();
-    }
-
-    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_DIR, r3d_light_shadow_map(R3D_LIGHT_DIR));
-    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_SPOT, r3d_light_shadow_map(R3D_LIGHT_SPOT));
-    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_OMNI, r3d_light_shadow_map(R3D_LIGHT_OMNI));
+    pass_scene_shadows();
+    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW, r3d_shadow_texture());
 
     /* --- Update the probes --- */
 
@@ -1282,10 +1278,9 @@ void upload_probe_block_list(int listId, const r3d_probe_job_t* job)
     r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_PROBE, &block, true);
 }
 
-void raster_depth(const r3d_render_call_t* call, const Matrix* viewProj, const r3d_light_shadow_job_t* shadowJob)
+void raster_depth(const r3d_render_call_t* call, const Matrix* viewProj)
 {
     R3D_ASSERT(call->type == R3D_RENDER_CALL_MESH); //< Paranoid assert, should be fine
-    R3D_ASSERT(shadowJob != NULL);                  //< Only used for shadow maps
 
     const r3d_render_group_t* group = r3d_render_get_group(call);
     const R3D_Material* material = &call->mesh.material;
@@ -1335,81 +1330,13 @@ void raster_depth(const r3d_render_call_t* call, const Matrix* viewProj, const r
     /* --- Pipeline state --- */
 
     r3d_pipeline_apply(&(r3d_pipeline_t) {
-        .depth = {.func = GL_LEQUAL, .write = true},
+        .depth = {.func = GL_LEQUAL, .write = true, .clamp = true, .clipDistance = true}, //< See r3d_shadow.c
         .cull = r3d_pipeline_shadow_cull(mesh->shadowCastMode, material->cullMode),
     });
 
     /* --- Rendering the object corresponding to the draw call --- */
 
     R3D_SHADER_SET_INT_SELECT(scene.depth, shader, uInstancing, r3d_render_has_instances(group));
-    r3d_render_draw(call);
-}
-
-void raster_depth_cube(const r3d_render_call_t* call, const Matrix* viewProj, const r3d_light_shadow_job_t* shadowJob)
-{
-    R3D_ASSERT(call->type == R3D_RENDER_CALL_MESH); //< Paranoid assert, should be fine
-    R3D_ASSERT(shadowJob != NULL);                  //< Only used for shadow maps
-
-    const r3d_render_group_t* group = r3d_render_get_group(call);
-    const R3D_Material* material = &call->mesh.material;
-    const R3D_Mesh* mesh = &call->mesh.instance;
-
-    /* --- Use shader --- */
-
-    R3D_SurfaceShader* shader = call->mesh.material.shader;
-    if (!R3D_SHADER_USE_SELECT(scene.depthCube, shader)) return;
-
-    /* --- Set shadow related data --- */
-
-    R3D_SHADER_SET_FLOAT_SELECT(scene.depthCube, shader, uFar, shadowJob->far);
-    R3D_SHADER_SET_VEC3_SELECT(scene.depthCube, shader, uViewPosition, shadowJob->position);
-
-    /* --- Send matrices --- */
-
-    R3D_SHADER_SET_MAT4_SELECT(scene.depthCube, shader, uMatModel, group->transform);
-    R3D_SHADER_SET_MAT4_SELECT(scene.depthCube, shader, uMatViewProj, *viewProj);
-
-    /* --- Send skinning related data --- */
-
-    if (group->skinTexture > 0)
-    {
-        R3D_SHADER_BIND_SAMPLER_SELECT(scene.depthCube, shader, uBoneMatricesTex, group->skinTexture);
-        R3D_SHADER_SET_INT_SELECT(scene.depthCube, shader, uSkinning, true);
-    }
-    else
-    {
-        R3D_SHADER_SET_INT_SELECT(scene.depthCube, shader, uSkinning, false);
-    }
-
-    /* --- Send billboard related data --- */
-
-    R3D_SHADER_SET_INT_SELECT(scene.depthCube, shader, uBillboard, material->billboardMode);
-    if (material->billboardMode != R3D_BILLBOARD_DISABLED)
-    {
-        R3D_SHADER_SET_MAT4_SELECT(scene.depthCube, shader, uMatInvView, R3D.viewState.invView);
-    }
-
-    /* --- Set texcoord offset/scale --- */
-
-    R3D_SHADER_SET_VEC2_SELECT(scene.depthCube, shader, uTexCoordOffset, material->uvOffset);
-    R3D_SHADER_SET_VEC2_SELECT(scene.depthCube, shader, uTexCoordScale, material->uvScale);
-
-    /* --- Set transparency material data --- */
-
-    R3D_SHADER_BIND_SAMPLER_SELECT(scene.depthCube, shader, uAlbedoMap, R3D_TEXTURE_SELECT(material->albedo.texture.id, WHITE));
-    R3D_SHADER_SET_COL4_SELECT(scene.depthCube, shader, uAlbedoColor, material->albedo.color);
-    R3D_SHADER_SET_FLOAT_SELECT(scene.depthCube, shader, uAlphaCutoff, material->alphaCutoff);
-
-    /* --- Pipeline state --- */
-
-    r3d_pipeline_apply(&(r3d_pipeline_t) {
-        .depth = {.func = GL_LEQUAL, .write = true},
-        .cull = r3d_pipeline_shadow_cull(mesh->shadowCastMode, material->cullMode),
-    });
-
-    /* --- Rendering the object corresponding to the draw call --- */
-
-    R3D_SHADER_SET_INT_SELECT(scene.depthCube, shader, uInstancing, r3d_render_has_instances(group));
     r3d_render_draw(call);
 }
 
@@ -1734,9 +1661,14 @@ void raster_unlit(const r3d_render_call_t* call, bool opaque)
 
 void pass_scene_shadows(void)
 {
-    R3D_LIGHT_FOR_EACH_SHADOW_JOB(job)
+    int jobCount = 0;
+    const r3d_shadow_job_t* jobs = r3d_shadow_jobs(&jobCount);
+
+    for (int i = 0; i < jobCount; i++)
     {
-        r3d_light_bind_shadow_map(job->type, job->shadowLayer, job->layerFace);
+        const r3d_shadow_job_t* job = &jobs[i];
+
+        r3d_shadow_bind(job);
         r3d_render_cull(&job->frustum);
 
         // Opaque list only, blended calls don't cast shadows
@@ -1744,15 +1676,7 @@ void pass_scene_shadows(void)
         {
             const R3D_Mesh* mesh = &call->mesh.instance;
             if (mesh->shadowCastMode == R3D_SHADOW_CAST_DISABLED || !IS_MESH_VISIBLE(*mesh, job->cullMask)) continue;
-
-            if (job->type == R3D_LIGHT_OMNI)
-            {
-                raster_depth_cube(call, &job->viewProj, job);
-            }
-            else
-            {
-                raster_depth(call, &job->viewProj, job);
-            }
+            raster_depth(call, &job->viewProj);
         }
     }
 }
@@ -1782,8 +1706,9 @@ void pass_scene_probes(void)
                 // Without camera the directional shadows follow the captures
                 if (R3D.viewport == NULL && job->shadows && fittedJob != i)
                 {
-                    if (r3d_light_fit_dir_shadows(view->camera.position))
+                    if (r3d_shadow_fit_dir(view->camera.position))
                     {
+                        r3d_light_write();
                         r3d_cluster_data_upload();
                         pass_scene_shadows();
                     }

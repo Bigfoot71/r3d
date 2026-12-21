@@ -1,4 +1,4 @@
-/* depth.frag -- Fragment shader used for dir/spot-lights shadow mapping
+/* depth.frag -- Fragment shader used for shadow mapping
  *
  * Copyright (c) 2025-2026 Le Juez Victor
  *
