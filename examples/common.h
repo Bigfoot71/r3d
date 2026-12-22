@@ -225,13 +225,13 @@ static void FlyCamera_Update(Camera3D* camera, float speed)
 
     if (!IsCursorHidden()) return;
 
-    float step = speed * GetFrameTime() * (IsKeyDown(KEY_LEFT_SHIFT) ? 3.0f : 1.0f);
+    float step = speed * GetFrameTime() * (IsKeyDown(KEY_LEFT_CONTROL) ? 3.0f : 1.0f);
     Vector2 look = Vector2Scale(GetMouseDelta(), 0.1f);
 
     Vector3 movement = {
         (IsKeyDown(KEY_W) - IsKeyDown(KEY_S)) * step,
         (IsKeyDown(KEY_D) - IsKeyDown(KEY_A)) * step,
-        (IsKeyDown(KEY_E) - IsKeyDown(KEY_Q)) * step
+        (IsKeyDown(KEY_SPACE) - IsKeyDown(KEY_LEFT_SHIFT)) * step
     };
 
     UpdateCameraPro(camera, movement, (Vector3) {look.x, look.y, 0}, 0);
