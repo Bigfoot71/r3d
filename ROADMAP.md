@@ -1,34 +1,67 @@
 # R3D Roadmap
 
-## **v0.12**
+## **v1.0.0**
 
-* [x] **Redesign the lighting API**
-  Rewrite the lighting API to use a stateless system, allowing users to fill in their own structures and submit them every frame, similarly to draw calls.
+### Models
 
-* [x] **Review and harmonize OOM handling**
-  Currently, each "module" handles allocation failures differently, sometimes logging them and sometimes ignoring them.
-  This should be made consistent, possibly following raylib's approach by doing nothing and letting the program fail.
+* [ ] **Remove Assimp**
+  Replace it with the same lightweight C loaders as raylib, embedded with prefixed symbols to avoid any conflict with the linked raylib.
+  Start with glTF, OBJ and IQM, then M3D and VOX. FBX will be supported through `ufbx` as a build option, and Collada will be dropped.
 
-* [x] **Review the color space system**
-  The entire system can be simplified by treating `Color` as always being in sRGB and vectors as always being in linear space.
-  Similarly for textures: if they contain colors and are RGB(A), always load them as sRGB.
-  Also add automatic conversion for RGBA8 attributes (instances/vertices).
+* [ ] **Redesign the model loading API**
+  Replace `R3D_Importer` with a public CPU-side `R3D_ModelData` (meshes, materials, images, skeleton, animations), editable before being uploaded to the GPU.
 
-* [x] **Transparent Background**
-  Allow the use of a transparent background color, making it transparent by default.
-  We could either keep the background color as an option, or simply remove it and let the buffer being rendered to determine the background when no skybox is present.
+* [ ] **Support custom model loaders**
+  Allow users to register their own loader for a file extension, which simply fills an `R3D_ModelData` like the built-in ones.
 
-* [x] **Work on a more efficient method for illumination probes**
-  This could use spherical harmonics, or simply the same approach with fewer iterations. It will depend on what proves feasible.
+* [ ] **Rework parallel loading**
+  Use a shared worker pool for all CPU work (parsing, image decoding, mesh processing), across one or several models at once.
 
-* [X] **Adding an optional scene context system**
-  See this discussion for more details: https://github.com/Bigfoot71/r3d/discussions/288
+* [ ] **Add asynchronous model loading**
+  Load models in the background without blocking the program, with GPU uploads spread over several frames on the main thread within a given budget.
 
-*Note: This version will mainly focus on preparatory work for the official R3D release.*
+* [ ] **Review import flags and mesh processing**
+  Remove the flags that no longer make sense, and provide our own mesh operations where needed (vertex welding, vertex cache optimization, etc).
+
+* [ ] **Add a second UV set**
+  Add it to `R3D_Vertex` and expose it to custom shaders, even if R3D does not use it internally at first.
+
+* [ ] **Think about morph targets**
+  Study how they could fit into the API without breaking it later. Support itself is not promised for this version.
+
+### Rendering
+
+* [ ] **Redesign texture sampling parameters**
+  Expose min/mag/mip filters, per-axis wrap and anisotropy independently.
+  Use the parameters defined in model files, with global defaults only filling in the missing ones.
+
+* [ ] **Implement Cascaded Shadow Maps (or an alternative)**
+  For directional lights, building on the shadow atlas.
+
+* [ ] **Simplify the custom shader system**
+  Mostly internal restructuring, with any user-facing changes made before the API is frozen.
+
+### Release
+
+* [ ] **Harmonize the API and clean up the code**
+  Review names, conventions and consistency across all modules, as the API will be stable from this version onwards.
+
+* [ ] **Rework the CMakeLists entirely**
+  Including install rules, `find_package(r3d)` support and `R3D_VERSION_*` macros. This will also ease vcpkg integration ([#53](https://github.com/Bigfoot71/r3d/issues/53)).
+
+* [ ] **Fix the remaining known bugs**
+  Decal specular ([#300](https://github.com/Bigfoot71/r3d/issues/300)) and the macOS driver warning ([#311](https://github.com/Bigfoot71/r3d/issues/311)).
+
+* [ ] **Add regression tests**
+  Reference models for each supported format, rendered image comparisons, and a CI check for symbol conflicts with raylib.
+
+* [ ] **Complete the documentation**
+  Create the wiki pages, maybe a migration guide from v0.12, and see to define the compatibility policy.
+
+*Note: This will be the first official R3D release, preceded by `1.0.0-beta1` once the API is frozen.*
 
 ## **Ideas (Not Planned Yet)**
 
 * [ ] Add a GL 4.3 build option and implement clustered light culling.
 * [ ] Improve support for shadow/transparency interaction (e.g., colored shadows).
-* [ ] Implement Cascaded Shadow Maps (or an alternative) for directional lights.
-* [ ] Create wiki pages for the repo and consider including them as part of the release.
+* [ ] Add a lightmapping solution ([#60](https://github.com/Bigfoot71/r3d/issues/60)).
