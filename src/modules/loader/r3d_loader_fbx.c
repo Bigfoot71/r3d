@@ -87,7 +87,8 @@ typedef struct {
 
 typedef struct {
     const ufbx_mesh* mesh;
-    const ufbx_vertex_vec2* texcoords;
+    const ufbx_vertex_vec2* texcoords;      //< Null if none
+    const ufbx_vertex_vec2* texcoords2;     //< Null if none
     const ufbx_skin_deformer* skin;
     const int* skinBones;
     placement_t rigid;
@@ -452,17 +453,23 @@ static placement_t make_placement(Matrix transform, int bone)
     };
 }
 
-/* Returns the UV set of the albedo texture, the first one if not specified */
-static const ufbx_vertex_vec2* find_texcoords(const ufbx_mesh* mesh, const ufbx_material* material)
+/* The first UV set is the one of the albedo texture if specified, the second one is the first of the others */
+static void find_texcoords(mesh_source_t* source, const ufbx_material* material)
 {
+    const ufbx_uv_set_list* sets = &source->mesh->uv_sets;
     const ufbx_texture* texture = material ? get_file_texture(&material->pbr.base_color) : NULL;
 
-    for (size_t i = 0; texture && i < mesh->uv_sets.count; i++)
+    size_t first = 0;
+    for (size_t i = 0; texture && i < sets->count; i++)
     {
-        if (strcmp(mesh->uv_sets.data[i].name.data, texture->uv_set.data) == 0) return &mesh->uv_sets.data[i].vertex_uv;
+        if (strcmp(sets->data[i].name.data, texture->uv_set.data) != 0) continue;
+        first = i;
+        break;
     }
 
-    return mesh->vertex_uv.exists ? &mesh->vertex_uv : NULL;
+    size_t second = (first == 0) ? 1 : 0;
+    source->texcoords = (first < sets->count) ? &sets->data[first].vertex_uv : NULL;
+    source->texcoords2 = (second < sets->count) ? &sets->data[second].vertex_uv : NULL;
 }
 
 static void load_weights(const mesh_source_t* source, R3D_Vertex* vertex, const ufbx_skin_vertex* influences)
@@ -529,6 +536,11 @@ static void load_vertex(const mesh_source_t* source, R3D_Vertex* vertex, Vector2
         ufbx_vec2 uv = ufbx_get_vertex_vec2(source->texcoords, index);
         *texcoord = (Vector2) {(float)uv.x, (float)(1.0 - uv.y)};
         R3D_PackTexCoord(vertex->texcoord, *texcoord);
+    }
+    if (source->texcoords2 != NULL)
+    {
+        ufbx_vec2 uv = ufbx_get_vertex_vec2(source->texcoords2, index);
+        R3D_PackTexCoord(vertex->texcoord2, (Vector2) {(float)uv.x, (float)(1.0 - uv.y)});
     }
 
     // Unlike those of the materials, generally in sRGB
@@ -635,7 +647,7 @@ static void load_mesh(context_t* ctx, const ufbx_node* node)
     for (size_t i = 0; i < mesh->material_parts.count; i++)
     {
         const ufbx_material* material = (i < node->materials.count) ? node->materials.data[i] : NULL;
-        source.texcoords = find_texcoords(mesh, material);
+        find_texcoords(&source, material);
         load_part(ctx, &source, &mesh->material_parts.data[i], material ? (int)material->typed_id : -1, name);
     }
 }

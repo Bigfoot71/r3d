@@ -21,6 +21,7 @@
 
 smooth in vec3 vPosition;       //< For custom shaders
 smooth in vec2 vTexCoord;
+smooth in vec2 vTexCoord2;      //< For custom shaders
 smooth in vec4 vColor;
 
 smooth in float vLinearDepth;
@@ -51,7 +52,7 @@ uniform float uCutoffSign;
 
 void main()
 {
-    SceneFragment(vTexCoord, mat3(1.0), uAlphaCutoff, uCutoffSign);
+    SceneFragment(vTexCoord, vTexCoord2, mat3(1.0), uAlphaCutoff, uCutoffSign);
 
     FragColor = vec4(ALBEDO, ALPHA);
     FragColor = FogColorMix(FragColor, vLinearDepth);

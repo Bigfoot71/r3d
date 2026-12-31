@@ -31,12 +31,13 @@
 // Built-In: In/Out Variables
 // ================================
 
-vec3 POSITION = vec3(0.0);
-vec2 TEXCOORD = vec2(0.0);
-vec3 EMISSION = vec3(0.0);
-vec4 COLOR    = vec4(0.0);
-vec4 TANGENT  = vec4(0.0);
-vec3 NORMAL   = vec3(0.0);
+vec3 POSITION  = vec3(0.0);
+vec2 TEXCOORD  = vec2(0.0);
+vec2 TEXCOORD2 = vec2(0.0);
+vec3 EMISSION  = vec3(0.0);
+vec4 COLOR     = vec4(0.0);
+vec4 TANGENT   = vec4(0.0);
+vec3 NORMAL    = vec3(0.0);
 
 vec3 INSTANCE_POSITION = vec3(0.0);
 vec4 INSTANCE_ROTATION = vec4(0.0);
@@ -65,12 +66,13 @@ void SceneVertexInputs(vec3 instancePosition, vec4 instanceRotation, vec3 instan
     INSTANCE_COLOR    = C_SrgbToLinear(iColor);
     INSTANCE_CUSTOM   = iCustom;
 
-    POSITION = aPosition;
-    TEXCOORD = uTexCoordOffset + aTexCoord * uTexCoordScale;
-    EMISSION = uEmissionColor * uEmissionEnergy;
-    COLOR    = C_SrgbToLinear(aColor) * uAlbedoColor;
-    TANGENT  = aTangent;
-    NORMAL   = aNormal;
+    POSITION  = aPosition;
+    TEXCOORD  = uTexCoordOffset + aTexCoord.xy * uTexCoordScale;
+    TEXCOORD2 = aTexCoord.zw;
+    EMISSION  = uEmissionColor * uEmissionEnergy;
+    COLOR     = C_SrgbToLinear(aColor) * uAlbedoColor;
+    TANGENT   = aTangent;
+    NORMAL    = aNormal;
 
     FRAME_INDEX = frameIndex;
     TIME        = time;

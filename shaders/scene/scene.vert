@@ -33,7 +33,7 @@
 // ================================
 
 layout(location = 0) in vec3 aPosition;
-layout(location = 1) in vec2 aTexCoord;
+layout(location = 1) in vec4 aTexCoord;     //< Second texture coordinates in ZW
 layout(location = 2) in vec3 aNormal;
 layout(location = 3) in vec4 aTangent;
 layout(location = 4) in vec4 aColor;
@@ -58,6 +58,7 @@ layout(location = 14) in vec4 iCustom;
 
 smooth out vec3 vPosition;
 smooth out vec2 vTexCoord;
+smooth out vec2 vTexCoord2;
 flat   out vec3 vEmission;
 smooth out vec4 vColor;
 smooth out mat3 vTBN;
@@ -280,6 +281,7 @@ void main()
 
     vPosition = finalPosition;
     vTexCoord = TEXCOORD;
+    vTexCoord2 = TEXCOORD2;
     vEmission = EMISSION;
     vColor = finalColor;
     vTBN = mat3(T, B, N);

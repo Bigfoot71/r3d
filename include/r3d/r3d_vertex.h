@@ -32,6 +32,7 @@
 typedef struct R3D_Vertex {
     Vector3 position;           ///< Vertex position in object space.
     uint16_t texcoord[2];       ///< Texture coordinates stored as float16.
+    uint16_t texcoord2[2];      ///< Second texture coordinates stored as float16, only used by custom shaders.
     int8_t normal[4];           ///< Normal vector stored as SNORM8. XYZ are used, W is unused.
     int8_t tangent[4];          ///< Tangent vector stored as SNORM8. XYZ are tangent, W stores handedness.
     Color color;                ///< Vertex color in RGBA8.
@@ -52,6 +53,7 @@ extern "C" {
  *
  * Texture coordinates are packed to float16.
  * Normals and tangents are packed to SNORM8.
+ * Other attributes are set to zero.
  *
  * @param position Vertex position in object space.
  * @param texcoord Texture coordinates in float32. Any range is supported.

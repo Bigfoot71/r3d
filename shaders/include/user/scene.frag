@@ -17,6 +17,7 @@
 // ================================
 
 vec2 TEXCOORD  = vec2(0.0);
+vec2 TEXCOORD2 = vec2(0.0);
 vec3 TANGENT   = vec3(0.0);
 vec3 BITANGENT = vec3(0.0);
 vec3 NORMAL    = vec3(0.0);
@@ -105,7 +106,7 @@ void FetchMaterial(vec2 texCoord)
 
 #define fragment()
 
-void SceneFragment(vec2 texCoord, mat3 tbn, float alphaCutoff, float cutoffSign)
+void SceneFragment(vec2 texCoord, vec2 texCoord2, mat3 tbn, float alphaCutoff, float cutoffSign)
 {
     // CutoffSign:
     //  -> +1.0 : Opaque cutoff
@@ -117,6 +118,7 @@ void SceneFragment(vec2 texCoord, mat3 tbn, float alphaCutoff, float cutoffSign)
     /* --- Fill input variables --- */
 
     TEXCOORD  = texCoord;
+    TEXCOORD2 = texCoord2;
     TANGENT   = tbn[0];
     BITANGENT = tbn[1];
     NORMAL    = tbn[2];
