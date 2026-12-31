@@ -443,7 +443,6 @@ R3DAPI void R3D_GenMeshDataUVsCylindrical(R3D_MeshData* meshData);
  * @param meshData Mesh data to modify.
  * @param type Primitive type of the mesh. Points and line primitives are not
  *             supported and will default to a front-facing normal (0, 0, 1).
- * @warning Not thread-safe: uses the shared global scratch stack
  */
 R3DAPI void R3D_GenMeshDataNormals(R3D_MeshData* meshData, R3D_PrimitiveType type);
 
@@ -454,6 +453,18 @@ R3DAPI void R3D_GenMeshDataNormals(R3D_MeshData* meshData, R3D_PrimitiveType typ
  *             supported and will default to a front-facing tangent (1, 0, 0, 1).
  */
 R3DAPI void R3D_GenMeshDataTangents(R3D_MeshData* meshData, R3D_PrimitiveType type);
+
+/**
+ * @brief Computes vertex tangents based on existing normals and the given UVs.
+ *
+ * More accurate than R3D_GenMeshDataTangents(), since the vertices store their UVs as half floats.
+ *
+ * @param meshData Mesh data to modify.
+ * @param type Primitive type of the mesh. Points and line primitives are not
+ *             supported and will default to a front-facing tangent (1, 0, 0, 1).
+ * @param texcoords One UV per vertex. If NULL, those of the vertices are used.
+ */
+R3DAPI void R3D_GenMeshDataTangentsEx(R3D_MeshData* meshData, R3D_PrimitiveType type, const Vector2* texcoords);
 
 /**
  * @brief Calculates the axis-aligned bounding box of the mesh.

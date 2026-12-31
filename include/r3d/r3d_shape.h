@@ -10,7 +10,6 @@
 #define R3D_SHAPE_H
 
 #include "./r3d_mesh_data.h"
-#include "./r3d_model.h"
 
 /**
  * @defgroup Shape
@@ -314,15 +313,6 @@ R3DAPI RayCollision R3D_RaycastCapsule(Ray ray, R3D_Capsule capsule);
  * @return Ray collision info (hit, distance, point, normal)
  */
 R3DAPI RayCollision R3D_RaycastMesh(Ray ray, R3D_MeshData mesh, Matrix transform);
-
-/**
- * @brief Cast a ray against a model (tests all meshes)
- * @param ray Ray to cast
- * @param model Model to test against (must have valid meshData)
- * @param transform Model world transform
- * @return Ray collision info for closest hit (hit=false if no meshData)
- */
-R3DAPI RayCollision R3D_RaycastModel(Ray ray, R3D_Model model, Matrix transform);
 
 /**
  * @brief Find closest point on line segment to given point

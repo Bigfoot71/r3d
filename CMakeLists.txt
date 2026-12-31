@@ -31,10 +31,13 @@ set(CMAKE_MODULE_PATH "${CMAKE_MODULE_PATH}" "${R3D_ROOT_PATH}/cmake")
 
 option(R3D_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
 option(R3D_RAYLIB_VENDORED "Use vendored raylib from submodule" OFF)
-option(R3D_ASSIMP_VENDORED "Use vendored assimp from submodule" OFF)
-option(R3D_SUPPORT_ASSIMP "Build with Assimp importer support" ON)
 option(R3D_BUILD_EXAMPLES "Build the examples" ${R3D_IS_MAIN})
 option(R3D_BUILD_DOCS "Build the doxygen documentation" OFF)
+
+# Built-in model formats, custom loaders can be used even without any of them
+option(R3D_SUPPORT_GLTF "Support glTF models (.gltf, .glb)" ON)
+option(R3D_SUPPORT_OBJ "Support Wavefront models (.obj)" ON)
+option(R3D_SUPPORT_FBX "Support FBX models (.fbx)" ON)
 
 # ========================================
 # Output Directories
@@ -79,80 +82,6 @@ configure_file(
 )
 
 # ========================================
-# Dependencies: Assimp
-# ========================================
-
-if(R3D_SUPPORT_ASSIMP)
-    if(R3D_ASSIMP_VENDORED)
-        set(R3D_ASSIMP_SUBMODULE_PATH "${R3D_ROOT_PATH}/external/assimp")
-        set(R3D_ASSIMP_CMAKELISTS "${R3D_ASSIMP_SUBMODULE_PATH}/CMakeLists.txt")
-
-        if(NOT EXISTS "${R3D_ASSIMP_CMAKELISTS}")
-            message(FATAL_ERROR 
-                "Vendored assimp not found!\n"
-                "Missing: ${R3D_ASSIMP_CMAKELISTS}\n"
-                "Please initialize the submodule with:\n"
-                "    git submodule update --init --recursive")
-        endif()
-
-        message(STATUS "Using vendored assimp from: ${R3D_ASSIMP_SUBMODULE_PATH}")
-
-        # Common settings
-        set(ASSIMP_INJECT_DEBUG_POSTFIX     OFF CACHE BOOL "")
-        set(ASSIMP_WARNINGS_AS_ERRORS       OFF CACHE BOOL "")
-        set(ASSIMP_IGNORE_GIT_HASH          ON CACHE BOOL "")
-        set(ASSIMP_BUILD_TESTS              OFF CACHE BOOL "")
-        set(ASSIMP_NO_EXPORT                ON CACHE BOOL "")
-        set(ASSIMP_INSTALL                  OFF CACHE BOOL "")
-
-        # Enabled importers
-        # Note: There may be conflicts between Assimp and raylib if both enable the M3D format
-        set(_ASSIMP_ENABLED_IMPORTERS
-            COLLADA GLTF OBJ FBX IQM
-        )
-
-        # Disabled importers
-        set(_ASSIMP_DISABLED_IMPORTERS
-            AMF BVH OFF COB STL 3DS AC ASE ASSBIN B3D DXF CSM HMP 
-            IRRMESH IRR LWO LWS M3D MD2 MD3 MD5 MDC MDL NFF NDO OGRE 
-            OPENGEX PLY MS3D BLEND IFC XGL Q3D Q3BSP RAW SIB SMD 
-            TERRAGEN 3D X X3D 3MF MMD
-        )
-
-        foreach(importer ${_ASSIMP_ENABLED_IMPORTERS})
-            set(ASSIMP_BUILD_${importer}_IMPORTER ON CACHE BOOL "")
-        endforeach()
-
-        foreach(importer ${_ASSIMP_DISABLED_IMPORTERS})
-            set(ASSIMP_BUILD_${importer}_IMPORTER OFF CACHE BOOL "")
-        endforeach()
-
-        add_subdirectory("${R3D_ASSIMP_SUBMODULE_PATH}")
-
-        set(R3D_ASSIMP_INC "${R3D_ASSIMP_SUBMODULE_PATH}/include" CACHE STRING "" FORCE)
-        set(R3D_ASSIMP_LIB "assimp" CACHE STRING "" FORCE)
-
-        set_target_properties(assimp PROPERTIES 
-            RUNTIME_OUTPUT_DIRECTORY ${R3D_RUNTIME_OUTPUT_DIRECTORY}
-            LIBRARY_OUTPUT_DIRECTORY ${R3D_LIBRARY_OUTPUT_DIRECTORY}
-            ARCHIVE_OUTPUT_DIRECTORY ${R3D_ARCHIVE_OUTPUT_DIRECTORY}
-        )
-    else()
-        find_package(assimp QUIET)
-        if(assimp_FOUND)
-            message(STATUS "Using system-installed Assimp")
-            set(R3D_ASSIMP_INC "${ASSIMP_INCLUDE_DIRS}" CACHE STRING "" FORCE)
-            set(R3D_ASSIMP_LIB "${ASSIMP_LIBRARIES}" CACHE STRING "" FORCE)
-        else()
-            message(FATAL_ERROR
-                "System Assimp not found.\n"
-                "Please install Assimp development files for your platform, "
-                "or use the vendored version included with this project.")
-        endif()
-    endif()
-endif()
-
-# ========================================
 # Dependencies: Raylib
 # ========================================
 
@@ -174,12 +103,11 @@ if(R3D_RAYLIB_VENDORED)
 
     # Enabled file formats
     set(_RAYLIB_ENABLED_FORMATS
-        HDR JPG
+        HDR JPG TGA
     )
 
     # Disabled file formats
-    # r3d provides its own model importers via Assimp
-    # Note: There may be conflicts between raylib and Assimp if both enable the M3D format
+    # r3d provides its own model loaders. They can coexist with those of raylib
     set(_RAYLIB_DISABLED_FORMATS
         OBJ MTL IQM GLTF VOX M3D
     )
@@ -231,19 +159,7 @@ if(BUILD_SHARED_LIBS)
     add_definitions(-DGLAD_API_CALL_EXPORT)
 endif()
 
-if(R3D_SUPPORT_ASSIMP)
-    set(R3D_IMPORTER_SOURCES
-        "${R3D_ROOT_PATH}/src/importer/r3d_importer_animation.c"
-        "${R3D_ROOT_PATH}/src/importer/r3d_importer_material.c"
-        "${R3D_ROOT_PATH}/src/importer/r3d_importer_skeleton.c"
-        "${R3D_ROOT_PATH}/src/importer/r3d_importer_texture.c"
-        "${R3D_ROOT_PATH}/src/importer/r3d_importer_mesh.c"
-    )
-endif()
-
 add_library(${PROJECT_NAME}
-    # Importer
-    ${R3D_IMPORTER_SOURCES}
     # Common
     "${R3D_ROOT_PATH}/src/common/r3d_anim.c"
     "${R3D_ROOT_PATH}/src/common/r3d_gl.c"
@@ -265,6 +181,12 @@ add_library(${PROJECT_NAME}
     "${R3D_ROOT_PATH}/src/modules/r3d_render.c"
     "${R3D_ROOT_PATH}/src/modules/r3d_ibl.c"
     "${R3D_ROOT_PATH}/src/modules/r3d_temporal.c"
+    "${R3D_ROOT_PATH}/src/modules/r3d_loader.c"
+    "${R3D_ROOT_PATH}/src/modules/loader/r3d_loader_process.c"
+    "${R3D_ROOT_PATH}/src/modules/loader/r3d_loader_image.c"
+    "${R3D_ROOT_PATH}/src/modules/loader/r3d_loader_skeleton.c"
+    "${R3D_ROOT_PATH}/src/modules/loader/r3d_loader_utils.c"
+    "${R3D_ROOT_PATH}/src/modules/r3d_worker.c"
     # Core
     "${R3D_ROOT_PATH}/src/r3d_animation_player.c"
     "${R3D_ROOT_PATH}/src/r3d_animation_tree.c"
@@ -277,7 +199,6 @@ add_library(${PROJECT_NAME}
     "${R3D_ROOT_PATH}/src/r3d_ambient_map.c"
     "${R3D_ROOT_PATH}/src/r3d_environment.c"
     "${R3D_ROOT_PATH}/src/r3d_frustum.c"
-    "${R3D_ROOT_PATH}/src/r3d_importer.c"
     "${R3D_ROOT_PATH}/src/r3d_instance.c"
     "${R3D_ROOT_PATH}/src/r3d_kinematics.c"
     "${R3D_ROOT_PATH}/src/r3d_lighting.c"
@@ -289,6 +210,7 @@ add_library(${PROJECT_NAME}
     "${R3D_ROOT_PATH}/src/r3d_mesh.c"
     "${R3D_ROOT_PATH}/src/r3d_mesh_data.c"
     "${R3D_ROOT_PATH}/src/r3d_model.c"
+    "${R3D_ROOT_PATH}/src/r3d_model_data.c"
     "${R3D_ROOT_PATH}/src/r3d_pack.c"
     "${R3D_ROOT_PATH}/src/r3d_probe.c"
     "${R3D_ROOT_PATH}/src/r3d_skeleton.c"
@@ -376,6 +298,22 @@ embed_assets(${PROJECT_NAME}
     "${R3D_ROOT_PATH}/assets/smaa_search_64x16_r8.raw"
 )
 
+if(R3D_SUPPORT_GLTF)
+    target_sources(${PROJECT_NAME} PRIVATE
+        "${R3D_ROOT_PATH}/external/cgltf/r3d_cgltf.c"
+        "${R3D_ROOT_PATH}/src/modules/loader/r3d_loader_gltf.c")
+endif()
+
+if(R3D_SUPPORT_OBJ)
+    target_sources(${PROJECT_NAME} PRIVATE
+        "${R3D_ROOT_PATH}/src/modules/loader/r3d_loader_obj.c")
+endif()
+
+if(R3D_SUPPORT_FBX)
+    target_sources(${PROJECT_NAME} PRIVATE
+        "${R3D_ROOT_PATH}/src/modules/loader/r3d_loader_fbx.c")
+endif()
+
 # ========================================
 # Include Directories
 # ========================================
@@ -383,19 +321,13 @@ embed_assets(${PROJECT_NAME}
 target_include_directories(${PROJECT_NAME}
     PRIVATE
         "${R3D_ROOT_PATH}/external/tinycthread"
-        "${R3D_ROOT_PATH}/external/uthash"
+        "${R3D_ROOT_PATH}/external/cgltf"
+        "${R3D_ROOT_PATH}/external/ufbx"
         "${R3D_ROOT_PATH}/external/glad"
         "${R3D_GENERATED_INCLUDE_DIR}"
         "${R3D_ROOT_PATH}/include"
         "${R3D_RAYLIB_INC}"
 )
-
-if(R3D_SUPPORT_ASSIMP)
-    target_include_directories(${PROJECT_NAME}
-        PRIVATE
-            "${R3D_ASSIMP_INC}"
-    )
-endif()
 
 # ========================================
 # Link Libraries
@@ -405,13 +337,6 @@ target_link_libraries(${PROJECT_NAME}
     PRIVATE
         "${R3D_RAYLIB_LIB}"
 )
-
-if(R3D_SUPPORT_ASSIMP)
-    target_link_libraries(${PROJECT_NAME}
-        PRIVATE
-            "${R3D_ASSIMP_LIB}"
-    )
-endif()
 
 check_library_exists(m cos "" HAVE_LIB_M)
 if(HAVE_LIB_M)
@@ -466,6 +391,11 @@ if(R3D_WARNINGS_AS_ERRORS)
     )
 endif()
 
+# External code is not held to our warnings (MSVC ones are disabled in the file itself)
+if(NOT MSVC)
+    set_source_files_properties("${R3D_ROOT_PATH}/external/cgltf/r3d_cgltf.c" PROPERTIES COMPILE_OPTIONS "-w")
+endif()
+
 # ========================================
 # Threading Support
 # ========================================
@@ -486,6 +416,10 @@ cmake_push_check_state(RESET)
             mtx_lock(&m);
             mtx_unlock(&m);
             mtx_destroy(&m);
+            cnd_t c;
+            cnd_init(&c);
+            cnd_signal(&c);
+            cnd_destroy(&c);
             return 0;
         }
     " R3D_HAS_C11_THREADS)

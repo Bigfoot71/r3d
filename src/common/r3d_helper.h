@@ -154,6 +154,18 @@ static inline int r3d_string_format(char* dst, size_t dstSize, const char* fmt, 
     return written;
 }
 
+/* Compares two strings, ignoring the case of the ASCII letters */
+static inline bool r3d_string_equals_nocase(const char* a, const char* b)
+{
+    for (; *a != '\0' || *b != '\0'; a++, b++)
+    {
+        char ca = (*a >= 'A' && *a <= 'Z') ? (char)(*a + 32) : *a;
+        char cb = (*b >= 'A' && *b <= 'Z') ? (char)(*b + 32) : *b;
+        if (ca != cb) return false;
+    }
+    return true;
+}
+
 static inline bool r3d_is_absolute_path(const char* path)
 {
 #ifdef _WIN32

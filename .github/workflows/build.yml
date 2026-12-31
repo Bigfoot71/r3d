@@ -105,7 +105,6 @@ jobs:
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DBUILD_SHARED_LIBS=OFF \
             -DR3D_RAYLIB_VENDORED=ON \
-            -DR3D_ASSIMP_VENDORED=ON \
             -DR3D_BUILD_EXAMPLES=ON \
             -DR3D_BUILD_DOCS=OFF
 
@@ -121,9 +120,7 @@ jobs:
             "-DCMAKE_CXX_FLAGS_INIT=/Brepro /Zc:inline" `
             "-DCMAKE_C_FLAGS_INIT=/Brepro /Zc:inline" `
             -DBUILD_SHARED_LIBS=OFF `
-            -DASSIMP_INSTALL_PDB=OFF `
             -DR3D_RAYLIB_VENDORED=ON `
-            -DR3D_ASSIMP_VENDORED=ON `
             -DR3D_BUILD_EXAMPLES=ON `
             -DR3D_BUILD_DOCS=OFF
 
@@ -138,7 +135,6 @@ jobs:
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DBUILD_SHARED_LIBS=OFF \
             -DR3D_RAYLIB_VENDORED=ON \
-            -DR3D_ASSIMP_VENDORED=ON \
             -DR3D_BUILD_EXAMPLES=ON \
             -DR3D_BUILD_DOCS=OFF
 

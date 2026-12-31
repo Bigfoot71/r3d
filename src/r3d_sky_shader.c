@@ -25,9 +25,9 @@ static bool compile_shader(R3D_SkyShader* shader);
 // PUBLIC API
 // ========================================
 
-R3D_SkyShader* R3D_LoadSkyShader(const char* filePath)
+R3D_SkyShader* R3D_LoadSkyShader(const char* fileName)
 {
-    char* code = LoadFileText(filePath);
+    char* code = LoadFileText(fileName);
     if (code == NULL)
     {
         R3D_TRACELOG(LOG_ERROR, "Failed to load sky shader; Unable to load shader file");

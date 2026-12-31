@@ -1905,70 +1905,73 @@ void R3D_GenMeshDataNormals(R3D_MeshData* meshData, R3D_PrimitiveType type)
 
     size_t bufferSize = meshData->vertexCount * sizeof(Vector3);
 
-    R3D_STACK_SCOPE(&R3D.stack, bufferSize)
+    // Accumulate in float to avoid precision loss
+    Vector3* normals = r3d_zalloc(bufferSize);
+
+    int count = meshData->indexCount > 0 ? meshData->indexCount : meshData->vertexCount;
+
+    switch (type)
     {
-        // Accumulate in float to avoid precision loss
-        Vector3* normals = r3d_stack_alloc(&R3D.stack, bufferSize);
-        memset(normals, 0, bufferSize);
-
-        int count = meshData->indexCount > 0 ? meshData->indexCount : meshData->vertexCount;
-
-        switch (type)
+    case R3D_PRIMITIVE_TRIANGLES:
+        for (int i = 0; i + 2 < count; i += 3)
         {
-        case R3D_PRIMITIVE_TRIANGLES:
-            for (int i = 0; i + 2 < count; i += 3)
-            {
-                accumulate_face_normal(normals, meshData,
-                    get_index(meshData, i),
-                    get_index(meshData, i + 1),
-                    get_index(meshData, i + 2)
-                );
-            }
-            break;
-
-        case R3D_PRIMITIVE_TRIANGLE_STRIP:
-            for (int i = 0; i + 2 < count; i++)
-            {
-                uint32_t i0 = get_index(meshData, i % 2 == 0 ? i     : i + 1);
-                uint32_t i1 = get_index(meshData, i % 2 == 0 ? i + 1 : i    );
-                uint32_t i2 = get_index(meshData, i + 2);
-                accumulate_face_normal(normals, meshData, i0, i1, i2);
-            }
-            break;
-
-        case R3D_PRIMITIVE_TRIANGLE_FAN:
-        {
-            uint32_t center = get_index(meshData, 0);
-            for (int i = 1; i + 1 < count; i++)
-            {
-                accumulate_face_normal(normals, meshData,
-                    center,
-                    get_index(meshData, i),
-                    get_index(meshData, i + 1)
-                );
-            }
-        } break;
-
-        default:
-            break;
+            accumulate_face_normal(normals, meshData,
+                get_index(meshData, i),
+                get_index(meshData, i + 1),
+                get_index(meshData, i + 2)
+            );
         }
+        break;
 
-        for (int i = 0; i < meshData->vertexCount; i++)
+    case R3D_PRIMITIVE_TRIANGLE_STRIP:
+        for (int i = 0; i + 2 < count; i++)
         {
-            R3D_PackNormal((int8_t*)meshData->vertices[i].normal, Vector3Normalize(normals[i]));
+            uint32_t i0 = get_index(meshData, i % 2 == 0 ? i     : i + 1);
+            uint32_t i1 = get_index(meshData, i % 2 == 0 ? i + 1 : i    );
+            uint32_t i2 = get_index(meshData, i + 2);
+            accumulate_face_normal(normals, meshData, i0, i1, i2);
         }
+        break;
+
+    case R3D_PRIMITIVE_TRIANGLE_FAN:
+    {
+        uint32_t center = get_index(meshData, 0);
+        for (int i = 1; i + 1 < count; i++)
+        {
+            accumulate_face_normal(normals, meshData,
+                center,
+                get_index(meshData, i),
+                get_index(meshData, i + 1)
+            );
+        }
+    } break;
+
+    default:
+        break;
     }
+
+    for (int i = 0; i < meshData->vertexCount; i++)
+    {
+        R3D_PackNormal((int8_t*)meshData->vertices[i].normal, Vector3Normalize(normals[i]));
+    }
+
+    r3d_free(normals);
 }
 
-static void process_triangle_tangents(Vector3* tangents, Vector3* bitangents, R3D_MeshData* meshData, uint32_t i0, uint32_t i1, uint32_t i2)
+void R3D_GenMeshDataTangents(R3D_MeshData* meshData, R3D_PrimitiveType type)
+{
+    R3D_GenMeshDataTangentsEx(meshData, type, NULL);
+}
+
+static void process_triangle_tangents(Vector3* tangents, Vector3* bitangents, const R3D_MeshData* meshData, const Vector2* texcoords, uint32_t i0, uint32_t i1, uint32_t i2)
 {
     Vector3 v0 = meshData->vertices[i0].position;
     Vector3 v1 = meshData->vertices[i1].position;
     Vector3 v2 = meshData->vertices[i2].position;
 
-    Vector2 uv0 = R3D_UnpackTexCoord(meshData->vertices[i0].texcoord);
-    Vector2 uv1 = R3D_UnpackTexCoord(meshData->vertices[i1].texcoord);
-    Vector2 uv2 = R3D_UnpackTexCoord(meshData->vertices[i2].texcoord);
+    Vector2 uv0 = texcoords ? texcoords[i0] : R3D_UnpackTexCoord(meshData->vertices[i0].texcoord);
+    Vector2 uv1 = texcoords ? texcoords[i1] : R3D_UnpackTexCoord(meshData->vertices[i1].texcoord);
+    Vector2 uv2 = texcoords ? texcoords[i2] : R3D_UnpackTexCoord(meshData->vertices[i2].texcoord);
 
     Vector3 edge1 = Vector3Subtract(v1, v0);
     Vector3 edge2 = Vector3Subtract(v2, v0);
@@ -1977,21 +1980,22 @@ static void process_triangle_tangents(Vector3* tangents, Vector3* bitangents, R3
     Vector2 deltaUV2 = Vector2Subtract(uv2, uv0);
 
     float det = deltaUV1.x * deltaUV2.y - deltaUV2.x * deltaUV1.y;
-    if (fabsf(det) < 1e-6f) return;
+    if (det == 0.0f) return;
 
-    float invDet = 1.0f / det;
+    // Only the directions matter, dividing by the determinant would favor small triangles
+    float sign = (det < 0.0f) ? -1.0f : 1.0f;
 
-    Vector3 tangent = {
-        invDet * (deltaUV2.y * edge1.x - deltaUV1.y * edge2.x),
-        invDet * (deltaUV2.y * edge1.y - deltaUV1.y * edge2.y),
-        invDet * (deltaUV2.y * edge1.z - deltaUV1.y * edge2.z)
-    };
+    Vector3 tangent = Vector3Normalize((Vector3) {
+        sign * (deltaUV2.y * edge1.x - deltaUV1.y * edge2.x),
+        sign * (deltaUV2.y * edge1.y - deltaUV1.y * edge2.y),
+        sign * (deltaUV2.y * edge1.z - deltaUV1.y * edge2.z)
+    });
 
-    Vector3 bitangent = {
-        invDet * (-deltaUV2.x * edge1.x + deltaUV1.x * edge2.x),
-        invDet * (-deltaUV2.x * edge1.y + deltaUV1.x * edge2.y),
-        invDet * (-deltaUV2.x * edge1.z + deltaUV1.x * edge2.z)
-    };
+    Vector3 bitangent = Vector3Normalize((Vector3) {
+        sign * (-deltaUV2.x * edge1.x + deltaUV1.x * edge2.x),
+        sign * (-deltaUV2.x * edge1.y + deltaUV1.x * edge2.y),
+        sign * (-deltaUV2.x * edge1.z + deltaUV1.x * edge2.z)
+    });
 
     tangents[i0] = Vector3Add(tangents[i0], tangent);
     tangents[i1] = Vector3Add(tangents[i1], tangent);
@@ -2002,7 +2006,7 @@ static void process_triangle_tangents(Vector3* tangents, Vector3* bitangents, R3
     bitangents[i2] = Vector3Add(bitangents[i2], bitangent);
 }
 
-void R3D_GenMeshDataTangents(R3D_MeshData* meshData, R3D_PrimitiveType type)
+void R3D_GenMeshDataTangentsEx(R3D_MeshData* meshData, R3D_PrimitiveType type, const Vector2* texcoords)
 {
     if (meshData == NULL || meshData->vertices == NULL || meshData->vertexCount == 0)
     {
@@ -2021,85 +2025,75 @@ void R3D_GenMeshDataTangents(R3D_MeshData* meshData, R3D_PrimitiveType type)
 
     size_t bufferSize = meshData->vertexCount * sizeof(Vector3);
 
-    // TODO: Make the scratch allocator thread-safe, or keep zalloc.
+    Vector3* tangents = r3d_zalloc(2 * bufferSize);
+    Vector3* bitangents = tangents + meshData->vertexCount;
 
-    //R3D_STACK_SCOPE(&R3D.stack, 2 * bufferSize)
-    //{
-        //Vector3* tangents = r3d_stack_alloc(&R3D.stack, bufferSize);
-        //memset(tangents, 0, bufferSize);
+    int count = meshData->indexCount > 0
+        ? meshData->indexCount : meshData->vertexCount;
 
-        //Vector3* bitangents = r3d_stack_alloc(&R3D.stack, bufferSize);
-        //memset(bitangents, 0, bufferSize);
-
-        Vector3* tangents = r3d_zalloc(2 * bufferSize);
-        Vector3* bitangents = tangents + meshData->vertexCount;
-
-        int count = meshData->indexCount > 0
-            ? meshData->indexCount : meshData->vertexCount;
-
-        switch (type)
+    switch (type)
+    {
+    case R3D_PRIMITIVE_TRIANGLES:
+        for (int i = 0; i + 2 < count; i += 3)
         {
-        case R3D_PRIMITIVE_TRIANGLES:
-            for (int i = 0; i + 2 < count; i += 3)
-            {
-                process_triangle_tangents(tangents, bitangents, meshData,
-                    get_index(meshData, i),
-                    get_index(meshData, i + 1),
-                    get_index(meshData, i + 2)
-                );
-            }
-            break;
-        case R3D_PRIMITIVE_TRIANGLE_STRIP:
-            for (int i = 0; i + 2 < count; i++)
-            {
-                uint32_t i0 = get_index(meshData, i % 2 == 0 ? i     : i + 1);
-                uint32_t i1 = get_index(meshData, i % 2 == 0 ? i + 1 : i    );
-                uint32_t i2 = get_index(meshData, i + 2);
-                process_triangle_tangents(tangents, bitangents, meshData, i0, i1, i2);
-            }
-            break;
-        case R3D_PRIMITIVE_TRIANGLE_FAN:
+            process_triangle_tangents(tangents, bitangents, meshData, texcoords,
+                get_index(meshData, i),
+                get_index(meshData, i + 1),
+                get_index(meshData, i + 2)
+            );
+        }
+        break;
+    case R3D_PRIMITIVE_TRIANGLE_STRIP:
+        for (int i = 0; i + 2 < count; i++)
         {
-            uint32_t center = get_index(meshData, 0);
-            for (int i = 1; i + 1 < count; i++)
-            {
-                process_triangle_tangents(tangents, bitangents, meshData,
-                    center,
-                    get_index(meshData, i),
-                    get_index(meshData, i + 1)
-                );
-            }
-        } break;
-        default:
-            break;
+            uint32_t i0 = get_index(meshData, i % 2 == 0 ? i     : i + 1);
+            uint32_t i1 = get_index(meshData, i % 2 == 0 ? i + 1 : i    );
+            uint32_t i2 = get_index(meshData, i + 2);
+            process_triangle_tangents(tangents, bitangents, meshData, texcoords, i0, i1, i2);
+        }
+        break;
+    case R3D_PRIMITIVE_TRIANGLE_FAN:
+    {
+        uint32_t center = get_index(meshData, 0);
+        for (int i = 1; i + 1 < count; i++)
+        {
+            process_triangle_tangents(tangents, bitangents, meshData, texcoords,
+                center,
+                get_index(meshData, i),
+                get_index(meshData, i + 1)
+            );
+        }
+    } break;
+    default:
+        break;
+    }
+
+    // Orthogonalization (Gram-Schmidt) and handedness calculation
+    for (int i = 0; i < meshData->vertexCount; i++)
+    {
+        Vector3 n = R3D_UnpackNormal((int8_t*)meshData->vertices[i].normal);
+        Vector3 t = tangents[i];
+
+        // Gram-Schmidt orthogonalization
+        t = Vector3Subtract(t, Vector3Scale(n, Vector3DotProduct(n, t)));
+        float tLength = Vector3Length(t);
+        if (tLength > 1e-6f)
+        {
+            t = Vector3Scale(t, 1.0f / tLength);
+        }
+        else
+        {
+            // Fallback: generate an arbitrary tangent perpendicular to the normal
+            t = fabsf(n.x) < 0.9f ? (Vector3){1.0f, 0.0f, 0.0f} : (Vector3){0.0f, 1.0f, 0.0f};
+            t = Vector3Normalize(Vector3Subtract(t, Vector3Scale(n, Vector3DotProduct(n, t))));
         }
 
-        // Orthogonalization (Gram-Schmidt) and handedness calculation
-        for (int i = 0; i < meshData->vertexCount; i++)
-        {
-            Vector3 n = R3D_UnpackNormal((int8_t*)meshData->vertices[i].normal);
-            Vector3 t = tangents[i];
+        // V goes down in the textures, but normal maps expect a bitangent that goes up
+        float handedness = Vector3DotProduct(Vector3CrossProduct(n, t), bitangents[i]) > 0.0f ? -1.0f : 1.0f;
+        R3D_PackTangent((int8_t*)meshData->vertices[i].tangent, (Vector4){t.x, t.y, t.z, handedness});
+    }
 
-            // Gram-Schmidt orthogonalization
-            t = Vector3Subtract(t, Vector3Scale(n, Vector3DotProduct(n, t)));
-            float tLength = Vector3Length(t);
-            if (tLength > 1e-6f)
-            {
-                t = Vector3Scale(t, 1.0f / tLength);
-            }
-            else
-            {
-                // Fallback: generate an arbitrary tangent perpendicular to the normal
-                t = fabsf(n.x) < 0.9f ? (Vector3){1.0f, 0.0f, 0.0f} : (Vector3){0.0f, 1.0f, 0.0f};
-                t = Vector3Normalize(Vector3Subtract(t, Vector3Scale(n, Vector3DotProduct(n, t))));
-            }
-
-            float handedness = Vector3DotProduct(Vector3CrossProduct(n, t), bitangents[i]) < 0.0f ? -1.0f : 1.0f;
-            R3D_PackTangent((int8_t*)meshData->vertices[i].tangent, (Vector4){t.x, t.y, t.z, handedness});
-        }
-
-        r3d_free(tangents);
-    //}
+    r3d_free(tangents);
 }
 
 BoundingBox R3D_CalculateMeshDataBoundingBox(R3D_MeshData meshData)

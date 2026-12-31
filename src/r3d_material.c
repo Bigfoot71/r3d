@@ -6,16 +6,29 @@
  * For conditions of distribution and use, see accompanying LICENSE file.
  */
 
+#include <r3d/r3d_model_data.h>
 #include <r3d/r3d_material.h>
 #include <r3d/r3d_texture.h>
 #include <r3d/r3d_utils.h>
 #include <r3d_config.h>
 
-#ifdef R3D_SUPPORT_ASSIMP
-#   include "./importer/r3d_importer_internal.h"
-#endif
-
+#include "./modules/r3d_loader.h"
+#include "./common/r3d_helper.h"
 #include "./r3d_core_state.h"
+
+// ========================================
+// INTERNAL FUNCTIONS
+// ========================================
+
+static R3D_Material* finish_materials(R3D_ModelTask* task, int* materialCount)
+{
+    R3D_Model model = {0};
+    if (task != NULL) r3d_loader_finish(task, &model, NULL);
+
+    if (materialCount) *materialCount = model.materialCount;
+
+    return model.materials;
+}
 
 // ========================================
 // PUBLIC API
@@ -31,82 +44,20 @@ void R3D_SetDefaultMaterial(R3D_Material material)
     R3D.material = material;
 }
 
-R3D_Material* R3D_LoadMaterials(const char* filePath, int* materialCount)
+R3D_Material* R3D_LoadMaterials(const char* fileName, int* materialCount)
 {
-    R3D_Material* materials = NULL;
-
-#ifdef R3D_SUPPORT_ASSIMP
-    R3D_Importer* importer = R3D_LoadImporter(filePath, 0);
-    if (importer == NULL) return materials;
-
-    materials = R3D_LoadMaterialsFromImporter(importer, materialCount);
-    R3D_UnloadImporter(importer);
-
-#else
-    R3D_TRACELOG(LOG_WARNING, "Cannot load '%s': built without Assimp support", filePath);
-
-#endif // R3D_SUPPORT_ASSIMP
-
-    return materials;
+    return finish_materials(r3d_loader_start(fileName, 0, R3D_LOADER_MATERIALS, true), materialCount);
 }
 
-R3D_Material* R3D_LoadMaterialsFromMemory(const void* data, unsigned int size, const char* hint, int* materialCount)
+R3D_Material* R3D_LoadMaterialsFromMemory(const char* fileType, const void* fileData, int dataSize, int* materialCount)
 {
-    R3D_Material* materials = NULL;
-
-#ifdef R3D_SUPPORT_ASSIMP
-    R3D_Importer* importer = R3D_LoadImporterFromMemory(data, size, hint, 0);
-    if (importer == NULL) return materials;
-
-    materials = R3D_LoadMaterialsFromImporter(importer, materialCount);
-    R3D_UnloadImporter(importer);
-
-#else
-    if (hint && hint[0] != '\0')
-    {
-        R3D_TRACELOG(LOG_WARNING, "Cannot load '%s' from memory: built without Assimp support", hint);
-    }
-    else
-    {
-        R3D_TRACELOG(LOG_WARNING, "Cannot load asset from memory: built without Assimp support");
-    }
-
-#endif // R3D_SUPPORT_ASSIMP
-
-    return materials;
+    R3D_ModelTask* task = r3d_loader_start_from_memory(fileType, fileData, dataSize, false, 0, R3D_LOADER_MATERIALS, true);
+    return finish_materials(task, materialCount);
 }
 
-R3D_Material* R3D_LoadMaterialsFromImporter(const R3D_Importer* importer, int* materialCount)
+R3D_Material* R3D_LoadMaterialsFromData(R3D_ModelData modelData, int* materialCount)
 {
-    R3D_Material* materials = NULL;
-
-#ifdef R3D_SUPPORT_ASSIMP
-    if (importer == NULL)
-    {
-        R3D_TRACELOG(LOG_WARNING, "Cannot load materials from importer: NULL importer");
-        return materials;
-    }
-
-    r3d_importer_texture_cache_t* textureCache = r3d_importer_load_texture_cache(importer, R3D.textureFilter);
-    //if (textureCache == NULL)
-    //{
-    //    R3D_TRACELOG(LOG_INFO, "The material will not have textures");
-    //}
-
-    if (!r3d_importer_load_materials(importer, &materials, materialCount, textureCache))
-    {
-        r3d_importer_unload_texture_cache(textureCache, true);
-        return NULL;
-    }
-
-    r3d_importer_unload_texture_cache(textureCache, false);
-
-#else
-    R3D_TRACELOG(LOG_WARNING, "Cannot load materials from importer: built without Assimp support");
-
-#endif // R3D_SUPPORT_ASSIMP
-
-    return materials;
+    return finish_materials(r3d_loader_start_from_data(&modelData, R3D_LOADER_MATERIALS), materialCount);
 }
 
 void R3D_UnloadMaterial(R3D_Material material)

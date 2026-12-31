@@ -10,7 +10,6 @@
 #define R3D_SKELETON_H
 
 #include "./r3d_platform.h"
-#include "./r3d_importer.h"
 #include <raylib.h>
 #include <stdint.h>
 
@@ -18,6 +17,12 @@
  * @defgroup Skeleton
  * @{
  */
+
+// ========================================
+// FORWARD DECLARATIONS
+// ========================================
+
+struct R3D_ModelData;
 
 // ========================================
 // STRUCTS TYPES
@@ -68,10 +73,10 @@ extern "C" {
  * Skeletons are automatically loaded when importing a model,
  * but can be loaded manually for advanced use cases.
  *
- * @param filePath Path to the model file containing the skeleton data.
+ * @param fileName Path to the model file containing the skeleton data.
  * @return Return the loaded R3D_Skeleton.
  */
-R3DAPI R3D_Skeleton R3D_LoadSkeleton(const char* filePath);
+R3DAPI R3D_Skeleton R3D_LoadSkeleton(const char* fileName);
 
 /**
  * @brief Loads a skeleton hierarchy from memory data.
@@ -79,22 +84,19 @@ R3DAPI R3D_Skeleton R3D_LoadSkeleton(const char* filePath);
  * Allows manual loading of skeletons directly from a memory buffer.
  * Typically used for advanced or custom asset loading workflows.
  *
- * @param data Pointer to the memory buffer containing skeleton data.
- * @param size Size of the memory buffer in bytes.
- * @param hint Optional format hint (can be NULL).
+ * @param fileType Format of the model, as an extension with its dot (e.g. ".glb").
+ * @param fileData Content of the model file.
+ * @param dataSize Size of the content in bytes.
  * @return Return the loaded R3D_Skeleton.
  */
-R3DAPI R3D_Skeleton R3D_LoadSkeletonFromMemory(const void* data, unsigned int size, const char* hint);
+R3DAPI R3D_Skeleton R3D_LoadSkeletonFromMemory(const char* fileType, const void* fileData, int dataSize);
 
 /**
- * @brief Loads a skeleton hierarchy from an existing importer.
- *
- * Extracts the skeleton data from a previously loaded importer instance.
- *
- * @param importer Importer instance to extract the skeleton from.
- * @return Return the loaded R3D_Skeleton.
+ * @brief Load only the skeleton of model data.
+ * @param modelData Model data to upload, not modified.
+ * @return Loaded skeleton, empty if there is none.
  */
-R3DAPI R3D_Skeleton R3D_LoadSkeletonFromImporter(const R3D_Importer* importer);
+R3DAPI R3D_Skeleton R3D_LoadSkeletonFromData(struct R3D_ModelData modelData);
 
 /**
  * @brief Frees the memory allocated for a skeleton.

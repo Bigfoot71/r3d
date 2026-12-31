@@ -27,8 +27,7 @@
       },
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "R3D_RAYLIB_VENDORED": "ON",
-        "R3D_ASSIMP_VENDORED": "ON"
+        "R3D_RAYLIB_VENDORED": "ON"
       }
     },
     {
@@ -37,8 +36,7 @@
       "inherits": "x64-debug",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "R3D_RAYLIB_VENDORED": "ON",
-        "R3D_ASSIMP_VENDORED": "ON"
+        "R3D_RAYLIB_VENDORED": "ON"
       }
     },
     {
@@ -51,8 +49,7 @@
       },
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "R3D_RAYLIB_VENDORED": "ON",
-        "R3D_ASSIMP_VENDORED": "ON"
+        "R3D_RAYLIB_VENDORED": "ON"
       }
     },
     {
@@ -61,8 +58,7 @@
       "inherits": "x86-debug",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "R3D_RAYLIB_VENDORED": "ON",
-        "R3D_ASSIMP_VENDORED": "ON"
+        "R3D_RAYLIB_VENDORED": "ON"
       }
     },
     {
@@ -73,8 +69,7 @@
       "installDir": "${sourceDir}/out/install/${presetName}",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "R3D_RAYLIB_VENDORED": "ON",
-        "R3D_ASSIMP_VENDORED": "ON"
+        "R3D_RAYLIB_VENDORED": "ON"
       },
       "condition": {
         "type": "equals",
@@ -95,8 +90,7 @@
       "installDir": "${sourceDir}/out/install/${presetName}",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "R3D_RAYLIB_VENDORED": "ON",
-        "R3D_ASSIMP_VENDORED": "ON"
+        "R3D_RAYLIB_VENDORED": "ON"
       },
       "condition": {
         "type": "equals",

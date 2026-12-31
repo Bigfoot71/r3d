@@ -12,12 +12,6 @@
 #define R3D_CONFIG_H
 
 // ========================================
-// CMake Options
-// ========================================
-
-#cmakedefine R3D_SUPPORT_ASSIMP
-
-// ========================================
 // Material Shaders
 // ========================================
 
@@ -33,6 +27,17 @@
  * compatibility issues on many devices.
  */
 #define R3D_MAX_SHADER_SAMPLERS @R3D_MAX_SHADER_SAMPLERS@
+
+// ========================================
+// Model Formats
+// ========================================
+
+/*
+ * Built-in model loaders. They can all be disabled to only use custom ones.
+ */
+#cmakedefine R3D_SUPPORT_GLTF
+#cmakedefine R3D_SUPPORT_OBJ
+#cmakedefine R3D_SUPPORT_FBX
 
 // ========================================
 // Debug

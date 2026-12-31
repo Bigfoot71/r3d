@@ -50,9 +50,9 @@ static bool compile_shader_variants(R3D_SurfaceShader* shader, usage_hint_t usag
 // PUBLIC API
 // ========================================
 
-R3D_SurfaceShader* R3D_LoadSurfaceShader(const char* filePath)
+R3D_SurfaceShader* R3D_LoadSurfaceShader(const char* fileName)
 {
-    char* code = LoadFileText(filePath);
+    char* code = LoadFileText(fileName);
     if (code == NULL)
     {
         R3D_TRACELOG(LOG_ERROR, "Failed to load surface shader; Unable to load shader file");

@@ -10,7 +10,6 @@
 #define R3D_ANIMATION_H
 
 #include "./r3d_platform.h"
-#include "./r3d_importer.h"
 #include <raylib.h>
 #include <stdint.h>
 
@@ -18,6 +17,12 @@
  * @defgroup Animation
  * @{
  */
+
+// ========================================
+// FORWARD DECLARATIONS
+// ========================================
+
+struct R3D_ModelData;
 
 // ========================================
 // STRUCTS TYPES
@@ -85,31 +90,29 @@ extern "C" {
 
 /**
  * @brief Loads animations from a model file.
- * @param filePath Path to the model file containing animations.
- * @param targetFrameRate Desired frame rate (FPS) for sampling the animations.
- * @return Pointer to an array of R3D_Animation, or NULL on failure.
- * @note Free the returned array using R3D_UnloadAnimationLib().
+ * @param fileName Path to the model file containing animations.
+ * @return Animation library, empty on failure. To be released with R3D_UnloadAnimationLib().
  */
-R3DAPI R3D_AnimationLib R3D_LoadAnimationLib(const char* filePath);
+R3DAPI R3D_AnimationLib R3D_LoadAnimationLib(const char* fileName);
 
 /**
  * @brief Loads animations from memory data.
- * @param data Pointer to memory buffer containing model animation data.
- * @param size Size of the buffer in bytes.
- * @param hint Hint on the model format (can be NULL).
- * @param targetFrameRate Desired frame rate (FPS) for sampling the animations.
- * @return Pointer to an array of R3D_Animation, or NULL on failure.
- * @note Free the returned array using R3D_UnloadAnimationLib().
+ * @param fileType Format of the model, as an extension with its dot (e.g. ".glb").
+ * @param fileData Content of the model file.
+ * @param dataSize Size of the content in bytes.
+ * @return Animation library, empty on failure. To be released with R3D_UnloadAnimationLib().
  */
-R3DAPI R3D_AnimationLib R3D_LoadAnimationLibFromMemory(const void* data, unsigned int size, const char* hint);
+R3DAPI R3D_AnimationLib R3D_LoadAnimationLibFromMemory(const char* fileType, const void* fileData, int dataSize);
 
 /**
- * @brief Loads animations from an existing importer.
- * @param importer Importer instance containing animation data.
- * @return Pointer to an array of R3D_Animation, or NULL on failure.
- * @note Free the returned array using R3D_UnloadAnimationLib().
+ * @brief Copy the animations of model data.
+ *
+ * Only needed to keep them after the model data is released.
+ *
+ * @param modelData Model data to copy the animations from.
+ * @return Animation library to be released with R3D_UnloadAnimationLib().
  */
-R3DAPI R3D_AnimationLib R3D_LoadAnimationLibFromImporter(const R3D_Importer* importer);
+R3DAPI R3D_AnimationLib R3D_LoadAnimationLibFromData(struct R3D_ModelData modelData);
 
 /**
  * @brief Releases all resources associated with an animation library.
