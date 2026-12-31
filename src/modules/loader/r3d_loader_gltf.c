@@ -298,7 +298,7 @@ static void load_material(context_t* ctx, const cgltf_material* src, int index)
         }
     }
 
-    // Only the first UV set is supported
+    // Materials only use the first UV set
     if (src->occlusion_texture.texcoord == 0) dst->occlusion = get_texture(ctx, &src->occlusion_texture);
 
     dst->normal = get_texture(ctx, &src->normal_texture);
@@ -501,6 +501,7 @@ static void load_primitive(context_t* ctx, const cgltf_node* node, const cgltf_p
     float* normals = read_floats(cgltf_find_accessor(primitive, cgltf_attribute_type_normal, 0), 3);
     float* tangents = read_floats(cgltf_find_accessor(primitive, cgltf_attribute_type_tangent, 0), 4);
     float* texcoords = read_floats(cgltf_find_accessor(primitive, cgltf_attribute_type_texcoord, 0), 2);
+    float* texcoords2 = read_floats(cgltf_find_accessor(primitive, cgltf_attribute_type_texcoord, 1), 2);
 
     const cgltf_accessor* colorAccessor = cgltf_find_accessor(primitive, cgltf_attribute_type_color, 0);
     int colorComponents = (colorAccessor && colorAccessor->type == cgltf_type_vec4) ? 4 : 3;
@@ -545,6 +546,7 @@ static void load_primitive(context_t* ctx, const cgltf_node* node, const cgltf_p
         }
 
         if (texcoords) R3D_PackTexCoord(vertex->texcoord, (Vector2) {texcoords[2 * i], texcoords[2 * i + 1]});
+        if (texcoords2) R3D_PackTexCoord(vertex->texcoord2, (Vector2) {texcoords2[2 * i], texcoords2[2 * i + 1]});
 
         vertex->color = WHITE;
         if (colors)
@@ -569,6 +571,7 @@ static void load_primitive(context_t* ctx, const cgltf_node* node, const cgltf_p
     r3d_free(normals);
     r3d_free(tangents);
     r3d_free(texcoords);
+    r3d_free(texcoords2);
     r3d_free(colors);
 
     if (isMirrored && type == R3D_PRIMITIVE_TRIANGLES)

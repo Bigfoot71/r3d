@@ -106,6 +106,7 @@ All vertex-stage variables are initialized with local (pre-transformation) attri
 | `MATRIX_VIEW_PROJECTION` | `mat4` | View-projection matrix (read-only) |
 | `POSITION` | `vec3` | Vertex position (local space) |
 | `TEXCOORD` | `vec2` | Texture coordinates |
+| `TEXCOORD2` | `vec2` | Second texture coordinates, without the UV offset and scale of the material |
 | `NORMAL` | `vec3` | Vertex normal (local space) |
 | `TANGENT` | `vec4` | Vertex tangent (w = handedness) |
 | `COLOR` | `vec4` | Vertex color |
@@ -182,6 +183,7 @@ Fragment-stage variables are pre-initialized with material values (unless `R3D_N
 | Variable | Type | Description |
 |----------|------|-------------|
 | `TEXCOORD` | `vec2` | Interpolated texture coordinates |
+| `TEXCOORD2` | `vec2` | Interpolated second texture coordinates (for decals, position in the box from 0 to 1) |
 | `POSITION` | `vec3` | Interpolated fragments's world position (read-only) |
 | `NORMAL` | `vec3` | Surface normal (world space) |
 | `TANGENT` | `vec3` | Surface tangent |

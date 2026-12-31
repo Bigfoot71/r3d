@@ -99,7 +99,8 @@ void main()
     if (any(greaterThan(abs(positionObjectSpace.xyz), vec3(0.5)))) discard;
 
     /* Compute decal UVs in [0, 1] range */
-    vec2 decalTexCoord = uTexCoordOffset + (positionObjectSpace.xz + 0.5) * uTexCoordScale;
+    vec2 decalTexCoord2 = positionObjectSpace.xz + 0.5;
+    vec2 decalTexCoord = uTexCoordOffset + decalTexCoord2 * uTexCoordScale;
 
     /* Fetch surface normal and build TBN */
     vec2 encGeomNormal = texelFetch(uGeomNormalTex, ivec2(gl_FragCoord.xy), 0).rg;
@@ -112,7 +113,7 @@ void main()
     if (difference < 0.0) discard;
 
     /* Sample material maps with alpha cutoff */
-    SceneFragment(decalTexCoord, TBN, uAlphaCutoff, 1.0);
+    SceneFragment(decalTexCoord, decalTexCoord2, TBN, uAlphaCutoff, 1.0);
 
     /* Compute fade factor */
     float fadeAlpha = clamp(difference / uFadeWidth, 0.0, 1.0) * ALPHA;

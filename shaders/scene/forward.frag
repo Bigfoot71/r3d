@@ -29,6 +29,7 @@
 
 smooth in vec3 vPosition;
 smooth in vec2 vTexCoord;
+smooth in vec2 vTexCoord2;      //< For custom shaders
 flat   in vec3 vEmission;
 smooth in vec4 vColor;
 smooth in mat3 vTBN;
@@ -86,7 +87,7 @@ void main()
 {
     /* Sample material maps */
 
-    SceneFragment(vTexCoord, vTBN, uAlphaCutoff, uCutoffSign);
+    SceneFragment(vTexCoord, vTexCoord2, vTBN, uAlphaCutoff, uCutoffSign);
 
     vec3 ORM = vec3(OCCLUSION, ROUGHNESS, METALNESS);
     mat3 TBN = mat3(TANGENT, BITANGENT, NORMAL);

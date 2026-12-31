@@ -20,6 +20,7 @@
 
 smooth in vec3 vPosition;       //< For custom shaders
 smooth in vec2 vTexCoord;
+smooth in vec2 vTexCoord2;      //< For custom shaders
 smooth in vec4 vColor;
 
 // ================================
@@ -42,5 +43,5 @@ uniform float uAlphaCutoff;
 void main()
 {
     // NOTE: The depth is automatically written
-    SceneFragment(vTexCoord, mat3(1.0), uAlphaCutoff, 1.0);
+    SceneFragment(vTexCoord, vTexCoord2, mat3(1.0), uAlphaCutoff, 1.0);
 }

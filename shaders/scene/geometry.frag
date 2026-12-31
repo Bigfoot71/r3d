@@ -25,6 +25,7 @@
 
 smooth in vec3 vPosition;       //< For custom shaders
 smooth in vec2 vTexCoord;
+smooth in vec2 vTexCoord2;      //< For custom shaders
 flat   in vec3 vEmission;
 smooth in vec4 vColor;
 smooth in mat3 vTBN;
@@ -79,7 +80,7 @@ uniform float uSpecular;
 
 void main()
 {
-    SceneFragment(vTexCoord, vTBN, uAlphaCutoff, 1.0);
+    SceneFragment(vTexCoord, vTexCoord2, vTBN, uAlphaCutoff, 1.0);
 
     mat3 TBN = mat3(TANGENT, BITANGENT, NORMAL);
     vec3 N = normalize(TBN * M_NormalScale(NORMAL_MAP * 2.0 - 1.0, uNormalScale));
