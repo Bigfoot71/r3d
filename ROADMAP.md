@@ -23,7 +23,7 @@
 * [ ] **Review import flags and mesh processing**
   Remove the flags that no longer make sense, and provide our own mesh operations where needed (vertex welding, vertex cache optimization, etc).
 
-* [ ] **Add a second UV set**
+* [x] **Add a second UV set**
   Add it to `R3D_Vertex` and expose it to custom shaders, even if R3D does not use it internally at first.
 
 * [ ] **Think about morph targets**
