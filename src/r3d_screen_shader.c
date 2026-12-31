@@ -38,9 +38,9 @@ static void unregister_shader(R3D_ScreenShader* shader);
 // PUBLIC API
 // ========================================
 
-R3D_ScreenShader* R3D_LoadScreenShader(const char* filePath)
+R3D_ScreenShader* R3D_LoadScreenShader(const char* fileName)
 {
-    char* code = LoadFileText(filePath);
+    char* code = LoadFileText(fileName);
     if (code == NULL)
     {
         R3D_TRACELOG(LOG_ERROR, "Failed to load screen shader; Unable to load shader file");

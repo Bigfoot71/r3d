@@ -6,89 +6,93 @@
  * For conditions of distribution and use, see accompanying LICENSE file.
  */
 
+#include <r3d/r3d_model_data.h>
 #include <r3d/r3d_animation.h>
 #include <r3d_config.h>
 #include <raymath.h>
 #include <string.h>
 #include <glad.h>
 
+#include "./modules/r3d_loader.h"
 #include "./common/r3d_helper.h"
 
-#ifdef R3D_SUPPORT_ASSIMP
-#   include "./importer/r3d_importer_internal.h"
-#endif
+// ========================================
+// INTERNAL FUNCTIONS
+// ========================================
+
+/* Takes the animations of the model data, and releases the rest */
+static R3D_AnimationLib take_animation_lib(R3D_ModelData modelData, const char* name)
+{
+    R3D_AnimationLib animLib = modelData.animLib;
+    modelData.animLib = (R3D_AnimationLib) {0};
+    R3D_UnloadModelData(modelData);
+
+    if (animLib.count > 0) R3D_TRACELOG(LOG_INFO, "Animation library loaded successfully (%d animations): '%s'", animLib.count, name);
+    else R3D_TRACELOG(LOG_WARNING, "Failed to load animation library: '%s'", name);
+
+    return animLib;
+}
+
+static R3D_AnimationTrack copy_track(const R3D_AnimationTrack* src, size_t valueSize)
+{
+    R3D_AnimationTrack track = {0};
+    if (src->count <= 0) return track;
+
+    float* times = r3d_zalloc(src->count * sizeof(float));
+    void* values = r3d_zalloc(src->count * valueSize);
+    memcpy(times, src->times, src->count * sizeof(float));
+    memcpy(values, src->values, src->count * valueSize);
+
+    track.times = times;
+    track.values = values;
+    track.count = src->count;
+
+    return track;
+}
 
 // ========================================
 // PUBLIC API
 // ========================================
 
-R3D_AnimationLib R3D_LoadAnimationLib(const char* filePath)
+R3D_AnimationLib R3D_LoadAnimationLib(const char* fileName)
 {
-    R3D_AnimationLib animLib = {0};
-
-#ifdef R3D_SUPPORT_ASSIMP
-    R3D_Importer* importer = R3D_LoadImporter(filePath, 0);
-    if (importer == NULL) return (R3D_AnimationLib) {0};
-
-    animLib = R3D_LoadAnimationLibFromImporter(importer);
-    R3D_UnloadImporter(importer);
-
-#else
-    R3D_TRACELOG(LOG_WARNING, "Cannot load '%s': built without Assimp support", filePath);
-
-#endif // R3D_SUPPORT_ASSIMP
-
-    return animLib;
+    R3D_ModelData modelData;
+    r3d_loader_load(&modelData, fileName, 0, false);
+    return take_animation_lib(modelData, fileName ? fileName : "");
 }
 
-R3D_AnimationLib R3D_LoadAnimationLibFromMemory(const void* data, unsigned int size, const char* hint)
+R3D_AnimationLib R3D_LoadAnimationLibFromMemory(const char* fileType, const void* fileData, int dataSize)
 {
-    R3D_AnimationLib animLib = {0};
-
-#ifdef R3D_SUPPORT_ASSIMP
-    R3D_Importer* importer = R3D_LoadImporterFromMemory(data, size, hint, 0);
-    if (importer == NULL) return (R3D_AnimationLib) {0};
-
-    animLib = R3D_LoadAnimationLibFromImporter(importer);
-    R3D_UnloadImporter(importer);
-
-#else
-    if (hint && hint[0] != '\0') {
-        R3D_TRACELOG(LOG_WARNING, "Cannot load '%s' from memory: built without Assimp support", hint);
-    }
-    else {
-        R3D_TRACELOG(LOG_WARNING, "Cannot load asset from memory: built without Assimp support");
-    }
-
-#endif // R3D_SUPPORT_ASSIMP
-
-    return animLib;
+    R3D_ModelData modelData;
+    r3d_loader_load_from_memory(&modelData, fileType, fileData, dataSize, 0, false);
+    return take_animation_lib(modelData, "memory data");
 }
 
-R3D_AnimationLib R3D_LoadAnimationLibFromImporter(const R3D_Importer* importer)
+R3D_AnimationLib R3D_LoadAnimationLibFromData(R3D_ModelData modelData)
 {
     R3D_AnimationLib animLib = {0};
+    if (modelData.animLib.count == 0) return animLib;
 
-#ifdef R3D_SUPPORT_ASSIMP
-    if (!importer)
+    animLib.count = modelData.animLib.count;
+    animLib.animations = r3d_zalloc(animLib.count * sizeof(R3D_Animation));
+
+    for (int i = 0; i < animLib.count; i++)
     {
-        R3D_TRACELOG(LOG_WARNING, "Cannot load animation library from importer: NULL importer");
-        return animLib;
-    }
+        const R3D_Animation* src = &modelData.animLib.animations[i];
+        R3D_Animation* dst = &animLib.animations[i];
+        *dst = *src;
+        dst->channels = r3d_zalloc(R3D_MAX(src->channelCount, 1) * sizeof(R3D_AnimationChannel));
 
-    if (r3d_importer_load_animations(importer, &animLib))
-    {
-        R3D_TRACELOG(LOG_INFO, "Animation library loaded successfully (%d animations): '%s'", animLib.count, importer->name);
+        for (int j = 0; j < src->channelCount; j++)
+        {
+            dst->channels[j] = (R3D_AnimationChannel) {
+                .translation = copy_track(&src->channels[j].translation, sizeof(Vector3)),
+                .rotation    = copy_track(&src->channels[j].rotation, sizeof(Quaternion)),
+                .scale       = copy_track(&src->channels[j].scale, sizeof(Vector3)),
+                .boneIndex   = src->channels[j].boneIndex,
+            };
+        }
     }
-    else
-    {
-        R3D_TRACELOG(LOG_WARNING, "Failed to load animation library: '%s'", importer->name);
-    }
-
-#else
-    R3D_TRACELOG(LOG_WARNING, "Cannot load animation library from importer: built without Assimp support");
-
-#endif // R3D_SUPPORT_ASSIMP
 
     return animLib;
 }

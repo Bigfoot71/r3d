@@ -9,10 +9,10 @@
 #ifndef R3D_MODEL_H
 #define R3D_MODEL_H
 
+#include "./r3d_model_data.h"
 #include "./r3d_material.h"
 #include "./r3d_skeleton.h"
 #include "./r3d_platform.h"
-#include "./r3d_importer.h"
 #include "./r3d_mesh.h"
 
 /**
@@ -43,8 +43,7 @@ typedef char R3D_MeshName[32];
 typedef struct R3D_Model {
 
     R3D_Mesh* meshes;           ///< Array of meshes composing the model.
-    R3D_MeshData* meshData;     ///< Array of meshes data in RAM (optional, can be NULL).
-    R3D_MeshName* meshNames;    ///< Array of meshes names (optional, can be NULL).
+    R3D_MeshName* meshNames;    ///< Array of meshes names.
 
     R3D_Material* materials;    ///< Array of materials used by the model.
     int* meshMaterials;         ///< Array of material indices, one per mesh.
@@ -57,6 +56,13 @@ typedef struct R3D_Model {
 
 } R3D_Model;
 
+/**
+ * @brief Model being loaded in the background.
+ *
+ * Its memory is released by R3D_FinishModelTask() or R3D_CancelModelTask().
+ */
+typedef struct R3D_ModelTask R3D_ModelTask;
+
 // ========================================
 // PUBLIC API
 // ========================================
@@ -68,27 +74,27 @@ extern "C" {
 /**
  * @brief Load a 3D model from a file.
  *
- * Loads a 3D model from the specified file path. Supports various 3D file formats
- * and automatically parses meshes, materials, and texture references.
+ * Loads the meshes, materials, textures and skeleton of a model.
+ * See R3D_LoadModelData() for the supported formats.
  *
- * @param filePath Path to the 3D model file to load.
+ * @param fileName Path to the 3D model file to load.
  *
  * @return Loaded model structure containing meshes and materials.
  */
-R3DAPI R3D_Model R3D_LoadModel(const char* filePath);
+R3DAPI R3D_Model R3D_LoadModel(const char* fileName);
 
 /**
- * @brief Load a 3D model from a file with import flags.
+ * @brief Load a 3D model from a file, with its animations and import flags.
  *
- * Extended version of R3D_LoadModel() allowing control over the import
- * process through additional flags.
+ * The file is only read once, unlike with a separate call to R3D_LoadAnimationLib().
  *
- * @param filePath Path to the 3D model file to load.
- * @param flags Importer behavior flags.
+ * @param fileName Path to the 3D model file to load.
+ * @param flags Import flags.
+ * @param animLib Receives the animations of the model (can be NULL). To be released with R3D_UnloadAnimationLib().
  *
  * @return Loaded model structure containing meshes and materials.
  */
-R3DAPI R3D_Model R3D_LoadModelEx(const char* filePath, R3D_ImportFlags flags);
+R3DAPI R3D_Model R3D_LoadModelEx(const char* fileName, R3D_ImportFlags flags, R3D_AnimationLib* animLib);
 
 /**
  * @brief Load a 3D model from memory buffer.
@@ -96,46 +102,127 @@ R3DAPI R3D_Model R3D_LoadModelEx(const char* filePath, R3D_ImportFlags flags);
  * Loads a 3D model from a memory buffer containing the file data.
  * Useful for loading models from embedded resources or network streams.
  *
- * @param data Pointer to the memory buffer containing the model data.
- * @param size Size of the data buffer in bytes.
- * @param hint Hint on the model format (can be NULL).
+ * @param fileType Format of the model, as an extension with its dot (e.g. ".glb").
+ * @param fileData Content of the model file.
+ * @param dataSize Size of the content in bytes.
  *
  * @return Loaded model structure containing meshes and materials.
  *
  * @note External dependencies (e.g., textures or linked resources) are not supported.
  *       The model data must be fully self-contained. Use embedded formats like .glb to ensure compatibility.
  */
-R3DAPI R3D_Model R3D_LoadModelFromMemory(const void* data, unsigned int size, const char* hint);
+R3DAPI R3D_Model R3D_LoadModelFromMemory(const char* fileType, const void* fileData, int dataSize);
 
 /**
- * @brief Load a 3D model from a memory buffer with import flags.
+ * @brief Load a 3D model from a memory buffer, with its animations and import flags.
  *
- * Extended version of R3D_LoadModelFromMemory() allowing control over
- * the import process through additional flags.
+ * Extended version of R3D_LoadModelFromMemory().
  *
- * @param data Pointer to the memory buffer containing the model data.
- * @param size Size of the data buffer in bytes.
- * @param hint Hint on the model format (can be NULL).
- * @param flags Importer behavior flags.
+ * @param fileType Format of the model, as an extension with its dot (e.g. ".glb").
+ * @param fileData Content of the model file.
+ * @param dataSize Size of the content in bytes.
+ * @param flags Import flags.
+ * @param animLib Receives the animations of the model (can be NULL). To be released with R3D_UnloadAnimationLib().
  *
  * @return Loaded model structure containing meshes and materials.
  *
  * @note External dependencies (e.g., textures or linked resources) are not supported.
  *       The model data must be fully self-contained.
  */
-R3DAPI R3D_Model R3D_LoadModelFromMemoryEx(const void* data, unsigned int size, const char* hint, R3D_ImportFlags flags);
+R3DAPI R3D_Model R3D_LoadModelFromMemoryEx(const char* fileType, const void* fileData, int dataSize,
+                                           R3D_ImportFlags flags, R3D_AnimationLib* animLib);
 
 /**
- * @brief Load a 3D model from an existing importer.
+ * @brief Load a 3D model from model data.
  *
- * Creates a model from a previously loaded importer instance.
- * This avoids re-importing the source file.
+ * Decodes the images that are not decoded yet, then uploads everything to the GPU.
+ * The model data is not modified, and can be released or used again afterwards.
  *
- * @param importer Importer instance to extract the model from.
+ * @param modelData Model data to upload.
  *
  * @return Loaded model structure containing meshes and materials.
  */
-R3DAPI R3D_Model R3D_LoadModelFromImporter(const R3D_Importer* importer);
+R3DAPI R3D_Model R3D_LoadModelFromData(R3D_ModelData modelData);
+
+/**
+ * @brief Start loading a model in the background.
+ *
+ * Several models can be loaded at once. R3D_UpdateModelTasks() must be called until they are done.
+ *
+ * @code
+ * R3D_ModelTask* task = R3D_LoadModelAsync("model.glb", 0);
+ *
+ * // Every frame
+ * R3D_UpdateModelTasks(2.0f);
+ * if (task != NULL && R3D_IsModelTaskDone(task))
+ * {
+ *     model = R3D_FinishModelTask(task, NULL);
+ *     task = NULL;
+ * }
+ * @endcode
+ *
+ * @param fileName Path to the 3D model file to load.
+ * @param flags Import flags.
+ *
+ * @return Task to be given to R3D_FinishModelTask() or R3D_CancelModelTask(), or NULL on failure.
+ */
+R3DAPI R3D_ModelTask* R3D_LoadModelAsync(const char* fileName, R3D_ImportFlags flags);
+
+/**
+ * @brief Start loading a model in the background from a memory buffer.
+ *
+ * Same as R3D_LoadModelAsync(). The buffer is copied and can be released immediately.
+ *
+ * @param fileType Format of the model, as an extension with its dot (e.g. ".glb").
+ * @param fileData Content of the model file.
+ * @param dataSize Size of the content in bytes.
+ * @param flags Import flags.
+ *
+ * @return Task to be given to R3D_FinishModelTask() or R3D_CancelModelTask(), or NULL on failure.
+ */
+R3DAPI R3D_ModelTask* R3D_LoadModelFromMemoryAsync(const char* fileType, const void* fileData, int dataSize, R3D_ImportFlags flags);
+
+/**
+ * @brief Upload to the GPU what the model tasks have loaded in the background.
+ *
+ * To be called once per frame while models are being loaded, outside of R3D_Begin() and R3D_End().
+ *
+ * @param budgetMs Maximum duration in milliseconds. It can be exceeded, since at least one
+ *                 mesh or texture is uploaded per call.
+ */
+R3DAPI void R3D_UpdateModelTasks(float budgetMs);
+
+/**
+ * @brief Check if a task is done, either successfully or not.
+ * @param task Task to check.
+ * @return true if R3D_FinishModelTask() can be called without waiting.
+ */
+R3DAPI bool R3D_IsModelTaskDone(R3D_ModelTask* task);
+
+/**
+ * @brief Get the progress of a task.
+ * @param task Task to check.
+ * @return Progress between 0 and 1. It stays at 0 while the file is being read.
+ */
+R3DAPI float R3D_GetModelTaskProgress(R3D_ModelTask* task);
+
+/**
+ * @brief Get the model of a task, and release the task.
+ *
+ * Waits for its end if it is not done yet.
+ *
+ * @param task Task to finish, no longer valid afterwards.
+ * @param animLib Receives the animations of the model (can be NULL). To be released with R3D_UnloadAnimationLib().
+ *
+ * @return Loaded model, empty on failure.
+ */
+R3DAPI R3D_Model R3D_FinishModelTask(R3D_ModelTask* task, R3D_AnimationLib* animLib);
+
+/**
+ * @brief Abandon a task and release everything it has loaded.
+ * @param task Task to cancel, no longer valid afterwards.
+ */
+R3DAPI void R3D_CancelModelTask(R3D_ModelTask* task);
 
 /**
  * @brief Unload a model and optionally its materials.
@@ -154,7 +241,7 @@ R3DAPI void R3D_UnloadModel(R3D_Model model, bool unloadMaterials);
  *
  * @param model The model to search in.
  * @param meshName The name of the mesh to look up.
- * @return The mesh index, or -1 if not found or if @c meshNames is NULL.
+ * @return The mesh index, or -1 if not found.
  */
 R3DAPI int R3D_GetModelMeshIndex(R3D_Model model, const char* meshName);
 
@@ -163,18 +250,9 @@ R3DAPI int R3D_GetModelMeshIndex(R3D_Model model, const char* meshName);
  *
  * @param model The model to search in.
  * @param meshName The name of the mesh to look up.
- * @return A pointer to the mesh, or NULL if not found or if @c meshNames is NULL.
+ * @return A pointer to the mesh, or NULL if not found.
  */
 R3DAPI R3D_Mesh* R3D_GetModelMesh(R3D_Model model, const char* meshName);
-
-/**
- * @brief Returns a pointer to the mesh data with the given name.
- *
- * @param model The model to search in.
- * @param meshName The name of the mesh to look up.
- * @return A pointer to the mesh data, or NULL if not found or if @c meshNames or @c meshData is NULL.
- */
-R3DAPI R3D_MeshData* R3D_GetModelMeshData(R3D_Model model, const char* meshName);
 
 #ifdef __cplusplus
 } // extern "C"

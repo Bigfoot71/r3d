@@ -37,10 +37,10 @@ extern "C" {
  * The shader must define at least one entry point: `void vertex()` or `void fragment()`.
  * It can define either one or both.
  *
- * @param filePath Path to the shader source file.
+ * @param fileName Path to the shader source file.
  * @return Pointer to the loaded surface shader, or NULL on failure.
  */
-R3DAPI R3D_SurfaceShader* R3D_LoadSurfaceShader(const char* filePath);
+R3DAPI R3D_SurfaceShader* R3D_LoadSurfaceShader(const char* fileName);
 
 /**
  * @brief Loads a surface shader from a source code string in memory.

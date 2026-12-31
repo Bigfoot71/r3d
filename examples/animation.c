@@ -67,10 +67,16 @@ int main(void)
     floorMat.albedo.color = (Color) {150, 150, 155, 255};
     floorMat.orm.roughness = 0.6f;
 
+    // --- Loading: both files are read at the same time, in the background ---
+
+    R3D_ModelTask* ybotTask = R3D_LoadModelAsync(RESOURCES_PATH "models/YBot.glb", 0);
+    R3D_ModelTask* cesiumTask = R3D_LoadModelAsync(RESOURCES_PATH "models/CesiumMan.glb", 0);
+
     // --- Player character: model, animations, player and tree ---
 
-    R3D_Model ybot = R3D_LoadModel(RESOURCES_PATH "models/YBot.glb");
-    R3D_AnimationLib ybotAnims = R3D_LoadAnimationLib(RESOURCES_PATH "models/YBot.glb");
+    // Waits for the end of the loading, then gives the model and its animations
+    R3D_AnimationLib ybotAnims;
+    R3D_Model ybot = R3D_FinishModelTask(ybotTask, &ybotAnims);
     R3D_AnimationPlayer ybotPlayer = R3D_LoadAnimationPlayer(ybot.skeleton, ybotAnims);
 
     // Root bone 0: the hips motion is removed from the animations, so the character
@@ -101,8 +107,8 @@ int main(void)
     // --- Crowd: one model and one player shared by all the instances ---
     // All instances share the same pose, enough for a background crowd
 
-    R3D_Model cesium = R3D_LoadModel(RESOURCES_PATH "models/CesiumMan.glb");
-    R3D_AnimationLib cesiumAnims = R3D_LoadAnimationLib(RESOURCES_PATH "models/CesiumMan.glb");
+    R3D_AnimationLib cesiumAnims;
+    R3D_Model cesium = R3D_FinishModelTask(cesiumTask, &cesiumAnims);
     R3D_AnimationPlayer cesiumPlayer = R3D_LoadAnimationPlayer(cesium.skeleton, cesiumAnims);
     R3D_SetAnimationLoop(&cesiumPlayer, 0, true);
     R3D_PlayAnimation(&cesiumPlayer, 0);

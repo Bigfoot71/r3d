@@ -10,7 +10,6 @@
 #define R3D_MATERIAL_H
 
 #include "./r3d_surface_shader.h"
-#include "./r3d_importer.h"
 #include "./r3d_platform.h"
 #include <raylib.h>
 #include <stdint.h>
@@ -19,6 +18,12 @@
  * @defgroup Material
  * @{
  */
+
+// ========================================
+// FORWARD DECLARATIONS
+// ========================================
+
+struct R3D_ModelData;
 
 // ========================================
 // CONSTANTS
@@ -305,35 +310,32 @@ R3DAPI void R3D_SetDefaultMaterial(R3D_Material material);
  *
  * Parses a 3D model file and loads its associated materials.
  *
- * @param filePath Path to the 3D model file.
+ * @param fileName Path to the 3D model file.
  * @param materialCount Pointer to an integer to store the number of loaded materials.
  * @return Pointer to an array of loaded R3D_Material, or NULL on failure.
  */
-R3DAPI R3D_Material* R3D_LoadMaterials(const char* filePath, int* materialCount);
+R3DAPI R3D_Material* R3D_LoadMaterials(const char* fileName, int* materialCount);
 
 /**
  * @brief Load materials from memory.
  *
  * Loads materials directly from a memory buffer containing 3D model data.
  *
- * @param data Pointer to the memory buffer containing the model data.
- * @param size Size of the data buffer in bytes.
- * @param hint Hint on the model format (can be NULL).
+ * @param fileType Format of the model, as an extension with its dot (e.g. ".glb").
+ * @param fileData Content of the model file.
+ * @param dataSize Size of the content in bytes.
  * @param materialCount Pointer to an integer to store the number of loaded materials.
  * @return Pointer to an array of loaded R3D_Material, or NULL on failure.
  */
-R3DAPI R3D_Material* R3D_LoadMaterialsFromMemory(const void* data, unsigned int size, const char* hint, int* materialCount);
+R3DAPI R3D_Material* R3D_LoadMaterialsFromMemory(const char* fileType, const void* fileData, int dataSize, int* materialCount);
 
 /**
- * @brief Load materials from an importer.
- *
- * Loads materials that were previously imported via an R3D_Importer instance.
- *
- * @param importer Pointer to a valid R3D_Importer.
- * @param materialCount Pointer to an integer to store the number of loaded materials.
- * @return Pointer to an array of loaded R3D_Material, or NULL on failure.
+ * @brief Load only the materials of model data, with their textures.
+ * @param modelData Model data to upload, not modified.
+ * @param materialCount Receives the number of materials.
+ * @return Array of materials to be released with MemFree(), or NULL on failure.
  */
-R3DAPI R3D_Material* R3D_LoadMaterialsFromImporter(const R3D_Importer* importer, int* materialCount);
+R3DAPI R3D_Material* R3D_LoadMaterialsFromData(struct R3D_ModelData modelData, int* materialCount);
 
 /**
  * @brief Unload a material and its associated textures.

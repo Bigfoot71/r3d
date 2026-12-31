@@ -108,10 +108,10 @@ extern "C" {
  * `void fragment()`. Any other entry point, such as `vertex()`,
  * or any varyings will be ignored.
  *
- * @param filePath Path to the shader source file.
+ * @param fileName Path to the shader source file.
  * @return Pointer to the loaded screen shader, or NULL on failure.
  */
-R3DAPI R3D_ScreenShader* R3D_LoadScreenShader(const char* filePath);
+R3DAPI R3D_ScreenShader* R3D_LoadScreenShader(const char* fileName);
 
 /**
  * @brief Loads a screen shader from a source code string in memory.

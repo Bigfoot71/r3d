@@ -21,7 +21,9 @@
 #include "./modules/r3d_geometry.h"
 #include "./modules/r3d_texture.h"
 #include "./modules/r3d_cluster.h"
+#include "./modules/r3d_loader.h"
 #include "./modules/r3d_shader.h"
+#include "./modules/r3d_worker.h"
 #include "./modules/r3d_render.h"
 #include "./modules/r3d_shadow.h"
 #include "./modules/r3d_light.h"
@@ -242,6 +244,18 @@ bool R3D_Init(void)
         return false;
     }
 
+    if (!r3d_worker_init())
+    {
+        R3D_TRACELOG(LOG_ERROR, "Failed to init worker module");
+        return false;
+    }
+
+    if (!r3d_loader_init())
+    {
+        R3D_TRACELOG(LOG_ERROR, "Failed to init loader module");
+        return false;
+    }
+
     R3D.initialized = true;
 
     int capW = 0, capH = 0;
@@ -253,6 +267,8 @@ bool R3D_Init(void)
 
 void R3D_Close(void)
 {
+    r3d_worker_quit();
+    r3d_loader_quit();
     r3d_viewport_quit();
     r3d_stack_destroy(R3D.stack);
     r3d_texture_quit();

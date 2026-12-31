@@ -4,20 +4,20 @@
 
 ### Models
 
-* [ ] **Remove Assimp**
+* [x] **Remove Assimp**
   Replace it with the same lightweight C loaders as raylib, embedded with prefixed symbols to avoid any conflict with the linked raylib.
-  Start with glTF, OBJ and IQM, then M3D and VOX. FBX will be supported through `ufbx` as a build option, and Collada will be dropped.
+  The built-in formats are glTF, OBJ and FBX (through `ufbx`), each one can be disabled at build time. Others are left to custom loaders.
 
-* [ ] **Redesign the model loading API**
+* [x] **Redesign the model loading API**
   Replace `R3D_Importer` with a public CPU-side `R3D_ModelData` (meshes, materials, images, skeleton, animations), editable before being uploaded to the GPU.
 
-* [ ] **Support custom model loaders**
+* [x] **Support custom model loaders**
   Allow users to register their own loader for a file extension, which simply fills an `R3D_ModelData` like the built-in ones.
 
-* [ ] **Rework parallel loading**
+* [x] **Rework parallel loading**
   Use a shared worker pool for all CPU work (parsing, image decoding, mesh processing), across one or several models at once.
 
-* [ ] **Add asynchronous model loading**
+* [x] **Add asynchronous model loading**
   Load models in the background without blocking the program, with GPU uploads spread over several frames on the main thread within a given budget.
 
 * [ ] **Review import flags and mesh processing**

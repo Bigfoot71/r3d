@@ -27,14 +27,13 @@ R3D is an extension library for <a href="https://www.raylib.com/">raylib</a> tha
 - **Post-Processing**: SSAO, SSGI, SSR, DoF, bloom, fog, tonemapping, and more
 - **Kinematics Support**: Basic kinematic system with capsule and mesh-based colliders.
 - **Mesh Utilities**: Mesh generation, manipulation, and helper utilities.
-- **Model Loading**: Assimp integration with animations and mesh generation
+- **Model Loading**: glTF, FBX, OBJ and custom formats, with async loading
 - **Performance**: Built-in frustum culling, instanced rendering, and more
 
 ## Requirements
 
 To build R3D, you must have:
 - **raylib 5.5+** (optionally provided as a submodule)
-- **Assimp 6.0.2+** (optionally provided as a submodule)
 - **Python 3.6+** (used to process shaders during compilation)
 
 To use R3D, the required specifications are:
@@ -59,7 +58,7 @@ If you don't know how to start and want to try it quickly:
 git clone --depth 1 --recurse-submodules https://github.com/Bigfoot71/r3d
 cd r3d
 mkdir build && cd build
-cmake .. -DR3D_RAYLIB_VENDORED=ON -DR3D_ASSIMP_VENDORED=ON
+cmake .. -DR3D_RAYLIB_VENDORED=ON
 cmake --build .
 ```
 

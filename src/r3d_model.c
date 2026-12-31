@@ -1,4 +1,4 @@
-/* r3d_model.h -- R3D Model Module.
+/* r3d_model.c -- R3D Model Module.
  *
  * Copyright (c) 2025-2026 Le Juez Victor
  *
@@ -11,144 +11,121 @@
 #include <r3d/r3d_model.h>
 #include <r3d/r3d_mesh.h>
 #include <r3d_config.h>
-#include <stddef.h>
 #include <string.h>
 
+#include "./modules/r3d_loader.h"
 #include "./common/r3d_helper.h"
-
-#ifdef R3D_SUPPORT_ASSIMP
-#   include "./importer/r3d_importer_internal.h"
-#   include "./r3d_core_state.h"
-#endif
 
 // ========================================
 // INTERNAL FUNCTIONS
 // ========================================
 
-#ifdef R3D_SUPPORT_ASSIMP
-
-static bool load_model_components(R3D_Model* model, const R3D_Importer* importer)
+/* Waits for the end of the task and takes its model, with its animations if 'animLib' is not null */
+static bool finish_task(R3D_ModelTask* task, R3D_Model* model, R3D_AnimationLib* animLib)
 {
-    if (!r3d_importer_load_meshes(importer, model))
+    R3D_ModelData data = {0};
+
+    *model = (R3D_Model) {0};
+    if (animLib != NULL) *animLib = (R3D_AnimationLib) {0};
+    if (task == NULL || !r3d_loader_finish(task, model, animLib ? &data : NULL)) return false;
+
+    if (animLib != NULL)
     {
-        return false;
+        *animLib = data.animLib;
+        data.animLib = (R3D_AnimationLib) {0};
+        R3D_UnloadModelData(data);
     }
-
-    if (!r3d_importer_load_skeleton(importer, &model->skeleton))
-    {
-        return false;
-    }
-
-    r3d_importer_texture_cache_t* textureCache = r3d_importer_load_texture_cache(importer, R3D.textureFilter);
-    //if (textureCache == NULL)
-    //{
-    //    R3D_TRACELOG(LOG_INFO, "The model's materials will not have textures");
-    //}
-
-    if (!r3d_importer_load_materials(importer, &model->materials, &model->materialCount, textureCache))
-    {
-        r3d_importer_unload_texture_cache(textureCache, true);
-        return false;
-    }
-
-    r3d_importer_unload_texture_cache(textureCache, false);
 
     return true;
 }
 
-#endif // R3D_SUPPORT_ASSIMP
+/* Same thing with logs, for the blocking functions */
+static R3D_Model load_model(R3D_ModelTask* task, R3D_AnimationLib* animLib, const char* name)
+{
+    R3D_Model model;
+
+    if (!finish_task(task, &model, animLib))
+    {
+        R3D_TRACELOG(LOG_WARNING, "Failed to load model: '%s'", name);
+        return model;
+    }
+
+    R3D_TRACELOG(LOG_INFO, "Model loaded successfully: '%s'", name);
+    R3D_TRACELOG(LOG_INFO, "    > Materials count: %i", model.materialCount);
+    R3D_TRACELOG(LOG_INFO, "    > Meshes count: %i", model.meshCount);
+    R3D_TRACELOG(LOG_INFO, "    > Bones count: %i", model.skeleton.boneCount);
+    if (animLib) R3D_TRACELOG(LOG_INFO, "    > Animations count: %i", animLib->count);
+
+    return model;
+}
 
 // ========================================
 // PUBLIC API
 // ========================================
 
-R3D_Model R3D_LoadModel(const char* filePath)
+R3D_Model R3D_LoadModel(const char* fileName)
 {
-    return R3D_LoadModelEx(filePath, 0);
+    return R3D_LoadModelEx(fileName, 0, NULL);
 }
 
-R3D_Model R3D_LoadModelEx(const char* filePath, R3D_ImportFlags flags)
+R3D_Model R3D_LoadModelEx(const char* fileName, R3D_ImportFlags flags, R3D_AnimationLib* animLib)
 {
-    R3D_Model model = {0};
+    R3D_ModelTask* task = r3d_loader_start(fileName, flags, R3D_LOADER_MODEL, true);
+    return load_model(task, animLib, fileName ? fileName : "");
+}
 
-#ifdef R3D_SUPPORT_ASSIMP
-    R3D_Importer* importer = R3D_LoadImporter(filePath, flags);
-    if (importer == NULL) return model;
+R3D_Model R3D_LoadModelFromMemory(const char* fileType, const void* fileData, int dataSize)
+{
+    return R3D_LoadModelFromMemoryEx(fileType, fileData, dataSize, 0, NULL);
+}
 
-    model = R3D_LoadModelFromImporter(importer);
+R3D_Model R3D_LoadModelFromMemoryEx(const char* fileType, const void* fileData, int dataSize,
+                                    R3D_ImportFlags flags, R3D_AnimationLib* animLib)
+{
+    R3D_ModelTask* task = r3d_loader_start_from_memory(fileType, fileData, dataSize, false, flags, R3D_LOADER_MODEL, true);
+    return load_model(task, animLib, "memory data");
+}
 
-    R3D_UnloadImporter(importer);
+R3D_Model R3D_LoadModelFromData(R3D_ModelData modelData)
+{
+    return load_model(r3d_loader_start_from_data(&modelData, R3D_LOADER_MODEL), NULL, "model data");
+}
 
-#else
-    R3D_TRACELOG(LOG_WARNING, "Cannot load '%s': built without Assimp support", filePath);
+R3D_ModelTask* R3D_LoadModelAsync(const char* fileName, R3D_ImportFlags flags)
+{
+    return r3d_loader_start(fileName, flags, R3D_LOADER_MODEL, false);
+}
 
-#endif // R3D_SUPPORT_ASSIMP
+R3D_ModelTask* R3D_LoadModelFromMemoryAsync(const char* fileType, const void* fileData, int dataSize, R3D_ImportFlags flags)
+{
+    return r3d_loader_start_from_memory(fileType, fileData, dataSize, true, flags, R3D_LOADER_MODEL, false);
+}
 
+void R3D_UpdateModelTasks(float budgetMs)
+{
+    r3d_loader_update(budgetMs / 1000.0);
+}
+
+bool R3D_IsModelTaskDone(R3D_ModelTask* task)
+{
+    return (task == NULL) || r3d_loader_is_done(task);
+}
+
+float R3D_GetModelTaskProgress(R3D_ModelTask* task)
+{
+    return (task == NULL) ? 1.0f : r3d_loader_progress(task);
+}
+
+R3D_Model R3D_FinishModelTask(R3D_ModelTask* task, R3D_AnimationLib* animLib)
+{
+    R3D_Model model;
+    finish_task(task, &model, animLib);
     return model;
 }
 
-R3D_Model R3D_LoadModelFromMemory(const void* data, unsigned int size, const char* hint)
+void R3D_CancelModelTask(R3D_ModelTask* task)
 {
-    return R3D_LoadModelFromMemoryEx(data, size, hint, 0);
-}
-
-R3D_Model R3D_LoadModelFromMemoryEx(const void* data, unsigned int size, const char* hint, R3D_ImportFlags flags)
-{
-    R3D_Model model = {0};
-
-#ifdef R3D_SUPPORT_ASSIMP
-    R3D_Importer* importer = R3D_LoadImporterFromMemory(data, size, hint, flags);
-    if (importer == NULL) return model;
-
-    model = R3D_LoadModelFromImporter(importer);
-
-    R3D_UnloadImporter(importer);
-
-#else
-    if (hint && hint[0] != '\0') {
-        R3D_TRACELOG(LOG_WARNING, "Cannot load '%s' from memory: built without Assimp support", hint);
-    }
-    else {
-        R3D_TRACELOG(LOG_WARNING, "Cannot load asset from memory: built without Assimp support");
-    }
-
-#endif // R3D_SUPPORT_ASSIMP
-
-    return model;
-}
-
-R3D_Model R3D_LoadModelFromImporter(const R3D_Importer* importer)
-{
-    R3D_Model model = {0};
-
-#ifdef R3D_SUPPORT_ASSIMP
-    if (importer == NULL)
-    {
-        R3D_TRACELOG(LOG_WARNING, "Cannot load model from importer: NULL importer");
-        return model;
-    }
-
-    if (load_model_components(&model, importer))
-    {
-        R3D_TRACELOG(LOG_INFO, "Model loaded successfully: '%s'", importer->name);
-        R3D_TRACELOG(LOG_INFO, "    > Materials count: %i", model.materialCount);
-        R3D_TRACELOG(LOG_INFO, "    > Meshes count: %i", model.meshCount);
-        R3D_TRACELOG(LOG_INFO, "    > Bones count: %i", model.skeleton.boneCount);
-    }
-    else
-    {
-        R3D_UnloadModel(model, false);
-        memset(&model, 0, sizeof(model));
-
-        R3D_TRACELOG(LOG_WARNING, "Failed to load model: '%s'", importer->name);
-    }
-
-#else
-    R3D_TRACELOG(LOG_WARNING, "Cannot load model from importer: built without Assimp support");
-
-#endif // R3D_SUPPORT_ASSIMP
-
-    return model;
+    if (task != NULL) r3d_loader_cancel(task);
 }
 
 void R3D_UnloadModel(R3D_Model model, bool unloadMaterials)
@@ -163,14 +140,6 @@ void R3D_UnloadModel(R3D_Model model, bool unloadMaterials)
         }
     }
 
-    if (model.meshData != NULL)
-    {
-        for (int i = 0; i < model.meshCount; i++)
-        {
-            R3D_UnloadMeshData(model.meshData[i]);
-        }
-    }
-
     if (unloadMaterials && model.materials != NULL)
     {
         for (int i = 0; i < model.materialCount; i++)
@@ -181,7 +150,7 @@ void R3D_UnloadModel(R3D_Model model, bool unloadMaterials)
 
     r3d_free(model.meshMaterials);
     r3d_free(model.materials);
-    r3d_free(model.meshData);
+    r3d_free(model.meshNames);
     r3d_free(model.meshes);
 }
 
@@ -203,11 +172,4 @@ R3D_Mesh* R3D_GetModelMesh(R3D_Model model, const char* meshName)
 {
     int index = R3D_GetModelMeshIndex(model, meshName);
     return index >= 0 ? &model.meshes[index] : NULL;
-}
-
-R3D_MeshData* R3D_GetModelMeshData(R3D_Model model, const char* meshName)
-{
-    if (model.meshData == NULL) return NULL;
-    int index = R3D_GetModelMeshIndex(model, meshName);
-    return index >= 0 ? &model.meshData[index] : NULL;
 }

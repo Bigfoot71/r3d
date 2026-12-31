@@ -38,10 +38,10 @@ extern "C" {
  * `void fragment()`. Any other entry point, such as `vertex()`,
  * or any varyings will be ignored.
  *
- * @param filePath Path to the shader source file.
+ * @param fileName Path to the shader source file.
  * @return Pointer to the loaded sky shader, or NULL on failure.
  */
-R3DAPI R3D_SkyShader* R3D_LoadSkyShader(const char* filePath);
+R3DAPI R3D_SkyShader* R3D_LoadSkyShader(const char* fileName);
 
 /**
  * @brief Loads a sky shader from a source code string in memory.
