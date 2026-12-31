@@ -46,8 +46,9 @@ Here is a list with all the ports available:
 | Name | R3D Version | Language | License |
 | --- | :-: | :-: | :-: |
 | [r3d-cs](https://github.com/graphnode/r3d-cs) | **0.11.0** | [C#](https://en.wikipedia.org/wiki/C_Sharp_(programming_language)) | Zlib |
+| [r3d-c3](https://github.com/Bigfoot71/r3d-c3) | **0.12.0** | [C3](https://c3-lang.org/) | Zlib |
 | [ray4laz_r3d](https://github.com/GuvaCode/ray4laz_r3d) | **0.11.0** | [FreePascal](https://en.wikipedia.org/wiki/Free_Pascal) | MIT |
-| [r3d-odin](https://github.com/Bigfoot71/r3d-odin) | **0.11.0** | [Odin](https://odin-lang.org/) | Zlib |
+| [r3d-odin](https://github.com/Bigfoot71/r3d-odin) | **0.12.0** | [Odin](https://odin-lang.org/) | Zlib |
 
 _Feel free to send a PR if you know of any binding/wrapper not in this list._
 
