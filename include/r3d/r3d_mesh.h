@@ -24,22 +24,15 @@
 // ========================================
 
 /**
- * @brief Shadow casting modes for objects.
+ * @brief Shadow casting modes.
  *
- * Controls how an object interacts with the shadow mapping system.
- * These modes determine whether the object contributes to shadows,
- * and if so, whether it is also rendered in the main pass.
+ * Specifies whether a mesh is visible, casts shadows, or both.
+ * The faces used for the shadows are defined by the material, see R3D_ShadowCullMode.
  */
 typedef enum R3D_ShadowCastMode {
-    R3D_SHADOW_CAST_ON_AUTO,            ///< The object casts shadows; the faces used are determined by the material's culling mode.
-    R3D_SHADOW_CAST_ON_DOUBLE_SIDED,    ///< The object casts shadows with both front and back faces, ignoring face culling.
-    R3D_SHADOW_CAST_ON_FRONT_SIDE,      ///< The object casts shadows with only front faces, culling back faces.
-    R3D_SHADOW_CAST_ON_BACK_SIDE,       ///< The object casts shadows with only back faces, culling front faces.
-    R3D_SHADOW_CAST_ONLY_AUTO,          ///< The object only casts shadows; the faces used are determined by the material's culling mode.
-    R3D_SHADOW_CAST_ONLY_DOUBLE_SIDED,  ///< The object only casts shadows with both front and back faces, ignoring face culling.
-    R3D_SHADOW_CAST_ONLY_FRONT_SIDE,    ///< The object only casts shadows with only front faces, culling back faces.
-    R3D_SHADOW_CAST_ONLY_BACK_SIDE,     ///< The object only casts shadows with only back faces, culling front faces.
-    R3D_SHADOW_CAST_DISABLED            ///< The object does not cast shadows at all.
+    R3D_SHADOW_CAST_ENABLED,    ///< The mesh is visible and casts shadows.
+    R3D_SHADOW_CAST_DISABLED,   ///< The mesh is visible but does not cast shadows.
+    R3D_SHADOW_CAST_ONLY        ///< The mesh is not visible and only casts shadows.
 } R3D_ShadowCastMode;
 
 // ========================================
@@ -62,7 +55,7 @@ typedef struct R3D_Mesh {
     int indexCapacity;                      ///< Number of indices allocated in the internal EBO.
     int indexCount;                         ///< Number of indices currently in use.
 
-    R3D_ShadowCastMode shadowCastMode;      ///< Shadow casting mode for the mesh.
+    R3D_ShadowCastMode shadowCastMode;      ///< Shadow casting mode for the mesh (default: ENABLED).
     R3D_PrimitiveType primitiveType;        ///< Type of primitive that constitutes the vertices.
     R3D_Layer layerMask;                    ///< Bitfield indicating the rendering layer(s) of this mesh.
     BoundingBox aabb;                       ///< Axis-Aligned Bounding Box in local space.
