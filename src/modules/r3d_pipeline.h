@@ -100,6 +100,6 @@ r3d_pipeline_depth_t r3d_pipeline_depth(R3D_DepthState state, bool write);
 r3d_pipeline_stencil_t r3d_pipeline_stencil(R3D_StencilState state);
 r3d_pipeline_blend_t r3d_pipeline_blend(R3D_BlendMode mode);
 GLenum r3d_pipeline_cull(R3D_CullMode mode);
-GLenum r3d_pipeline_shadow_cull(R3D_ShadowCastMode castMode, R3D_CullMode cullMode);
+GLenum r3d_pipeline_shadow_cull(R3D_ShadowCullMode shadowMode, R3D_CullMode cullMode);
 
 #endif // R3D_MODULE_PIPELINE_H

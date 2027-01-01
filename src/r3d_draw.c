@@ -51,21 +51,16 @@
 #define IS_MESH_VALID(mesh) \
     (((mesh).vertexCount > 0) && ((mesh).layerMask != 0))
 
-#define IS_MESH_VISIBLE(mesh, cullMask) \
-    (R3D_BIT_ANY((cullMask), (mesh).layerMask))
+#define IS_MESH_VISIBLE(mesh, cullMask)                     \
+    ((mesh).shadowCastMode != R3D_SHADOW_CAST_ONLY &&       \
+     R3D_BIT_ANY((cullMask), (mesh).layerMask))
 
 #define IS_MESH_VISIBLE_CAMERA(mesh) \
     (IS_MESH_VISIBLE((mesh), R3D.viewState.camera.cullMask))
 
-#define SHADOW_CAST_ONLY_MASK (                 \
-    (1 << R3D_SHADOW_CAST_ONLY_AUTO) |          \
-    (1 << R3D_SHADOW_CAST_ONLY_DOUBLE_SIDED) |  \
-    (1 << R3D_SHADOW_CAST_ONLY_FRONT_SIDE) |    \
-    (1 << R3D_SHADOW_CAST_ONLY_BACK_SIDE)       \
-)
-
-#define IS_SHADOW_CAST_ONLY(mode)               \
-    ((R3D_SHADOW_CAST_ONLY_MASK & (1 << (mode))) != 0)
+#define IS_MESH_SHADOW_CASTER(mesh, cullMask)               \
+    ((mesh).shadowCastMode != R3D_SHADOW_CAST_DISABLED &&   \
+     R3D_BIT_ANY((cullMask), (mesh).layerMask))
 
 // ========================================
 // INTERNAL FUNCTIONS
@@ -1284,7 +1279,6 @@ void raster_depth(const r3d_render_call_t* call, const Matrix* viewProj)
 
     const r3d_render_group_t* group = r3d_render_get_group(call);
     const R3D_Material* material = &call->mesh.material;
-    const R3D_Mesh* mesh = &call->mesh.instance;
 
     /* --- Use shader --- */
 
@@ -1331,7 +1325,7 @@ void raster_depth(const r3d_render_call_t* call, const Matrix* viewProj)
 
     r3d_pipeline_apply(&(r3d_pipeline_t) {
         .depth = {.func = GL_LEQUAL, .write = true, .clamp = true, .clipDistance = true}, //< See r3d_shadow.c
-        .cull = r3d_pipeline_shadow_cull(mesh->shadowCastMode, material->cullMode),
+        .cull = r3d_pipeline_shadow_cull(material->shadowCullMode, material->cullMode),
     });
 
     /* --- Rendering the object corresponding to the draw call --- */
@@ -1674,8 +1668,7 @@ void pass_scene_shadows(void)
         // Opaque list only, blended calls don't cast shadows
         R3D_RENDER_FOR_EACH(call, R3D_RENDER_LIST_OPAQUE)
         {
-            const R3D_Mesh* mesh = &call->mesh.instance;
-            if (mesh->shadowCastMode == R3D_SHADOW_CAST_DISABLED || !IS_MESH_VISIBLE(*mesh, job->cullMask)) continue;
+            if (!IS_MESH_SHADOW_CASTER(call->mesh.instance, job->cullMask)) continue;
             raster_depth(call, &job->viewProj);
         }
     }

@@ -394,21 +394,14 @@ GLenum r3d_pipeline_cull(R3D_CullMode mode)
     return GL_NONE;
 }
 
-GLenum r3d_pipeline_shadow_cull(R3D_ShadowCastMode castMode, R3D_CullMode cullMode)
+GLenum r3d_pipeline_shadow_cull(R3D_ShadowCullMode shadowMode, R3D_CullMode cullMode)
 {
-    switch (castMode)
+    switch (shadowMode)
     {
-    case R3D_SHADOW_CAST_ON_AUTO:
-    case R3D_SHADOW_CAST_ONLY_AUTO:
-        return r3d_pipeline_cull(cullMode);
-    case R3D_SHADOW_CAST_ON_FRONT_SIDE:
-    case R3D_SHADOW_CAST_ONLY_FRONT_SIDE:
-        return GL_BACK;
-    case R3D_SHADOW_CAST_ON_BACK_SIDE:
-    case R3D_SHADOW_CAST_ONLY_BACK_SIDE:
-        return GL_FRONT;
-    case R3D_SHADOW_CAST_ON_DOUBLE_SIDED:
-    case R3D_SHADOW_CAST_ONLY_DOUBLE_SIDED:
+    case R3D_SHADOW_CULL_AUTO:  return r3d_pipeline_cull(cullMode);
+    case R3D_SHADOW_CULL_BACK:  return GL_BACK;
+    case R3D_SHADOW_CULL_FRONT: return GL_FRONT;
+    case R3D_SHADOW_CULL_NONE:
     default: break;
     }
     return GL_NONE;

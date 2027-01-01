@@ -49,7 +49,7 @@ R3D_Mesh R3D_LoadMesh(R3D_PrimitiveType type, R3D_MeshData data, const BoundingB
 
     mesh.vertexCount = mesh.vertexCapacity = data.vertexCount;
     mesh.indexCount = mesh.indexCapacity = data.indexCount;
-    mesh.shadowCastMode = R3D_SHADOW_CAST_ON_AUTO;
+    mesh.shadowCastMode = R3D_SHADOW_CAST_ENABLED;
     mesh.layerMask = R3D_LAYER_01;
     mesh.primitiveType = type;
 

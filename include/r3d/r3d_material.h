@@ -79,6 +79,7 @@ struct R3D_ModelData;
         .billboardMode = R3D_BILLBOARD_DISABLED,        \
         .blendMode = R3D_BLEND_ALPHA,                   \
         .cullMode = R3D_CULL_BACK,                      \
+        .shadowCullMode = R3D_SHADOW_CULL_AUTO,         \
         .unlit = false,                                 \
         .priority = 0,                                  \
         .shader = 0,                                    \
@@ -166,6 +167,18 @@ typedef enum R3D_CullMode {
     R3D_CULL_BACK,          ///< Cull back-facing polygons (faces with clockwise winding order).
     R3D_CULL_FRONT          ///< Cull front-facing polygons (faces with counter-clockwise winding order).
 } R3D_CullMode;
+
+/**
+ * @brief Face culling modes for shadow casting.
+ *
+ * Specifies which faces of a geometry are discarded when rendering it into the shadow maps.
+ */
+typedef enum R3D_ShadowCullMode {
+    R3D_SHADOW_CULL_AUTO,   ///< Same culling as the material.
+    R3D_SHADOW_CULL_NONE,   ///< No culling; all faces cast shadows.
+    R3D_SHADOW_CULL_BACK,   ///< Cull back-facing polygons; only front faces cast shadows.
+    R3D_SHADOW_CULL_FRONT   ///< Cull front-facing polygons; only back faces cast shadows.
+} R3D_ShadowCullMode;
 
 // ========================================
 // STRUCTS TYPES
@@ -270,6 +283,7 @@ typedef struct R3D_Material {
     R3D_BillboardMode billboardMode;        ///< Billboard mode (default: DISABLED)
     R3D_BlendMode blendMode;                ///< Blend mode (default: ALPHA)
     R3D_CullMode cullMode;                  ///< Face culling mode (default: BACK)
+    R3D_ShadowCullMode shadowCullMode;      ///< Face culling mode for shadow casting (default: AUTO)
     bool unlit;                             ///< If true, material does not participate in lighting (default: false)
 
     int priority;                           ///< Render order priority; lower values are drawn first (default: 0)
