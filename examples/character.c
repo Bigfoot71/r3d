@@ -29,8 +29,11 @@ int main(void)
     R3D_Init();
     R3D_Environment* env = R3D_GetEnvironment(NULL);
     R3D_SetAntiAliasingMode(NULL, R3D_ANTI_ALIASING_MODE_SMAA);
-    R3D_SetTextureFilter(TEXTURE_FILTER_ANISOTROPIC_8X);
-    R3D_SetTextureWrap(TEXTURE_WRAP_REPEAT);
+    R3D_TextureSampler sampler = R3D_TEXTURE_SAMPLER_BASE;
+    sampler.wrapU = TEXTURE_WRAP_REPEAT;
+    sampler.wrapV = TEXTURE_WRAP_REPEAT;
+    sampler.anisotropy = 8.0f;
+    R3D_SetDefaultTextureSampler(sampler);
 
     R3D_Cubemap sky = R3D_GenProceduralSky(512, R3D_PROCEDURAL_SKY_BASE);
     R3D_AmbientMap ambient = R3D_GenAmbientMap(sky, R3D_AMBIENT_ILLUMINATION | R3D_AMBIENT_REFLECTION);

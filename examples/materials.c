@@ -20,7 +20,9 @@ int main(void)
     R3D_SetAntiAliasingMode(NULL, R3D_ANTI_ALIASING_MODE_SMAA);
 
     // Textures loaded from now on are sharper when seen at grazing angles
-    R3D_SetTextureFilter(TEXTURE_FILTER_ANISOTROPIC_8X);
+    R3D_TextureSampler sampler = R3D_TEXTURE_SAMPLER_BASE;
+    sampler.anisotropy = 8.0f;
+    R3D_SetDefaultTextureSampler(sampler);
 
     // --- Environments ---
     // A panorama is a 360 degree HDR photo, loaded as a cubemap (six images forming a box)

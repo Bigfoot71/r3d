@@ -139,8 +139,7 @@ bool R3D_Init(void)
     R3D.viewState.viewProj = R3D_MATRIX_IDENTITY;
     R3D.viewState.aspect   = 1.0;
 
-    R3D.textureFilter = TEXTURE_FILTER_TRILINEAR;
-    R3D.textureWrap   = TEXTURE_WRAP_CLAMP;
+    R3D.textureSampler = R3D_TEXTURE_SAMPLER_BASE;
 
     for (int i = 0; i < R3D_HINT_COUNT; i++)
     {
@@ -284,14 +283,4 @@ void R3D_Close(void)
     r3d_ibl_quit();
 
     memset(&R3D, 0, sizeof(R3D));
-}
-
-void R3D_SetTextureFilter(TextureFilter filter)
-{
-    R3D.textureFilter = filter;
-}
-
-void R3D_SetTextureWrap(TextureWrap wrap)
-{
-    R3D.textureWrap = wrap;
 }

@@ -14,6 +14,7 @@
 #include "./r3d_platform.h"
 #include "./r3d_material.h"
 #include "./r3d_skeleton.h"
+#include "./r3d_texture.h"
 #include <raylib.h>
 #include <stdint.h>
 
@@ -60,7 +61,7 @@ typedef struct R3D_ModelDataMesh {
  * @see R3D_DecodeModelDataImages
  */
 typedef struct R3D_ModelDataImage {
-    Image image;                ///< Decoded image (empty if not decoded yet).
+    Image image;                ///< Decoded image (empty if not decoded yet), possibly compressed (see R3D_PixelFormat).
     char* fileName;             ///< Path of the image file (can be NULL).
     unsigned char* fileData;    ///< Content of the image file, still encoded (can be NULL).
     int dataSize;               ///< Size of the encoded data in bytes.
@@ -72,7 +73,7 @@ typedef struct R3D_ModelDataImage {
  */
 typedef struct R3D_ModelDataTexture {
     int image;                  ///< Index of the image in the model data, or -1 if none.
-    TextureWrap wrap;           ///< Wrap mode of the texture.
+    R3D_TextureSampler sampler; ///< Sampling parameters of the texture.
 } R3D_ModelDataTexture;
 
 /**
@@ -117,6 +118,7 @@ typedef struct R3D_ModelSource {
     const char* fileName;               ///< Path of the file, to find external resources (NULL if loaded from memory).
     R3D_ImportFlags flags;              ///< Flags requested by the user.
     R3D_Material material;              ///< Default material, to be used as a base for the materials.
+    R3D_TextureSampler sampler;         ///< Default sampler, to be used as a base for the textures. Its wrap modes are REPEAT.
 } R3D_ModelSource;
 
 /**

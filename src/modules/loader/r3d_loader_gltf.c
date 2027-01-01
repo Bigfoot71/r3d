@@ -14,6 +14,7 @@
 #include <r3d_config.h>
 #include <r3d_cgltf.h>
 #include <raymath.h>
+#include <stdlib.h>
 #include <string.h>
 #include <math.h>
 
@@ -223,22 +224,87 @@ static void load_image(context_t* ctx, cgltf_image* image)
 // MATERIALS
 // ========================================
 
+static TextureWrap get_wrap_mode(cgltf_wrap_mode mode)
+{
+    switch (mode)
+    {
+    case cgltf_wrap_mode_clamp_to_edge:   return TEXTURE_WRAP_CLAMP;
+    case cgltf_wrap_mode_mirrored_repeat: return TEXTURE_WRAP_MIRROR_REPEAT;
+    default: break;
+    }
+    return TEXTURE_WRAP_REPEAT;
+}
+
+static void read_sampler(R3D_TextureSampler* dst, const cgltf_sampler* src)
+{
+    dst->wrapU = get_wrap_mode(src->wrap_s);
+    dst->wrapV = get_wrap_mode(src->wrap_t);
+
+    // Undefined filters keep their default value
+    switch (src->mag_filter)
+    {
+    case cgltf_filter_type_nearest: dst->magFilter = R3D_TEXTURE_FILTER_NEAREST; break;
+    case cgltf_filter_type_linear:  dst->magFilter = R3D_TEXTURE_FILTER_LINEAR; break;
+    default: break;
+    }
+
+    switch (src->min_filter)
+    {
+    case cgltf_filter_type_nearest:
+        dst->minFilter = R3D_TEXTURE_FILTER_NEAREST; dst->mipmapMode = R3D_MIPMAP_NONE; break;
+    case cgltf_filter_type_linear:
+        dst->minFilter = R3D_TEXTURE_FILTER_LINEAR; dst->mipmapMode = R3D_MIPMAP_NONE; break;
+    case cgltf_filter_type_nearest_mipmap_nearest:
+        dst->minFilter = R3D_TEXTURE_FILTER_NEAREST; dst->mipmapMode = R3D_MIPMAP_NEAREST; break;
+    case cgltf_filter_type_linear_mipmap_nearest:
+        dst->minFilter = R3D_TEXTURE_FILTER_LINEAR; dst->mipmapMode = R3D_MIPMAP_NEAREST; break;
+    case cgltf_filter_type_nearest_mipmap_linear:
+        dst->minFilter = R3D_TEXTURE_FILTER_NEAREST; dst->mipmapMode = R3D_MIPMAP_LINEAR; break;
+    case cgltf_filter_type_linear_mipmap_linear:
+        dst->minFilter = R3D_TEXTURE_FILTER_LINEAR; dst->mipmapMode = R3D_MIPMAP_LINEAR; break;
+    default: break;
+    }
+}
+
+/* Returns the index of the DDS image that can be used instead of the standard one, or -1 if none */
+static int get_dds_image(const cgltf_data* gltf, const cgltf_texture* texture)
+{
+    for (cgltf_size i = 0; i < texture->extensions_count; i++)
+    {
+        const cgltf_extension* extension = &texture->extensions[i];
+        if (extension->name == NULL || extension->data == NULL) continue;
+        if (strcmp(extension->name, "MSFT_texture_dds") != 0) continue;
+
+        // Not read by cgltf, the data is the JSON object: {"source": 1}
+        const char* source = strstr(extension->data, "\"source\"");
+        const char* colon = source ? strchr(source, ':') : NULL;
+        if (colon == NULL) break;
+
+        char* end = NULL;
+        long index = strtol(colon + 1, &end, 10);
+        if (end != colon + 1 && index >= 0 && index < (long)gltf->images_count) return (int)index;
+    }
+
+    return -1;
+}
+
 static R3D_ModelDataTexture get_texture(const context_t* ctx, const cgltf_texture_view* view)
 {
-    R3D_ModelDataTexture result = {.image = -1, .wrap = TEXTURE_WRAP_REPEAT};
-    if (view->texture == NULL || view->texture->image == NULL) return result;
+    R3D_ModelDataTexture result = {.image = -1, .sampler = ctx->source->sampler};
+    if (view->texture == NULL) return result;
 
-    result.image = (int)cgltf_image_index(ctx->gltf, view->texture->image);
-
-    if (view->texture->sampler != NULL)
+    result.image = get_dds_image(ctx->gltf, view->texture);
+    if (result.image < 0 && view->texture->image != NULL)
     {
-        switch (view->texture->sampler->wrap_s)
-        {
-        case cgltf_wrap_mode_clamp_to_edge:   result.wrap = TEXTURE_WRAP_CLAMP; break;
-        case cgltf_wrap_mode_mirrored_repeat: result.wrap = TEXTURE_WRAP_MIRROR_REPEAT; break;
-        default: break;
-        }
+        result.image = (int)cgltf_image_index(ctx->gltf, view->texture->image);
     }
+    if (result.image < 0)
+    {
+        if (view->texture->has_basisu) R3D_TRACELOG(LOG_WARNING, "glTF: Basis Universal textures are not supported");
+        return result;
+    }
+
+    if (view->texture->sampler != NULL) read_sampler(&result.sampler, view->texture->sampler);
 
     return result;
 }

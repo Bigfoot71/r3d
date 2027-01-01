@@ -68,7 +68,7 @@ Image r3d_loader_decode_image(const R3D_ModelDataImage* source, bool* owned)
         if (type == NULL && source->fileType[0] != '\0') type = source->fileType;
         if (type == NULL && source->fileName != NULL) type = GetFileExtension(source->fileName);
 
-        image = LoadImageFromMemory(type, fileData, dataSize);
+        image = r3d_image_load_from_memory(type, fileData, dataSize);
         if (fileData != source->fileData) UnloadFileData(fileData);
     }
 
@@ -82,12 +82,32 @@ Image r3d_loader_decode_image(const R3D_ModelDataImage* source, bool* owned)
     return image;
 }
 
+void r3d_loader_decompress_image(Image* image, bool* owned)
+{
+    if (image->data == NULL || !r3d_image_is_compressed(image->format)) return;
+
+    Image result = r3d_image_decompress(image);
+    if (result.data == NULL)
+    {
+        R3D_TRACELOG(LOG_WARNING, "Failed to decompress image, format not supported (%i)", image->format);
+    }
+
+    if (*owned) UnloadImage(*image);
+    *owned = (result.data != NULL);
+    *image = result;
+}
+
 Image r3d_loader_decode_orm(const R3D_ModelDataImage* images, const int sources[3], bool* owned)
 {
-    // Already composed
-    if (sources[0] >= 0 && sources[0] == sources[1] && sources[0] == sources[2])
+    // Nothing to compose if only one image is used
+    int single = R3D_MAX(sources[0], R3D_MAX(sources[1], sources[2]));
+    for (int i = 0; i < 3; i++)
     {
-        return r3d_loader_decode_image(&images[sources[0]], owned);
+        if (sources[i] >= 0 && sources[i] != single) single = -1;
+    }
+    if (single >= 0)
+    {
+        return r3d_loader_decode_image(&images[single], owned);
     }
 
     Image decoded[3] = {0};
@@ -107,6 +127,7 @@ Image r3d_loader_decode_orm(const R3D_ModelDataImage* images, const int sources[
         if (channels[i] == NULL)
         {
             decoded[i] = r3d_loader_decode_image(&images[sources[i]], &ownsDecoded[i]);
+            r3d_loader_decompress_image(&decoded[i], &ownsDecoded[i]);
             if (decoded[i].data) channels[i] = &decoded[i];
         }
     }

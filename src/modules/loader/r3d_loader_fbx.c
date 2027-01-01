@@ -186,13 +186,18 @@ static const ufbx_texture* get_file_texture(const ufbx_material_map* map)
     return texture->has_file ? texture : NULL;
 }
 
-static R3D_ModelDataTexture get_texture(const ufbx_material_map* map)
+static R3D_ModelDataTexture get_texture(const context_t* ctx, const ufbx_material_map* map)
 {
+    R3D_ModelDataTexture result = {.image = -1, .sampler = ctx->source->sampler};
+
     const ufbx_texture* texture = get_file_texture(map);
-    return (R3D_ModelDataTexture) {
-        .image = texture ? (int)texture->file_index : -1,
-        .wrap = (texture && texture->wrap_u == UFBX_WRAP_CLAMP) ? TEXTURE_WRAP_CLAMP : TEXTURE_WRAP_REPEAT,
-    };
+    if (texture == NULL) return result;
+
+    result.image = (int)texture->file_index;
+    if (texture->wrap_u == UFBX_WRAP_CLAMP) result.sampler.wrapU = TEXTURE_WRAP_CLAMP;
+    if (texture->wrap_v == UFBX_WRAP_CLAMP) result.sampler.wrapV = TEXTURE_WRAP_CLAMP;
+
+    return result;
 }
 
 static inline float get_factor(const ufbx_material_map* map, float fallback)
@@ -221,12 +226,12 @@ static void load_material(context_t* ctx, const ufbx_material* src, int index)
     R3D_Material* params = &dst->params;
     const ufbx_material_pbr_maps* pbr = &src->pbr;
 
-    dst->albedo    = get_texture(&pbr->base_color);
-    dst->emission  = get_texture(&pbr->emission_color);
-    dst->normal    = get_texture(&pbr->normal_map);
-    dst->occlusion = get_texture(&pbr->ambient_occlusion);
-    dst->roughness = get_texture(&pbr->roughness);
-    dst->metalness = get_texture(&pbr->metalness);
+    dst->albedo    = get_texture(ctx, &pbr->base_color);
+    dst->emission  = get_texture(ctx, &pbr->emission_color);
+    dst->normal    = get_texture(ctx, &pbr->normal_map);
+    dst->occlusion = get_texture(ctx, &pbr->ambient_occlusion);
+    dst->roughness = get_texture(ctx, &pbr->roughness);
+    dst->metalness = get_texture(ctx, &pbr->metalness);
 
     // The texture replaces the color, which is often unrelated
     float opacity = get_opacity(pbr);

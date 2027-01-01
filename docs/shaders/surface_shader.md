@@ -191,7 +191,7 @@ Fragment-stage variables are pre-initialized with material values (unless `R3D_N
 | `ALBEDO` | `vec3` | Base color |
 | `ALPHA` | `float` | Transparency |
 | `EMISSION` | `vec3` | Emissive color |
-| `NORMAL_MAP` | `vec3` | Normal map value |
+| `NORMAL_MAP` | `vec3` | Normal map value (`z` is recomputed by R3D, it is zero with BC5 textures) |
 | `OCCLUSION` | `float` | Ambient occlusion |
 | `ROUGHNESS` | `float` | Surface roughness (0 = smooth, 1 = rough) |
 | `METALNESS` | `float` | Metallic property (0 = dielectric, 1 = metal) |
