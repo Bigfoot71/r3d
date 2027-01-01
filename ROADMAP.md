@@ -35,6 +35,9 @@
   Expose min/mag/mip filters, per-axis wrap and anisotropy independently.
   Use the parameters defined in model files, with global defaults only filling in the missing ones.
 
+* [x] **Support compressed textures**
+  Load BC1 to BC7 (and ETC2/ASTC when the GPU supports them) from DDS and KTX2 files, including in models, with the same sRGB handling as other images.
+
 * [ ] **Implement Cascaded Shadow Maps (or an alternative)**
   For directional lights, building on the shadow atlas.
 

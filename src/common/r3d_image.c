@@ -9,14 +9,132 @@
 #include "./r3d_image.h"
 
 #include <r3d_config.h>
+#include <r3d_bcdec.h>
 #include <stdint.h>
 #include <stddef.h>
+#include <limits.h>
+#include <string.h>
 #include <math.h>
-#include <rlgl.h>
 #include <glad.h>
 
 #include "../common/r3d_helper.h"
 #include "./r3d_gl.h"
+
+// ========================================
+// PIXEL FORMATS
+// ========================================
+
+typedef struct {
+    R3D_PixelFormat format;
+    int blockSize;              //< Size in bytes of a block, or of a pixel if not compressed
+    int blockWidth;             //< Zero if not compressed
+    int blockHeight;
+    GLenum internalFormat;
+    GLenum internalFormatSrgb;  //< Same as the linear one if there is no sRGB variant
+    GLenum pixelFormat;         //< Zero if compressed
+    GLenum pixelType;
+    const char* extension;      //< Required extension, null if none
+} pixel_format_t;
+
+// From GL_EXT_texture_sRGB, missing in glad but always available with S3TC on desktop
+#ifndef GL_COMPRESSED_SRGB_S3TC_DXT1_EXT
+#   define GL_COMPRESSED_SRGB_S3TC_DXT1_EXT       0x8C4C
+#   define GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT 0x8C4D
+#   define GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT 0x8C4E
+#   define GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT 0x8C4F
+#endif
+
+#define EXT_S3TC "GL_EXT_texture_compression_s3tc"
+#define EXT_BPTC "GL_ARB_texture_compression_bptc"
+#define EXT_ETC2 "GL_ARB_ES3_compatibility"
+#define EXT_ASTC "GL_KHR_texture_compression_astc_ldr"
+
+static const pixel_format_t PIXEL_FORMATS[] =
+{
+    {R3D_PIXELFORMAT_UNCOMPRESSED_GRAYSCALE,    1,  0, 0, GL_R8,      GL_R8,           GL_RED,  GL_UNSIGNED_BYTE,          NULL},
+    {R3D_PIXELFORMAT_UNCOMPRESSED_GRAY_ALPHA,   2,  0, 0, GL_RG8,     GL_RG8,          GL_RG,   GL_UNSIGNED_BYTE,          NULL},
+    {R3D_PIXELFORMAT_UNCOMPRESSED_R5G6B5,       2,  0, 0, GL_RGB565,  GL_RGB565,       GL_RGB,  GL_UNSIGNED_SHORT_5_6_5,   NULL},
+    {R3D_PIXELFORMAT_UNCOMPRESSED_R8G8B8,       3,  0, 0, GL_RGB8,    GL_SRGB8,        GL_RGB,  GL_UNSIGNED_BYTE,          NULL},
+    {R3D_PIXELFORMAT_UNCOMPRESSED_R5G5B5A1,     2,  0, 0, GL_RGB5_A1, GL_RGB5_A1,      GL_RGBA, GL_UNSIGNED_SHORT_5_5_5_1, NULL},
+    {R3D_PIXELFORMAT_UNCOMPRESSED_R4G4B4A4,     2,  0, 0, GL_RGBA4,   GL_RGBA4,        GL_RGBA, GL_UNSIGNED_SHORT_4_4_4_4, NULL},
+    {R3D_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,     4,  0, 0, GL_RGBA8,   GL_SRGB8_ALPHA8, GL_RGBA, GL_UNSIGNED_BYTE,          NULL},
+    {R3D_PIXELFORMAT_UNCOMPRESSED_R32,          4,  0, 0, GL_R32F,    GL_R32F,         GL_RED,  GL_FLOAT,                  NULL},
+    {R3D_PIXELFORMAT_UNCOMPRESSED_R32G32B32,    12, 0, 0, GL_RGB32F,  GL_RGB32F,       GL_RGB,  GL_FLOAT,                  NULL},
+    {R3D_PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, 16, 0, 0, GL_RGBA32F, GL_RGBA32F,      GL_RGBA, GL_FLOAT,                  NULL},
+    {R3D_PIXELFORMAT_UNCOMPRESSED_R16,          2,  0, 0, GL_R16F,    GL_R16F,         GL_RED,  GL_HALF_FLOAT,             NULL},
+    {R3D_PIXELFORMAT_UNCOMPRESSED_R16G16B16,    6,  0, 0, GL_RGB16F,  GL_RGB16F,       GL_RGB,  GL_HALF_FLOAT,             NULL},
+    {R3D_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 8,  0, 0, GL_RGBA16F, GL_RGBA16F,      GL_RGBA, GL_HALF_FLOAT,             NULL},
+
+    {R3D_PIXELFORMAT_COMPRESSED_DXT1_RGB,       8,  4, 4, GL_COMPRESSED_RGB_S3TC_DXT1_EXT,       GL_COMPRESSED_SRGB_S3TC_DXT1_EXT,         0, 0, EXT_S3TC},
+    {R3D_PIXELFORMAT_COMPRESSED_DXT1_RGBA,      8,  4, 4, GL_COMPRESSED_RGBA_S3TC_DXT1_EXT,      GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT,   0, 0, EXT_S3TC},
+    {R3D_PIXELFORMAT_COMPRESSED_DXT3_RGBA,      16, 4, 4, GL_COMPRESSED_RGBA_S3TC_DXT3_EXT,      GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT,   0, 0, EXT_S3TC},
+    {R3D_PIXELFORMAT_COMPRESSED_DXT5_RGBA,      16, 4, 4, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT,      GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT,   0, 0, EXT_S3TC},
+    {R3D_PIXELFORMAT_COMPRESSED_ETC1_RGB,       8,  4, 4, GL_COMPRESSED_RGB8_ETC2,               GL_COMPRESSED_SRGB8_ETC2,                 0, 0, EXT_ETC2}, // ETC2 can read ETC1
+    {R3D_PIXELFORMAT_COMPRESSED_ETC2_RGB,       8,  4, 4, GL_COMPRESSED_RGB8_ETC2,               GL_COMPRESSED_SRGB8_ETC2,                 0, 0, EXT_ETC2},
+    {R3D_PIXELFORMAT_COMPRESSED_ETC2_EAC_RGBA,  16, 4, 4, GL_COMPRESSED_RGBA8_ETC2_EAC,          GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC,      0, 0, EXT_ETC2},
+    {R3D_PIXELFORMAT_COMPRESSED_ASTC_4x4_RGBA,  16, 4, 4, GL_COMPRESSED_RGBA_ASTC_4x4_KHR,       GL_COMPRESSED_SRGB8_ALPHA8_ASTC_4x4_KHR,  0, 0, EXT_ASTC},
+    {R3D_PIXELFORMAT_COMPRESSED_ASTC_8x8_RGBA,  16, 8, 8, GL_COMPRESSED_RGBA_ASTC_8x8_KHR,       GL_COMPRESSED_SRGB8_ALPHA8_ASTC_8x8_KHR,  0, 0, EXT_ASTC},
+    {R3D_PIXELFORMAT_COMPRESSED_BC4_R,          8,  4, 4, GL_COMPRESSED_RED_RGTC1,               GL_COMPRESSED_RED_RGTC1,                  0, 0, NULL},
+    {R3D_PIXELFORMAT_COMPRESSED_BC5_RG,         16, 4, 4, GL_COMPRESSED_RG_RGTC2,                GL_COMPRESSED_RG_RGTC2,                   0, 0, NULL},
+    {R3D_PIXELFORMAT_COMPRESSED_BC6H_RGB,       16, 4, 4, GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT, GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT,    0, 0, EXT_BPTC},
+    {R3D_PIXELFORMAT_COMPRESSED_BC7_RGBA,       16, 4, 4, GL_COMPRESSED_RGBA_BPTC_UNORM,         GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM,      0, 0, EXT_BPTC},
+};
+
+// ========================================
+// FILE FORMATS
+// ========================================
+
+#define MAX_IMAGE_SIZE 65536
+
+#define FOUR_CC(a, b, c, d) ((uint32_t)(a) | ((uint32_t)(b) << 8) | ((uint32_t)(c) << 16) | ((uint32_t)(d) << 24))
+
+/* Identifiers of a format in the files, zero if none. The sRGB variants only differ by their identifier */
+typedef struct {
+    R3D_PixelFormat format;
+    uint32_t dxgi, dxgiSrgb;    //< DXGI_FORMAT, used by DDS
+    uint32_t vk, vkSrgb;        //< VkFormat, used by KTX2
+    uint32_t fourCC[2];         //< Used by the DDS without DXGI_FORMAT
+} file_format_t;
+
+static const file_format_t FILE_FORMATS[] =
+{
+    {R3D_PIXELFORMAT_UNCOMPRESSED_GRAYSCALE,     61, 0,    9, 0,     {0}},
+    {R3D_PIXELFORMAT_UNCOMPRESSED_R8G8B8,        0, 0,     23, 29,   {0}},
+    {R3D_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,      28, 29,   37, 43,   {0}},
+    {R3D_PIXELFORMAT_UNCOMPRESSED_R32,           41, 0,    100, 0,   {114}},
+    {R3D_PIXELFORMAT_UNCOMPRESSED_R32G32B32,     6, 0,     106, 0,   {0}},
+    {R3D_PIXELFORMAT_UNCOMPRESSED_R32G32B32A32,  2, 0,     109, 0,   {116}},
+    {R3D_PIXELFORMAT_UNCOMPRESSED_R16,           54, 0,    76, 0,    {111}},
+    {R3D_PIXELFORMAT_UNCOMPRESSED_R16G16B16,     0, 0,     90, 0,    {0}},
+    {R3D_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16,  10, 0,    97, 0,    {113}},
+    {R3D_PIXELFORMAT_COMPRESSED_DXT1_RGB,        0, 0,     131, 132, {0}},
+    {R3D_PIXELFORMAT_COMPRESSED_DXT1_RGBA,       71, 72,   133, 134, {FOUR_CC('D', 'X', 'T', '1')}},
+    {R3D_PIXELFORMAT_COMPRESSED_DXT3_RGBA,       74, 75,   135, 136, {FOUR_CC('D', 'X', 'T', '3'), FOUR_CC('D', 'X', 'T', '2')}},
+    {R3D_PIXELFORMAT_COMPRESSED_DXT5_RGBA,       77, 78,   137, 138, {FOUR_CC('D', 'X', 'T', '5'), FOUR_CC('D', 'X', 'T', '4')}},
+    {R3D_PIXELFORMAT_COMPRESSED_BC4_R,           80, 0,    139, 0,   {FOUR_CC('B', 'C', '4', 'U'), FOUR_CC('A', 'T', 'I', '1')}},
+    {R3D_PIXELFORMAT_COMPRESSED_BC5_RG,          83, 0,    141, 0,   {FOUR_CC('B', 'C', '5', 'U'), FOUR_CC('A', 'T', 'I', '2')}},
+    {R3D_PIXELFORMAT_COMPRESSED_BC6H_RGB,        95, 0,    143, 0,   {0}},
+    {R3D_PIXELFORMAT_COMPRESSED_BC7_RGBA,        98, 99,   145, 146, {0}},
+    {R3D_PIXELFORMAT_COMPRESSED_ETC2_RGB,        0, 0,     147, 148, {0}},
+    {R3D_PIXELFORMAT_COMPRESSED_ETC2_EAC_RGBA,   0, 0,     151, 152, {0}},
+    {R3D_PIXELFORMAT_COMPRESSED_ASTC_4x4_RGBA,   0, 0,     157, 158, {0}},
+    {R3D_PIXELFORMAT_COMPRESSED_ASTC_8x8_RGBA,   0, 0,     171, 172, {0}},
+};
+
+#define DDS_HEADER_SIZE         128     //< With the magic number
+#define DDS_HEADER_SIZE_DX10    148
+
+#define DDS_PIXEL_ALPHA         0x1
+#define DDS_PIXEL_FOUR_CC       0x4
+#define DDS_CAPS2_CUBEMAP       0x200
+#define DDS_CAPS2_VOLUME        0x200000
+#define DDS_DIMENSION_2D        3
+#define DDS_MISC_CUBEMAP        0x4
+#define DDS_ALPHA_MASK          0x7
+#define DDS_ALPHA_OPAQUE        3
+
+#define KTX2_HEADER_SIZE    80
+#define KTX2_LEVEL_SIZE     24
 
 // ========================================
 // INTERNAL DECLARATIONS
@@ -40,8 +158,22 @@ static void image_blit_linear(
     int clipX0, int clipY0, int outW, int outH,
     int bppDst, int bppSrc, int dstStride, int srcStride);
 
-static void get_texture_format(int format, bool isColor, GLenum* glInternalFormat, GLenum* glFormat, GLenum* glType);
-static void upload_texture_mipmap(const uint8_t *data, int width, int height, int level, int format, bool isColor);
+static int format_from_dxgi(uint32_t dxgi);
+static int format_from_vk(uint32_t vk);
+static int format_from_four_cc(uint32_t fourCC);
+static uint32_t read_u32(const uint8_t* data);
+static uint64_t read_u64(const uint8_t* data);
+static bool check_size(uint32_t width, uint32_t height);
+static int get_mipmap_count(uint32_t count, int width, int height);
+static bool is_dds(const uint8_t* data, int dataSize);
+static bool is_dds_with_masks(const uint8_t* data);
+static Image load_dds(const uint8_t* data, int dataSize);
+static bool is_ktx2(const uint8_t* data, int dataSize);
+static Image load_ktx2(const uint8_t* data, int dataSize);
+
+static const pixel_format_t* get_pixel_format(int format);
+static bool is_format_supported(const pixel_format_t* info);
+static size_t get_level_size(const pixel_format_t* info, int width, int height);
 static void set_texture_swizzle(int format);
 static GLenum get_wrap_mode(TextureWrap wrap);
 static GLenum get_min_filter(R3D_TextureFilter filter, R3D_MipmapMode mipmapMode);
@@ -49,6 +181,29 @@ static GLenum get_min_filter(R3D_TextureFilter filter, R3D_MipmapMode mipmapMode
 // ========================================
 // IMAGE FUNCTIONS
 // ========================================
+
+Image r3d_image_load(const char* fileName)
+{
+    int dataSize = 0;
+    unsigned char* fileData = LoadFileData(fileName, &dataSize);
+    if (fileData == NULL) return (Image) {0};
+
+    Image image = r3d_image_load_from_memory(GetFileExtension(fileName), fileData, dataSize);
+    UnloadFileData(fileData);
+
+    return image;
+}
+
+Image r3d_image_load_from_memory(const char* fileType, const unsigned char* fileData, int dataSize)
+{
+    if (fileData != NULL)
+    {
+        if (is_ktx2(fileData, dataSize)) return load_ktx2(fileData, dataSize);
+        if (is_dds(fileData, dataSize) && !is_dds_with_masks(fileData)) return load_dds(fileData, dataSize);
+    }
+
+    return LoadImageFromMemory(fileType, fileData, dataSize);
+}
 
 void r3d_image_blit(Image* dst, const Image* src, r3d_rect_t dstRect, r3d_rect_t srcRect)
 {
@@ -220,41 +375,177 @@ Image r3d_image_compose_rgb(const Image* sources[3], Color defaultColor)
     image.data    = pixels;
     image.width   = w;
     image.height  = h;
-    image.format  = PIXELFORMAT_UNCOMPRESSED_R8G8B8;
+    image.format  = R3D_PIXELFORMAT_UNCOMPRESSED_R8G8B8;
     image.mipmaps = 1;
 
     return image;
 }
 
+size_t r3d_image_get_size(int width, int height, int mipmaps, int format)
+{
+    const pixel_format_t* info = get_pixel_format(format);
+    if (info == NULL) return 0;
+
+    size_t size = 0;
+    for (int i = 0; i < mipmaps; i++)
+    {
+        size += get_level_size(info, R3D_MAX(width >> i, 1), R3D_MAX(height >> i, 1));
+    }
+
+    return size;
+}
+
+bool r3d_image_is_compressed(int format)
+{
+    const pixel_format_t* info = get_pixel_format(format);
+    return info != NULL && info->blockWidth > 0;
+}
+
+Image r3d_image_decompress(const Image* image)
+{
+    if (image->data == NULL) return (Image) {0};
+
+    Image result = {
+        .width = image->width,
+        .height = image->height,
+        .mipmaps = 1
+    };
+
+    switch (image->format)
+    {
+    case R3D_PIXELFORMAT_COMPRESSED_DXT1_RGB:
+    case R3D_PIXELFORMAT_COMPRESSED_DXT1_RGBA:
+    case R3D_PIXELFORMAT_COMPRESSED_DXT3_RGBA:
+    case R3D_PIXELFORMAT_COMPRESSED_DXT5_RGBA:
+    case R3D_PIXELFORMAT_COMPRESSED_BC7_RGBA: result.format = R3D_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8; break;
+    case R3D_PIXELFORMAT_COMPRESSED_BC4_R:    result.format = R3D_PIXELFORMAT_UNCOMPRESSED_GRAYSCALE; break;
+    case R3D_PIXELFORMAT_COMPRESSED_BC5_RG:   result.format = R3D_PIXELFORMAT_UNCOMPRESSED_R8G8B8; break;
+    case R3D_PIXELFORMAT_COMPRESSED_BC6H_RGB: result.format = R3D_PIXELFORMAT_UNCOMPRESSED_R16G16B16; break;
+    default: return (Image) {0};
+    }
+
+    size_t size = r3d_image_get_size(result.width, result.height, 1, result.format);
+    if (size > UINT_MAX) return (Image) {0};
+    result.data = r3d_zalloc(size);
+
+    const uint8_t* src = image->data;
+    int blockSize = get_pixel_format(image->format)->blockSize;
+    int pixelSize = get_pixel_format(result.format)->blockSize;
+
+    for (int y = 0; y < result.height; y += 4)
+    {
+        for (int x = 0; x < result.width; x += 4, src += blockSize)
+        {
+            union { uint8_t u8[64]; uint16_t u16[48]; } block;  //< 4x4 pixels
+            int pitch = 4 * pixelSize;
+
+            switch (image->format)
+            {
+            case R3D_PIXELFORMAT_COMPRESSED_DXT1_RGB:
+            case R3D_PIXELFORMAT_COMPRESSED_DXT1_RGBA: bcdec_bc1(src, block.u8, pitch); break;
+            case R3D_PIXELFORMAT_COMPRESSED_DXT3_RGBA: bcdec_bc2(src, block.u8, pitch); break;
+            case R3D_PIXELFORMAT_COMPRESSED_DXT5_RGBA: bcdec_bc3(src, block.u8, pitch); break;
+            case R3D_PIXELFORMAT_COMPRESSED_BC7_RGBA:  bcdec_bc7(src, block.u8, pitch); break;
+            case R3D_PIXELFORMAT_COMPRESSED_BC4_R:     bcdec_bc4(src, block.u8, pitch); break;
+            case R3D_PIXELFORMAT_COMPRESSED_BC6H_RGB:  bcdec_bc6h_half(src, block.u16, 4 * 3, 0); break;
+            case R3D_PIXELFORMAT_COMPRESSED_BC5_RG:
+                {
+                    uint8_t rg[32];
+                    bcdec_bc5(src, rg, 4 * 2);
+                    for (int i = 0; i < 16; i++)
+                    {
+                        block.u8[3 * i + 0] = rg[2 * i + 0];
+                        block.u8[3 * i + 1] = rg[2 * i + 1];
+                        block.u8[3 * i + 2] = 0;
+                    }
+                }
+                break;
+            default: break;
+            }
+
+            // The blocks can exceed the image
+            int w = R3D_MIN(4, result.width - x);
+            int h = R3D_MIN(4, result.height - y);
+            for (int row = 0; row < h; row++)
+            {
+                uint8_t* dst = (uint8_t*)result.data + ((size_t)(y + row) * result.width + x) * pixelSize;
+                memcpy(dst, block.u8 + row * pitch, (size_t)w * pixelSize);
+            }
+        }
+    }
+
+    // Transparent pixels are black in the variant without alpha
+    if (image->format == R3D_PIXELFORMAT_COMPRESSED_DXT1_RGB)
+    {
+        uint8_t* pixels = result.data;
+        for (size_t i = 3; i < size; i += 4) pixels[i] = 255;
+    }
+
+    return result;
+}
+
 Texture2D r3d_image_upload(const Image* image, const R3D_TextureSampler* sampler, bool isColor)
 {
-    GLuint id = 0;
-    glGenTextures(1, &id);
-    glBindTexture(GL_TEXTURE_2D, id);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    Texture2D texture = {0};
 
-    const uint8_t *dataPtr = image->data;
-    int mipW = image->width, mipH = image->height;
+    const pixel_format_t* info = get_pixel_format(image->format);
+    if (info == NULL)
+    {
+        R3D_TRACELOG(LOG_WARNING, "Image format not supported (%i)", image->format);
+        return texture;
+    }
+
+    if (!is_format_supported(info))
+    {
+        Image decompressed = r3d_image_decompress(image);
+        if (decompressed.data == NULL)
+        {
+            R3D_TRACELOG(LOG_WARNING, "Compressed format not supported by the GPU (%i)", image->format);
+            return texture;
+        }
+
+        R3D_TRACELOG(LOG_DEBUG, "Compressed format not supported by the GPU, image decompressed (%i)", image->format);
+        texture = r3d_image_upload(&decompressed, sampler, isColor);
+        UnloadImage(decompressed);
+        return texture;
+    }
+
+    glGenTextures(1, &texture.id);
+    texture.width = image->width;
+    texture.height = image->height;
+    texture.mipmaps = image->mipmaps;
+    texture.format = image->format;
+
+    glBindTexture(GL_TEXTURE_2D, texture.id);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    set_texture_swizzle(image->format);
+
+    GLenum internalFormat = isColor ? info->internalFormatSrgb : info->internalFormat;
+    const uint8_t* data = image->data;
 
     for (int i = 0; i < image->mipmaps; i++)
     {
-        upload_texture_mipmap(dataPtr, mipW, mipH, i, image->format, isColor);
-        if (i == 0) set_texture_swizzle(image->format);
+        int width = R3D_MAX(image->width >> i, 1);
+        int height = R3D_MAX(image->height >> i, 1);
+        size_t size = get_level_size(info, width, height);
 
-        int mipSize = GetPixelDataSize(mipW, mipH, image->format);
-        if (dataPtr) dataPtr += mipSize;
+        if (info->blockWidth > 0)
+        {
+            glCompressedTexImage2D(GL_TEXTURE_2D, i, internalFormat, width, height, 0, (GLsizei)size, data);
+        }
+        else
+        {
+            glTexImage2D(GL_TEXTURE_2D, i, internalFormat, width, height, 0, info->pixelFormat, info->pixelType, data);
+        }
 
-        mipW = (mipW > 1) ? mipW / 2 : 1;
-        mipH = (mipH > 1) ? mipH / 2 : 1;
+        if (data) data += size;
     }
 
-    Texture2D texture = {
-        .id = id,
-        .width = image->width,
-        .height = image->height,
-        .mipmaps = image->mipmaps,
-        .format = image->format
-    };
+    // The smallest mipmaps can be missing
+    if (image->mipmaps > 1)
+    {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, image->mipmaps - 1);
+    }
 
     r3d_image_set_sampler(&texture, sampler);
 
@@ -265,17 +556,26 @@ void r3d_image_set_sampler(Texture2D* texture, const R3D_TextureSampler* sampler
 {
     glBindTexture(GL_TEXTURE_2D, texture->id);
 
-    if (texture->mipmaps == 1 && sampler->mipmapMode != R3D_MIPMAP_NONE)
+    R3D_MipmapMode mipmapMode = sampler->mipmapMode;
+
+    if (texture->mipmaps == 1 && mipmapMode != R3D_MIPMAP_NONE)
     {
-        glGenerateMipmap(GL_TEXTURE_2D);
-        texture->mipmaps = r3d_get_mip_levels_2d(texture->width, texture->height);
+        if (r3d_image_is_compressed(texture->format))
+        {
+            mipmapMode = R3D_MIPMAP_NONE;
+        }
+        else
+        {
+            glGenerateMipmap(GL_TEXTURE_2D);
+            texture->mipmaps = r3d_get_mip_levels_2d(texture->width, texture->height);
+        }
     }
 
     bool linear = (sampler->magFilter == R3D_TEXTURE_FILTER_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, get_wrap_mode(sampler->wrapU));
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, get_wrap_mode(sampler->wrapV));
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, linear ? GL_LINEAR : GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, get_min_filter(sampler->minFilter, sampler->mipmapMode));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, get_min_filter(sampler->minFilter, mipmapMode));
 
     float maxAnisotropy = 1.0f;
     if (r3d_gl_has_anisotropy(&maxAnisotropy))
@@ -285,6 +585,17 @@ void r3d_image_set_sampler(Texture2D* texture, const R3D_TextureSampler* sampler
         glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, R3D_CLAMP(anisotropy, 1.0f, maxAnisotropy));
     }
 
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+void r3d_image_set_white_channel(Texture2D* texture, int channel)
+{
+    static const GLenum swizzles[4] = {
+        GL_TEXTURE_SWIZZLE_R, GL_TEXTURE_SWIZZLE_G, GL_TEXTURE_SWIZZLE_B, GL_TEXTURE_SWIZZLE_A
+    };
+
+    glBindTexture(GL_TEXTURE_2D, texture->id);
+    glTexParameteri(GL_TEXTURE_2D, swizzles[channel], GL_ONE);
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
@@ -396,87 +707,255 @@ void image_blit_linear(
     }
 }
 
-void get_texture_format(int format, bool isColor, GLenum* glInternalFormat, GLenum* glFormat, GLenum* glType)
+int format_from_dxgi(uint32_t dxgi)
 {
-    // TODO: Add checks for support of compressed formats (consider WebGL 2 for later)
-
-    *glInternalFormat = 0;
-    *glFormat = 0;
-    *glType = 0;
-
-    switch (format)
+    for (int i = 0; i < (int)R3D_ARRAY_SIZE(FILE_FORMATS) && dxgi != 0; i++)
     {
-    case RL_PIXELFORMAT_UNCOMPRESSED_GRAYSCALE: *glInternalFormat = GL_R8; *glFormat = GL_RED; *glType = GL_UNSIGNED_BYTE; break;
-    case RL_PIXELFORMAT_UNCOMPRESSED_GRAY_ALPHA: *glInternalFormat = GL_RG8; *glFormat = GL_RG; *glType = GL_UNSIGNED_BYTE; break;
-    case RL_PIXELFORMAT_UNCOMPRESSED_R5G6B5: *glInternalFormat = GL_RGB565; *glFormat = GL_RGB; *glType = GL_UNSIGNED_SHORT_5_6_5; break;
-    case RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8: *glInternalFormat = GL_RGB8; *glFormat = GL_RGB; *glType = GL_UNSIGNED_BYTE; break;
-    case RL_PIXELFORMAT_UNCOMPRESSED_R5G5B5A1: *glInternalFormat = GL_RGB5_A1; *glFormat = GL_RGBA; *glType = GL_UNSIGNED_SHORT_5_5_5_1; break;
-    case RL_PIXELFORMAT_UNCOMPRESSED_R4G4B4A4: *glInternalFormat = GL_RGBA4; *glFormat = GL_RGBA; *glType = GL_UNSIGNED_SHORT_4_4_4_4; break;
-    case RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8: *glInternalFormat = GL_RGBA8; *glFormat = GL_RGBA; *glType = GL_UNSIGNED_BYTE; break;
-    case RL_PIXELFORMAT_UNCOMPRESSED_R32: *glInternalFormat = GL_R32F; *glFormat = GL_RED; *glType = GL_FLOAT; break;
-    case RL_PIXELFORMAT_UNCOMPRESSED_R32G32B32: *glInternalFormat = GL_RGB32F; *glFormat = GL_RGB; *glType = GL_FLOAT; break;
-    case RL_PIXELFORMAT_UNCOMPRESSED_R32G32B32A32: *glInternalFormat = GL_RGBA32F; *glFormat = GL_RGBA; *glType = GL_FLOAT; break;
-    case RL_PIXELFORMAT_UNCOMPRESSED_R16: *glInternalFormat = GL_R16F; *glFormat = GL_RED; *glType = GL_HALF_FLOAT; break;
-    case RL_PIXELFORMAT_UNCOMPRESSED_R16G16B16: *glInternalFormat = GL_RGB16F; *glFormat = GL_RGB; *glType = GL_HALF_FLOAT; break;
-    case RL_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16: *glInternalFormat = GL_RGBA16F; *glFormat = GL_RGBA; *glType = GL_HALF_FLOAT; break;
-    case RL_PIXELFORMAT_COMPRESSED_DXT1_RGB: *glInternalFormat = GL_COMPRESSED_RGB_S3TC_DXT1_EXT; break;
-    case RL_PIXELFORMAT_COMPRESSED_DXT1_RGBA: *glInternalFormat = GL_COMPRESSED_RGBA_S3TC_DXT1_EXT; break;
-    case RL_PIXELFORMAT_COMPRESSED_DXT3_RGBA: *glInternalFormat = GL_COMPRESSED_RGBA_S3TC_DXT3_EXT; break;
-    case RL_PIXELFORMAT_COMPRESSED_DXT5_RGBA: *glInternalFormat = GL_COMPRESSED_RGBA_S3TC_DXT5_EXT; break;
-    default: R3D_TRACELOG(RL_LOG_WARNING, "Current format not supported (%i)", format); break;
+        // The variant without type always comes just before, some tools use it
+        const file_format_t* info = &FILE_FORMATS[i];
+        if (info->dxgi == 0) continue;
+        if (dxgi == info->dxgi || dxgi == info->dxgi - 1 || dxgi == info->dxgiSrgb) return info->format;
     }
-
-    if (isColor)
-    {
-        switch (*glInternalFormat)
-        {
-        case GL_RGBA8: *glInternalFormat = GL_SRGB8_ALPHA8; break;
-        case GL_RGB8: *glInternalFormat = GL_SRGB8; break;
-        // NOT SUPPORTED FOR NOW
-        case GL_COMPRESSED_RGBA_BPTC_UNORM: *glInternalFormat = GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM; break;
-        case GL_COMPRESSED_RGBA_ASTC_4x4_KHR: *glInternalFormat = GL_COMPRESSED_SRGB8_ALPHA8_ASTC_4x4_KHR; break;
-        case GL_COMPRESSED_RGBA_ASTC_5x4_KHR: *glInternalFormat = GL_COMPRESSED_SRGB8_ALPHA8_ASTC_5x4_KHR; break;
-        case GL_COMPRESSED_RGBA_ASTC_5x5_KHR: *glInternalFormat = GL_COMPRESSED_SRGB8_ALPHA8_ASTC_5x5_KHR; break;
-        case GL_COMPRESSED_RGBA_ASTC_6x5_KHR: *glInternalFormat = GL_COMPRESSED_SRGB8_ALPHA8_ASTC_6x5_KHR; break;
-        case GL_COMPRESSED_RGBA_ASTC_6x6_KHR: *glInternalFormat = GL_COMPRESSED_SRGB8_ALPHA8_ASTC_6x6_KHR; break;
-        case GL_COMPRESSED_RGBA_ASTC_8x5_KHR: *glInternalFormat = GL_COMPRESSED_SRGB8_ALPHA8_ASTC_8x5_KHR; break;
-        case GL_COMPRESSED_RGBA_ASTC_8x6_KHR: *glInternalFormat = GL_COMPRESSED_SRGB8_ALPHA8_ASTC_8x6_KHR; break;
-        case GL_COMPRESSED_RGBA_ASTC_8x8_KHR: *glInternalFormat = GL_COMPRESSED_SRGB8_ALPHA8_ASTC_8x8_KHR; break;
-        case GL_COMPRESSED_RGBA_ASTC_10x5_KHR: *glInternalFormat = GL_COMPRESSED_SRGB8_ALPHA8_ASTC_10x5_KHR; break;
-        case GL_COMPRESSED_RGBA_ASTC_10x6_KHR: *glInternalFormat = GL_COMPRESSED_SRGB8_ALPHA8_ASTC_10x6_KHR; break;
-        case GL_COMPRESSED_RGBA_ASTC_10x8_KHR: *glInternalFormat = GL_COMPRESSED_SRGB8_ALPHA8_ASTC_10x8_KHR; break;
-        case GL_COMPRESSED_RGBA_ASTC_10x10_KHR: *glInternalFormat = GL_COMPRESSED_SRGB8_ALPHA8_ASTC_10x10_KHR; break;
-        case GL_COMPRESSED_RGBA_ASTC_12x10_KHR: *glInternalFormat = GL_COMPRESSED_SRGB8_ALPHA8_ASTC_12x10_KHR; break;
-        case GL_COMPRESSED_RGBA_ASTC_12x12_KHR: *glInternalFormat = GL_COMPRESSED_SRGB8_ALPHA8_ASTC_12x12_KHR; break;
-        case GL_COMPRESSED_RGB8_ETC2: *glInternalFormat = GL_COMPRESSED_SRGB8_ETC2; break;
-        case GL_COMPRESSED_RGBA8_ETC2_EAC: *glInternalFormat = GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC; break;
-        case GL_COMPRESSED_RGB8_PUNCHTHROUGH_ALPHA1_ETC2: *glInternalFormat = GL_COMPRESSED_SRGB8_PUNCHTHROUGH_ALPHA1_ETC2; break;
-        }
-    }
+    return 0;
 }
 
-void upload_texture_mipmap(const uint8_t *data, int width, int height, int level, int format, bool isColor)
+int format_from_vk(uint32_t vk)
 {
-    GLenum glInternalFormat, glFormat, glType;
-    get_texture_format(format, isColor, &glInternalFormat, &glFormat, &glType);
-    
-    if (glInternalFormat == 0) return;
-    
-    if (format < RL_PIXELFORMAT_COMPRESSED_DXT1_RGB)
+    for (int i = 0; i < (int)R3D_ARRAY_SIZE(FILE_FORMATS) && vk != 0; i++)
     {
-        glTexImage2D(
-            GL_TEXTURE_2D, level, glInternalFormat, width, height, 
-            0, glFormat, glType, data
-        );
+        if (FILE_FORMATS[i].vk == vk || FILE_FORMATS[i].vkSrgb == vk) return FILE_FORMATS[i].format;
+    }
+    return 0;
+}
+
+int format_from_four_cc(uint32_t fourCC)
+{
+    for (int i = 0; i < (int)R3D_ARRAY_SIZE(FILE_FORMATS) && fourCC != 0; i++)
+    {
+        if (FILE_FORMATS[i].fourCC[0] == fourCC || FILE_FORMATS[i].fourCC[1] == fourCC) return FILE_FORMATS[i].format;
+    }
+    return 0;
+}
+
+uint32_t read_u32(const uint8_t* data)
+{
+    return (uint32_t)data[0] | ((uint32_t)data[1] << 8) | ((uint32_t)data[2] << 16) | ((uint32_t)data[3] << 24);
+}
+
+uint64_t read_u64(const uint8_t* data)
+{
+    return (uint64_t)read_u32(data) | ((uint64_t)read_u32(data + 4) << 32);
+}
+
+bool check_size(uint32_t width, uint32_t height)
+{
+    return width > 0 && height > 0 && width <= MAX_IMAGE_SIZE && height <= MAX_IMAGE_SIZE;
+}
+
+/* Number of mipmaps to read, zero being replaced by one and excess values being ignored */
+int get_mipmap_count(uint32_t count, int width, int height)
+{
+    uint32_t max = (uint32_t)r3d_get_mip_levels_2d(width, height);
+    return (int)R3D_CLAMP(count, 1, max);
+}
+
+bool is_dds(const uint8_t* data, int dataSize)
+{
+    return dataSize >= DDS_HEADER_SIZE && memcmp(data, "DDS ", 4) == 0;
+}
+
+/* The format is described by masks instead of an identifier, which raylib can read */
+bool is_dds_with_masks(const uint8_t* data)
+{
+    return (read_u32(data + 80) & DDS_PIXEL_FOUR_CC) == 0;
+}
+
+Image load_dds(const uint8_t* data, int dataSize)
+{
+    Image image = {0};
+
+    uint32_t height = read_u32(data + 12);
+    uint32_t width = read_u32(data + 16);
+    uint32_t mipmapCount = read_u32(data + 28);
+    uint32_t pixelFlags = read_u32(data + 80);
+    uint32_t fourCC = read_u32(data + 84);
+    uint32_t caps2 = read_u32(data + 112);
+
+    size_t offset = DDS_HEADER_SIZE;
+    bool is2D = (caps2 & (DDS_CAPS2_CUBEMAP | DDS_CAPS2_VOLUME)) == 0;
+    bool isOpaque = false;
+    int format = 0;
+
+    if (fourCC == FOUR_CC('D', 'X', '1', '0'))
+    {
+        if (dataSize < DDS_HEADER_SIZE_DX10)
+        {
+            R3D_TRACELOG(LOG_WARNING, "DDS: Incomplete file");
+            return image;
+        }
+
+        offset = DDS_HEADER_SIZE_DX10;
+        fourCC = read_u32(data + 128);
+        format = format_from_dxgi(fourCC);
+        isOpaque = (read_u32(data + 144) & DDS_ALPHA_MASK) == DDS_ALPHA_OPAQUE;
+
+        is2D = is2D && read_u32(data + 132) == DDS_DIMENSION_2D;
+        is2D = is2D && (read_u32(data + 136) & DDS_MISC_CUBEMAP) == 0;
+        is2D = is2D && read_u32(data + 140) <= 1;
     }
     else
     {
-        int size = GetPixelDataSize(width, height, format);
-        glCompressedTexImage2D(
-            GL_TEXTURE_2D, level, glInternalFormat,
-            width, height, 0, size, data
-        );
+        format = format_from_four_cc(fourCC);
+        isOpaque = (pixelFlags & DDS_PIXEL_ALPHA) == 0;
     }
+
+    if (!is2D)
+    {
+        R3D_TRACELOG(LOG_WARNING, "DDS: Only 2D textures are supported");
+        return image;
+    }
+    if (format == 0)
+    {
+        R3D_TRACELOG(LOG_WARNING, "DDS: Format not supported (%u)", fourCC);
+        return image;
+    }
+    if (!check_size(width, height))
+    {
+        R3D_TRACELOG(LOG_WARNING, "DDS: Invalid size (%ux%u)", width, height);
+        return image;
+    }
+
+    if (format == R3D_PIXELFORMAT_COMPRESSED_DXT1_RGBA && isOpaque)
+    {
+        format = R3D_PIXELFORMAT_COMPRESSED_DXT1_RGB;
+    }
+
+    // Mipmaps are stored like those of raylib, the missing ones are ignored
+    int mipmaps = get_mipmap_count(mipmapCount, width, height);
+    size_t available = (size_t)dataSize - offset;
+    while (mipmaps > 0 && r3d_image_get_size(width, height, mipmaps, format) > available) mipmaps--;
+
+    if (mipmaps == 0)
+    {
+        R3D_TRACELOG(LOG_WARNING, "DDS: Incomplete file");
+        return image;
+    }
+
+    size_t size = r3d_image_get_size(width, height, mipmaps, format);
+
+    image.data = r3d_zalloc(size);
+    image.width = (int)width;
+    image.height = (int)height;
+    image.mipmaps = mipmaps;
+    image.format = format;
+    memcpy(image.data, data + offset, size);
+
+    return image;
+}
+
+bool is_ktx2(const uint8_t* data, int dataSize)
+{
+    return dataSize >= KTX2_HEADER_SIZE && memcmp(data, "\xABKTX 20\xBB\r\n\x1A\n", 12) == 0;
+}
+
+Image load_ktx2(const uint8_t* data, int dataSize)
+{
+    Image image = {0};
+
+    uint32_t vkFormat = read_u32(data + 12);
+    uint32_t width = read_u32(data + 20);
+    uint32_t height = read_u32(data + 24);
+    uint32_t depth = read_u32(data + 28);
+    uint32_t layerCount = read_u32(data + 32);
+    uint32_t faceCount = read_u32(data + 36);
+    uint32_t levelCount = read_u32(data + 40);
+    uint32_t supercompression = read_u32(data + 44);
+
+    if (depth > 0 || layerCount > 1 || faceCount != 1)
+    {
+        R3D_TRACELOG(LOG_WARNING, "KTX2: Only 2D textures are supported");
+        return image;
+    }
+    if (vkFormat == 0 || supercompression != 0)
+    {
+        R3D_TRACELOG(LOG_WARNING, "KTX2: Basis Universal and supercompressed textures are not supported");
+        return image;
+    }
+
+    int format = format_from_vk(vkFormat);
+    if (format == 0)
+    {
+        R3D_TRACELOG(LOG_WARNING, "KTX2: Format not supported (%u)", vkFormat);
+        return image;
+    }
+    if (!check_size(width, height))
+    {
+        R3D_TRACELOG(LOG_WARNING, "KTX2: Invalid size (%ux%u)", width, height);
+        return image;
+    }
+
+    // Levels can be stored in any order, the first ones are kept as long as they are valid
+    const uint8_t* levels[32] = {0};
+    int levelMax = get_mipmap_count(levelCount, width, height);
+    int mipmaps = 0;
+
+    while (mipmaps < levelMax && KTX2_HEADER_SIZE + (mipmaps + 1) * KTX2_LEVEL_SIZE <= dataSize)
+    {
+        const uint8_t* level = data + KTX2_HEADER_SIZE + mipmaps * KTX2_LEVEL_SIZE;
+        uint64_t offset = read_u64(level);
+        uint64_t length = read_u64(level + 8);
+
+        size_t expected = r3d_image_get_size(R3D_MAX(width >> mipmaps, 1), R3D_MAX(height >> mipmaps, 1), 1, format);
+        if (length != expected || offset > (uint64_t)dataSize || length > (uint64_t)dataSize - offset) break;
+
+        levels[mipmaps++] = data + offset;
+    }
+
+    if (mipmaps == 0)
+    {
+        R3D_TRACELOG(LOG_WARNING, "KTX2: Incomplete file");
+        return image;
+    }
+
+    image.data = r3d_zalloc(r3d_image_get_size(width, height, mipmaps, format));
+    image.width = (int)width;
+    image.height = (int)height;
+    image.mipmaps = mipmaps;
+    image.format = format;
+
+    uint8_t* dst = image.data;
+    for (int i = 0; i < mipmaps; i++)
+    {
+        size_t size = r3d_image_get_size(R3D_MAX(width >> i, 1), R3D_MAX(height >> i, 1), 1, format);
+        memcpy(dst, levels[i], size);
+        dst += size;
+    }
+
+    return image;
+}
+
+const pixel_format_t* get_pixel_format(int format)
+{
+    for (int i = 0; i < (int)R3D_ARRAY_SIZE(PIXEL_FORMATS); i++)
+    {
+        if ((int)PIXEL_FORMATS[i].format == format) return &PIXEL_FORMATS[i];
+    }
+    return NULL;
+}
+
+bool is_format_supported(const pixel_format_t* info)
+{
+    return info->extension == NULL || r3d_gl_has_extension(info->extension);
+}
+
+size_t get_level_size(const pixel_format_t* info, int width, int height)
+{
+    if (info->blockWidth == 0) return (size_t)width * height * info->blockSize;
+
+    // The blocks can exceed the image
+    size_t columns = (width + info->blockWidth - 1) / info->blockWidth;
+    size_t rows = (height + info->blockHeight - 1) / info->blockHeight;
+    return columns * rows * info->blockSize;
 }
 
 void set_texture_swizzle(int format)
@@ -485,8 +964,9 @@ void set_texture_swizzle(int format)
     static const GLint gray_alpha[] = {GL_RED, GL_RED, GL_RED, GL_GREEN};
     
     const GLint *mask = NULL;
-    if (format == RL_PIXELFORMAT_UNCOMPRESSED_GRAYSCALE) mask = grayscale;
-    else if (format == RL_PIXELFORMAT_UNCOMPRESSED_GRAY_ALPHA) mask = gray_alpha;
+    if (format == R3D_PIXELFORMAT_UNCOMPRESSED_GRAYSCALE) mask = grayscale;
+    else if (format == R3D_PIXELFORMAT_UNCOMPRESSED_GRAY_ALPHA) mask = gray_alpha;
+    else if (format == R3D_PIXELFORMAT_COMPRESSED_BC4_R) mask = grayscale;
     
     if (mask)
     {

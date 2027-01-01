@@ -219,6 +219,8 @@ add_library(${PROJECT_NAME}
     "${R3D_ROOT_PATH}/src/r3d_utils.c"
     "${R3D_ROOT_PATH}/src/r3d_vertex.c"
     "${R3D_ROOT_PATH}/src/r3d_viewport.c"
+    # External
+    "${R3D_ROOT_PATH}/external/bcdec/r3d_bcdec.c"
 )
 
 # ========================================
@@ -322,6 +324,7 @@ target_include_directories(${PROJECT_NAME}
     PRIVATE
         "${R3D_ROOT_PATH}/external/tinycthread"
         "${R3D_ROOT_PATH}/external/cgltf"
+        "${R3D_ROOT_PATH}/external/bcdec"
         "${R3D_ROOT_PATH}/external/ufbx"
         "${R3D_ROOT_PATH}/external/glad"
         "${R3D_GENERATED_INCLUDE_DIR}"
@@ -393,7 +396,10 @@ endif()
 
 # External code is not held to our warnings (MSVC ones are disabled in the file itself)
 if(NOT MSVC)
-    set_source_files_properties("${R3D_ROOT_PATH}/external/cgltf/r3d_cgltf.c" PROPERTIES COMPILE_OPTIONS "-w")
+    set_source_files_properties(
+        "${R3D_ROOT_PATH}/external/cgltf/r3d_cgltf.c"
+        "${R3D_ROOT_PATH}/external/bcdec/r3d_bcdec.c"
+        PROPERTIES COMPILE_OPTIONS "-w")
 endif()
 
 # ========================================

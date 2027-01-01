@@ -61,7 +61,7 @@ typedef struct R3D_ModelDataMesh {
  * @see R3D_DecodeModelDataImages
  */
 typedef struct R3D_ModelDataImage {
-    Image image;                ///< Decoded image (empty if not decoded yet).
+    Image image;                ///< Decoded image (empty if not decoded yet), possibly compressed (see R3D_PixelFormat).
     char* fileName;             ///< Path of the image file (can be NULL).
     unsigned char* fileData;    ///< Content of the image file, still encoded (can be NULL).
     int dataSize;               ///< Size of the encoded data in bytes.

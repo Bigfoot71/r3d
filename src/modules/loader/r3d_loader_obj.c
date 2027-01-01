@@ -261,6 +261,7 @@ static R3D_ModelDataTexture invert_texture(context_t* ctx, R3D_ModelDataTexture 
 
     bool owned = false;
     image->image = r3d_loader_decode_image(image, &owned);
+    r3d_loader_decompress_image(&image->image, &owned);
 
     texture.image = -1;
     if (image->image.data != NULL)

@@ -313,7 +313,8 @@ static void decode_texture(const R3D_ModelData* data, texture_t* texture)
 
     if (texture->ownsPixels)
     {
-        texture->byteCount = GetPixelDataSize(texture->pixels.width, texture->pixels.height, texture->pixels.format);
+        const Image* pixels = &texture->pixels;
+        texture->byteCount = r3d_image_get_size(pixels->width, pixels->height, pixels->mipmaps, pixels->format);
     }
 }
 
@@ -662,6 +663,12 @@ static void upload_texture(R3D_ModelTask* task, int index)
     if (texture->pixels.data == NULL) return;
 
     texture->texture = r3d_image_upload(&texture->pixels, &texture->sampler, texture->isColor);
+
+    for (int i = 0; i < 3 && texture->isOrm && texture->texture.id != 0; i++)
+    {
+        if (texture->images[i] < 0) r3d_image_set_white_channel(&texture->texture, i);
+    }
+
     release_pixels(texture);
 }
 

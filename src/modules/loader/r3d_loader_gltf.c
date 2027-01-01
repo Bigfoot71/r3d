@@ -14,6 +14,7 @@
 #include <r3d_config.h>
 #include <r3d_cgltf.h>
 #include <raymath.h>
+#include <stdlib.h>
 #include <string.h>
 #include <math.h>
 
@@ -265,12 +266,44 @@ static void read_sampler(R3D_TextureSampler* dst, const cgltf_sampler* src)
     }
 }
 
+/* Returns the index of the DDS image that can be used instead of the standard one, or -1 if none */
+static int get_dds_image(const cgltf_data* gltf, const cgltf_texture* texture)
+{
+    for (cgltf_size i = 0; i < texture->extensions_count; i++)
+    {
+        const cgltf_extension* extension = &texture->extensions[i];
+        if (extension->name == NULL || extension->data == NULL) continue;
+        if (strcmp(extension->name, "MSFT_texture_dds") != 0) continue;
+
+        // Not read by cgltf, the data is the JSON object: {"source": 1}
+        const char* source = strstr(extension->data, "\"source\"");
+        const char* colon = source ? strchr(source, ':') : NULL;
+        if (colon == NULL) break;
+
+        char* end = NULL;
+        long index = strtol(colon + 1, &end, 10);
+        if (end != colon + 1 && index >= 0 && index < (long)gltf->images_count) return (int)index;
+    }
+
+    return -1;
+}
+
 static R3D_ModelDataTexture get_texture(const context_t* ctx, const cgltf_texture_view* view)
 {
     R3D_ModelDataTexture result = {.image = -1, .sampler = ctx->source->sampler};
-    if (view->texture == NULL || view->texture->image == NULL) return result;
+    if (view->texture == NULL) return result;
 
-    result.image = (int)cgltf_image_index(ctx->gltf, view->texture->image);
+    result.image = get_dds_image(ctx->gltf, view->texture);
+    if (result.image < 0 && view->texture->image != NULL)
+    {
+        result.image = (int)cgltf_image_index(ctx->gltf, view->texture->image);
+    }
+    if (result.image < 0)
+    {
+        if (view->texture->has_basisu) R3D_TRACELOG(LOG_WARNING, "glTF: Basis Universal textures are not supported");
+        return result;
+    }
+
     if (view->texture->sampler != NULL) read_sampler(&result.sampler, view->texture->sampler);
 
     return result;

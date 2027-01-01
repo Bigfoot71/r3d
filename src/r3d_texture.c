@@ -25,7 +25,7 @@ Texture2D R3D_LoadTextureEx(const char* fileName, R3D_TextureSampler sampler, bo
 {
     Texture2D texture = {0};
 
-    Image image = LoadImage(fileName);
+    Image image = r3d_image_load(fileName);
     if (!IsImageValid(image))
     {
         R3D_TRACELOG(LOG_WARNING, "Failed to load texture (path: '%s')", fileName);
@@ -78,7 +78,7 @@ Texture2D R3D_LoadTextureFromMemoryEx(const char* fileType, const void* fileData
 {
     Texture2D texture = {0};
 
-    Image image = LoadImageFromMemory(fileType, fileData, dataSize);
+    Image image = r3d_image_load_from_memory(fileType, fileData, dataSize);
     if (!IsImageValid(image))
     {
         R3D_TRACELOG(LOG_WARNING, "Failed to load texture from memory (type: '%s')", fileType);
