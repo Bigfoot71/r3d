@@ -18,7 +18,9 @@ int main(void)
 
     R3D_Init();
     R3D_Environment* env = R3D_GetEnvironment(NULL);
-    R3D_SetTextureFilter(TEXTURE_FILTER_ANISOTROPIC_8X);
+    R3D_TextureSampler sampler = R3D_TEXTURE_SAMPLER_BASE;
+    sampler.anisotropy = 8.0f;
+    R3D_SetDefaultTextureSampler(sampler);
 
     env->background.color = (Color) {4, 4, 8, 255};
     env->ambient.color = (Color) {10, 10, 16, 255};

@@ -14,6 +14,7 @@
 #include <r3d/r3d_material.h>
 #include <r3d/r3d_viewport.h>
 #include <r3d/r3d_frustum.h>
+#include <r3d/r3d_texture.h>
 #include <r3d/r3d_camera.h>
 #include <r3d/r3d_core.h>
 #include <r3d_config.h>
@@ -64,8 +65,7 @@ extern struct r3d_core_state {
     R3D_Material material;              //< Default material to use
     r3d_core_view_t viewState;          //< Current view state
     uint64_t motionKey;                 //< Motion key of the next draw, 0 if none
-    TextureFilter textureFilter;        //< Default texture filter for model loading
-    TextureWrap textureWrap;            //< Default texture wrap for material map loading
+    R3D_TextureSampler textureSampler;  //< Default texture sampler
     Matrix matCubeViews[6];             //< Pre-computed view matrices for cubemap faces
     r3d_hint_t hints[R3D_HINT_COUNT];   //< User-configurable hints, resolved at R3D_Init()
     r3d_stack_t* stack;                 //< Main thread stack allocator

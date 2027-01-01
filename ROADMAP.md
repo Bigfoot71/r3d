@@ -31,7 +31,7 @@
 
 ### Rendering
 
-* [ ] **Redesign texture sampling parameters**
+* [x] **Redesign texture sampling parameters**
   Expose min/mag/mip filters, per-axis wrap and anisotropy independently.
   Use the parameters defined in model files, with global defaults only filling in the missing ones.
 

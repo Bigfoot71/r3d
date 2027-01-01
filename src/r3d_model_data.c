@@ -111,7 +111,9 @@ int R3D_AddModelDataMaterial(R3D_ModelData* modelData, R3D_Material params, cons
 {
     R3D_ModelDataMaterial* element = append_element((void**)&modelData->materials, &modelData->materialCount, sizeof(*element));
 
-    const R3D_ModelDataTexture none = {.image = -1, .wrap = TEXTURE_WRAP_REPEAT};
+    R3D_ModelDataTexture none = {.image = -1, .sampler = R3D_TEXTURE_SAMPLER_BASE};
+    none.sampler.wrapU = TEXTURE_WRAP_REPEAT;
+    none.sampler.wrapV = TEXTURE_WRAP_REPEAT;
 
     element->params    = params;
     element->albedo    = none;

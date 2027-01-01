@@ -202,7 +202,7 @@ static int add_image(context_t* ctx, text_t path)
 /* Reads options followed by a path, which can contain spaces */
 static R3D_ModelDataTexture read_texture(context_t* ctx, text_t line, float* bumpScale)
 {
-    R3D_ModelDataTexture texture = {.image = -1, .wrap = TEXTURE_WRAP_REPEAT};
+    R3D_ModelDataTexture texture = {.image = -1, .sampler = ctx->source->sampler};
 
     while (line.start < line.end && *line.start == '-')
     {
@@ -228,7 +228,11 @@ static R3D_ModelDataTexture read_texture(context_t* ctx, text_t line, float* bum
         }
         else if (is_word(option, "-clamp"))
         {
-            if (is_word(next_word(&rest), "on")) texture.wrap = TEXTURE_WRAP_CLAMP;
+            if (is_word(next_word(&rest), "on"))
+            {
+                texture.sampler.wrapU = TEXTURE_WRAP_CLAMP;
+                texture.sampler.wrapV = TEXTURE_WRAP_CLAMP;
+            }
         }
         else if (is_word(option, "-blendu") || is_word(option, "-blendv") || is_word(option, "-cc") ||
                  is_word(option, "-imfchan") || is_word(option, "-type") || is_word(option, "-colorspace"))

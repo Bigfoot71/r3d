@@ -82,34 +82,6 @@ R3DAPI bool R3D_Init(void);
  */
 R3DAPI void R3D_Close(void);
 
-/**
- * @brief Sets the default texture filtering mode.
- * 
- * This function defines the default texture filter that will be applied to all subsequently 
- * loaded textures, including those used in materials, sprites, and other resources.
- * 
- * If a trilinear or anisotropic filter is selected, mipmaps will be automatically generated 
- * for the textures, but they will not be generated when using nearest or bilinear filtering.
- *
- * The default texture filter mode is `TEXTURE_FILTER_TRILINEAR`.
- * 
- * @param filter The texture filtering mode to be applied by default.
- */
-R3DAPI void R3D_SetTextureFilter(TextureFilter filter);
-
-/**
- * @brief Sets the default texture wrap mode.
- *
- * This function only affects textures that are loaded manually for material maps.
- * Textures loaded automatically during model import will use the wrap mode
- * defined in the model file itself.
- *
- * The default texture wrap mode is `TEXTURE_WRAP_CLAMP`.
- *
- * @param wrap The texture wrap mode to apply by default.
- */
-R3DAPI void R3D_SetTextureWrap(TextureWrap wrap);
-
 #ifdef __cplusplus
 } // extern "C"
 #endif

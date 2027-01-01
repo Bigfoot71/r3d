@@ -84,7 +84,9 @@ int main(void)
 
     R3D_Init();
     R3D_SetAntiAliasingMode(NULL, R3D_ANTI_ALIASING_MODE_TAA);
-    R3D_SetTextureFilter(TEXTURE_FILTER_ANISOTROPIC_8X);
+    R3D_TextureSampler sampler = R3D_TEXTURE_SAMPLER_BASE;
+    sampler.anisotropy = 8.0f;
+    R3D_SetDefaultTextureSampler(sampler);
 
     R3D_Model sponza = R3D_LoadModel(RESOURCES_PATH "models/Sponza.glb");
 

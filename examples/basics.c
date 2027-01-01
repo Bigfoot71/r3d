@@ -21,7 +21,9 @@ int main(void)
     // NULL being the default viewport
     R3D_Environment* env = R3D_GetEnvironment(NULL);
     R3D_SetAntiAliasingMode(NULL, R3D_ANTI_ALIASING_MODE_SMAA);
-    R3D_SetTextureFilter(TEXTURE_FILTER_ANISOTROPIC_8X);
+    R3D_TextureSampler sampler = R3D_TEXTURE_SAMPLER_BASE;
+    sampler.anisotropy = 8.0f;
+    R3D_SetDefaultTextureSampler(sampler);
 
     // The model comes with its meshes, materials and textures
     R3D_Model helmet = R3D_LoadModel(RESOURCES_PATH "models/DamagedHelmet.glb");

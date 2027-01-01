@@ -69,7 +69,7 @@ typedef struct {
 /* Texture to create, shared by the materials that use the same images in the same way */
 typedef struct {
     int images[3];          //< One per channel for an ORM map, otherwise only the first one is used
-    TextureWrap wrap;
+    R3D_TextureSampler sampler;
     bool isColor;
     bool isOrm;
     Image pixels;
@@ -93,7 +93,6 @@ struct R3D_ModelTask {
     request_t request;
     char* fileName;
     unsigned char* fileData;    //< Copy of the source, if requested
-    TextureFilter filter;
     bool ownsData;
     bool urgent;
 
@@ -196,6 +195,9 @@ static bool set_request_loader(request_t* request, const char* extension)
 
     request->loader = *loader;
     request->source.material = R3D.material;
+    request->source.sampler = R3D.textureSampler;
+    request->source.sampler.wrapU = TEXTURE_WRAP_REPEAT;
+    request->source.sampler.wrapV = TEXTURE_WRAP_REPEAT;
 
     return true;
 }
@@ -328,7 +330,8 @@ static int add_texture(R3D_ModelTask* task, texture_t texture)
     {
         const texture_t* other = &task->textures[i];
         if (memcmp(other->images, texture.images, sizeof(texture.images)) == 0 &&
-            other->wrap == texture.wrap && other->isColor == texture.isColor && other->isOrm == texture.isOrm)
+            memcmp(&other->sampler, &texture.sampler, sizeof(texture.sampler)) == 0 &&
+            other->isColor == texture.isColor && other->isOrm == texture.isOrm)
         {
             return i;
         }
@@ -344,7 +347,7 @@ static int add_single_texture(R3D_ModelTask* task, const R3D_ModelDataTexture* r
     if (ref->image < 0 || ref->image >= task->data.imageCount) return -1;
 
     return add_texture(task, (texture_t) {
-        .images = {ref->image, -1, -1}, .wrap = ref->wrap, .isColor = isColor,
+        .images = {ref->image, -1, -1}, .sampler = ref->sampler, .isColor = isColor,
     });
 }
 
@@ -355,12 +358,12 @@ static int add_orm_texture(R3D_ModelTask* task, const R3D_ModelDataMaterial* mat
     texture_t texture = {.images = {-1, -1, -1}, .isOrm = true};
     bool found = false;
 
-    // The channels share the same wrap mode, that of the last image is used
+    // The channels share the same sampler, that of the last image is used
     for (int i = 0; i < 3; i++)
     {
         if (refs[i]->image < 0 || refs[i]->image >= task->data.imageCount) continue;
         texture.images[i] = refs[i]->image;
-        texture.wrap = refs[i]->wrap;
+        texture.sampler = refs[i]->sampler;
         found = true;
     }
 
@@ -613,7 +616,6 @@ static R3D_ModelTask* create_task(r3d_loader_target_t target, bool urgent)
     R3D_ModelTask* task = r3d_zalloc(sizeof(*task));
     task->target = target;
     task->urgent = urgent;
-    task->filter = R3D.textureFilter;
 
     return task;
 }
@@ -659,7 +661,7 @@ static void upload_texture(R3D_ModelTask* task, int index)
     texture_t* texture = &task->textures[index];
     if (texture->pixels.data == NULL) return;
 
-    texture->texture = r3d_image_upload(&texture->pixels, texture->wrap, task->filter, texture->isColor);
+    texture->texture = r3d_image_upload(&texture->pixels, &texture->sampler, texture->isColor);
     release_pixels(texture);
 }
 

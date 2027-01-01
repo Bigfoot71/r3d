@@ -9,6 +9,7 @@
 #ifndef R3D_COMMON_IMAGE_H
 #define R3D_COMMON_IMAGE_H
 
+#include <r3d/r3d_texture.h>
 #include <raylib.h>
 
 #include "./r3d_math.h"
@@ -33,9 +34,14 @@ void r3d_image_blit(Image* dst, const Image* src, r3d_rect_t dstRect, r3d_rect_t
 Image r3d_image_compose_rgb(const Image* sources[3], Color defaultColor);
 
 /**
- * Uploads the given image to a 2D texture, setting wrap and filter.
+ * Uploads the given image to a 2D texture, with its mipmaps generated if the sampler needs them.
  * The 'isColor' flag tries to load the texture in an sRGB format when supported.
  */
-Texture2D r3d_image_upload(const Image* image, TextureWrap wrap, TextureFilter filter, bool isColor);
+Texture2D r3d_image_upload(const Image* image, const R3D_TextureSampler* sampler, bool isColor);
+
+/**
+ * Applies sampling parameters to a texture, generates its mipmaps if they are needed and missing.
+ */
+void r3d_image_set_sampler(Texture2D* texture, const R3D_TextureSampler* sampler);
 
 #endif // R3D_COMMON_IMAGE_H

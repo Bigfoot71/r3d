@@ -18,10 +18,10 @@
 
 Texture2D R3D_LoadTexture(const char* fileName, bool isColor)
 {
-    return R3D_LoadTextureEx(fileName, R3D.textureWrap, R3D.textureFilter, isColor);
+    return R3D_LoadTextureEx(fileName, R3D.textureSampler, isColor);
 }
 
-Texture2D R3D_LoadTextureEx(const char* fileName, TextureWrap wrap, TextureFilter filter, bool isColor)
+Texture2D R3D_LoadTextureEx(const char* fileName, R3D_TextureSampler sampler, bool isColor)
 {
     Texture2D texture = {0};
 
@@ -32,7 +32,7 @@ Texture2D R3D_LoadTextureEx(const char* fileName, TextureWrap wrap, TextureFilte
         return texture;
     }
 
-    texture = r3d_image_upload(&image, wrap, filter, isColor);
+    texture = r3d_image_upload(&image, &sampler, isColor);
 
     if (texture.id != 0)
     {
@@ -50,12 +50,12 @@ Texture2D R3D_LoadTextureEx(const char* fileName, TextureWrap wrap, TextureFilte
 
 Texture2D R3D_LoadTextureFromImage(Image image, bool isColor)
 {
-    return R3D_LoadTextureFromImageEx(image, R3D.textureWrap, R3D.textureFilter, isColor);
+    return R3D_LoadTextureFromImageEx(image, R3D.textureSampler, isColor);
 }
 
-Texture2D R3D_LoadTextureFromImageEx(Image image, TextureWrap wrap, TextureFilter filter, bool isColor)
+Texture2D R3D_LoadTextureFromImageEx(Image image, R3D_TextureSampler sampler, bool isColor)
 {
-    Texture2D texture = r3d_image_upload(&image, wrap, filter, isColor);
+    Texture2D texture = r3d_image_upload(&image, &sampler, isColor);
 
     if (texture.id != 0)
     {
@@ -71,10 +71,10 @@ Texture2D R3D_LoadTextureFromImageEx(Image image, TextureWrap wrap, TextureFilte
 
 Texture2D R3D_LoadTextureFromMemory(const char* fileType, const void* fileData, int dataSize, bool isColor)
 {
-    return R3D_LoadTextureFromMemoryEx(fileType, fileData, dataSize, R3D.textureWrap, R3D.textureFilter, isColor);
+    return R3D_LoadTextureFromMemoryEx(fileType, fileData, dataSize, R3D.textureSampler, isColor);
 }
 
-Texture2D R3D_LoadTextureFromMemoryEx(const char* fileType, const void* fileData, int dataSize, TextureWrap wrap, TextureFilter filter, bool isColor)
+Texture2D R3D_LoadTextureFromMemoryEx(const char* fileType, const void* fileData, int dataSize, R3D_TextureSampler sampler, bool isColor)
 {
     Texture2D texture = {0};
 
@@ -85,7 +85,7 @@ Texture2D R3D_LoadTextureFromMemoryEx(const char* fileType, const void* fileData
         return texture;
     }
 
-    texture = r3d_image_upload(&image, wrap, filter, isColor);
+    texture = r3d_image_upload(&image, &sampler, isColor);
 
     if (texture.id != 0)
     {
@@ -99,6 +99,26 @@ Texture2D R3D_LoadTextureFromMemoryEx(const char* fileType, const void* fileData
     UnloadImage(image);
 
     return texture;
+}
+
+void R3D_SetTextureSampler(Texture2D* texture, R3D_TextureSampler sampler)
+{
+    if (texture == NULL || texture->id == 0 || r3d_texture_is_default(texture->id))
+    {
+        return;
+    }
+
+    r3d_image_set_sampler(texture, &sampler);
+}
+
+R3D_TextureSampler R3D_GetDefaultTextureSampler(void)
+{
+    return R3D.textureSampler;
+}
+
+void R3D_SetDefaultTextureSampler(R3D_TextureSampler sampler)
+{
+    R3D.textureSampler = sampler;
 }
 
 void R3D_UnloadTexture(Texture2D texture)

@@ -43,8 +43,8 @@ static void image_blit_linear(
 static void get_texture_format(int format, bool isColor, GLenum* glInternalFormat, GLenum* glFormat, GLenum* glType);
 static void upload_texture_mipmap(const uint8_t *data, int width, int height, int level, int format, bool isColor);
 static void set_texture_swizzle(int format);
-static void set_texture_wrap(TextureWrap wrap);
-static void set_texture_filter(TextureFilter filter);
+static GLenum get_wrap_mode(TextureWrap wrap);
+static GLenum get_min_filter(R3D_TextureFilter filter, R3D_MipmapMode mipmapMode);
 
 // ========================================
 // IMAGE FUNCTIONS
@@ -226,7 +226,7 @@ Image r3d_image_compose_rgb(const Image* sources[3], Color defaultColor)
     return image;
 }
 
-Texture2D r3d_image_upload(const Image* image, TextureWrap wrap, TextureFilter filter, bool isColor)
+Texture2D r3d_image_upload(const Image* image, const R3D_TextureSampler* sampler, bool isColor)
 {
     GLuint id = 0;
     glGenTextures(1, &id);
@@ -248,22 +248,44 @@ Texture2D r3d_image_upload(const Image* image, TextureWrap wrap, TextureFilter f
         mipH = (mipH > 1) ? mipH / 2 : 1;
     }
 
-    if (image->mipmaps == 1 && filter >= TEXTURE_FILTER_TRILINEAR)
-    {
-        glGenerateMipmap(GL_TEXTURE_2D);
-    }
-
-    set_texture_wrap(wrap);
-    set_texture_filter(filter);
-    glBindTexture(GL_TEXTURE_2D, 0);
-
-    return (Texture2D) {
+    Texture2D texture = {
         .id = id,
         .width = image->width,
         .height = image->height,
         .mipmaps = image->mipmaps,
         .format = image->format
     };
+
+    r3d_image_set_sampler(&texture, sampler);
+
+    return texture;
+}
+
+void r3d_image_set_sampler(Texture2D* texture, const R3D_TextureSampler* sampler)
+{
+    glBindTexture(GL_TEXTURE_2D, texture->id);
+
+    if (texture->mipmaps == 1 && sampler->mipmapMode != R3D_MIPMAP_NONE)
+    {
+        glGenerateMipmap(GL_TEXTURE_2D);
+        texture->mipmaps = r3d_get_mip_levels_2d(texture->width, texture->height);
+    }
+
+    bool linear = (sampler->magFilter == R3D_TEXTURE_FILTER_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, get_wrap_mode(sampler->wrapU));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, get_wrap_mode(sampler->wrapV));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, linear ? GL_LINEAR : GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, get_min_filter(sampler->minFilter, sampler->mipmapMode));
+
+    float maxAnisotropy = 1.0f;
+    if (r3d_gl_has_anisotropy(&maxAnisotropy))
+    {
+        // With some drivers, the anisotropy would replace the nearest filter
+        float anisotropy = (sampler->minFilter == R3D_TEXTURE_FILTER_NEAREST) ? 1.0f : sampler->anisotropy;
+        glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, R3D_CLAMP(anisotropy, 1.0f, maxAnisotropy));
+    }
+
+    glBindTexture(GL_TEXTURE_2D, 0);
 }
 
 // ========================================
@@ -472,50 +494,29 @@ void set_texture_swizzle(int format)
     }
 }
 
-void set_texture_wrap(TextureWrap wrap)
+GLenum get_wrap_mode(TextureWrap wrap)
 {
-    static const GLenum wrap_modes[] = {
-        [TEXTURE_WRAP_REPEAT] = GL_REPEAT,
-        [TEXTURE_WRAP_CLAMP] = GL_CLAMP_TO_EDGE,
-        [TEXTURE_WRAP_MIRROR_REPEAT] = GL_MIRRORED_REPEAT,
-        [TEXTURE_WRAP_MIRROR_CLAMP] = GL_MIRROR_CLAMP_TO_EDGE
-    };
-    
-    if (wrap < sizeof(wrap_modes) / sizeof(wrap_modes[0]) && wrap_modes[wrap])
+    switch (wrap)
     {
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap_modes[wrap]);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap_modes[wrap]);
+    case TEXTURE_WRAP_CLAMP:         return GL_CLAMP_TO_EDGE;
+    case TEXTURE_WRAP_MIRROR_REPEAT: return GL_MIRRORED_REPEAT;
+    case TEXTURE_WRAP_MIRROR_CLAMP:  return GL_MIRROR_CLAMP_TO_EDGE;
+    case TEXTURE_WRAP_REPEAT:
+    default: break;
     }
+    return GL_REPEAT;
 }
 
-void set_texture_filter(TextureFilter filter)
+GLenum get_min_filter(R3D_TextureFilter filter, R3D_MipmapMode mipmapMode)
 {
-    typedef struct {
-        GLenum mag, min;
-        float aniso;
-    } FilterMode;
-    
-    static const FilterMode modes[] = {
-        [TEXTURE_FILTER_POINT] = {GL_NEAREST, GL_NEAREST, 0},
-        [TEXTURE_FILTER_BILINEAR] = {GL_LINEAR, GL_LINEAR, 0},
-        [TEXTURE_FILTER_TRILINEAR] = {GL_LINEAR, GL_LINEAR_MIPMAP_LINEAR, 0},
-        [TEXTURE_FILTER_ANISOTROPIC_4X] = {GL_LINEAR, GL_LINEAR_MIPMAP_LINEAR, 4.0f},
-        [TEXTURE_FILTER_ANISOTROPIC_8X] = {GL_LINEAR, GL_LINEAR_MIPMAP_LINEAR, 8.0f},
-        [TEXTURE_FILTER_ANISOTROPIC_16X] = {GL_LINEAR, GL_LINEAR_MIPMAP_LINEAR, 16.0f}
-    };
-    
-    if (filter < sizeof(modes) / sizeof(modes[0]) && modes[filter].mag)
+    bool linear = (filter == R3D_TEXTURE_FILTER_LINEAR);
+
+    switch (mipmapMode)
     {
-        const FilterMode *m = &modes[filter];
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, m->mag);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, m->min);
-        if (m->aniso > 0)
-        {
-            float maxAniso = 1.0f;
-            if (r3d_gl_has_anisotropy(&maxAniso))
-            {
-                glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, fminf(m->aniso, maxAniso));
-            }
-        }
+    case R3D_MIPMAP_NEAREST: return linear ? GL_LINEAR_MIPMAP_NEAREST : GL_NEAREST_MIPMAP_NEAREST;
+    case R3D_MIPMAP_LINEAR:  return linear ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST_MIPMAP_LINEAR;
+    case R3D_MIPMAP_NONE:
+    default: break;
     }
+    return linear ? GL_LINEAR : GL_NEAREST;
 }
