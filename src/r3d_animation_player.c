@@ -63,7 +63,7 @@ R3D_AnimationPlayer R3D_LoadAnimationPlayer(R3D_Skeleton skeleton, R3D_Animation
     // Generate the skinning texture then uploading the computed matrices
     glGenTextures(1, &player.skinTexture);
     glBindTexture(GL_TEXTURE_1D, player.skinTexture);
-    glTexImage1D(GL_TEXTURE_1D, 0, GL_RGBA16F, 4 * skeleton.boneCount, 0, GL_RGBA, GL_FLOAT, player.skinBuffer);
+    glTexImage1D(GL_TEXTURE_1D, 0, GL_RGBA32F, 4 * skeleton.boneCount, 0, GL_RGBA, GL_FLOAT, player.skinBuffer);
     glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);

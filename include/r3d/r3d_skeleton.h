@@ -55,7 +55,7 @@ typedef struct R3D_Skeleton {
     Matrix* invBind;        ///< Inverse bind matrices (model space) for skinning
     Matrix rootBind;        ///< Root correction if local bind is not identity
 
-    uint32_t skinTexture;   ///< Texture ID that contains the bind pose for GPU skinning. This is a 1D Texture RGBA16F 4*boneCount.
+    uint32_t skinTexture;   ///< Texture ID that contains the bind pose for GPU skinning. This is a 1D Texture RGBA32F 4*boneCount.
 
 } R3D_Skeleton;
 

@@ -92,7 +92,7 @@ R3D_Skeleton R3D_LoadSkeletonFromData(R3D_ModelData modelData)
 
         glGenTextures(1, &skeleton.skinTexture);
         glBindTexture(GL_TEXTURE_1D, skeleton.skinTexture);
-        glTexImage1D(GL_TEXTURE_1D, 0, GL_RGBA16F, 4 * count, 0, GL_RGBA, GL_FLOAT, skinBuffer);
+        glTexImage1D(GL_TEXTURE_1D, 0, GL_RGBA32F, 4 * count, 0, GL_RGBA, GL_FLOAT, skinBuffer);
         glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);

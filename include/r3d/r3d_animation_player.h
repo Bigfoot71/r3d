@@ -91,7 +91,7 @@ typedef struct R3D_AnimationPlayer {
     Matrix* localPose;          ///< Array of bone transforms representing the blended local pose.
     Matrix* modelPose;          ///< Array of bone transforms in model space, obtained by hierarchical accumulation.
     Matrix* skinBuffer;         ///< Array of final skinning matrices (invBind * modelPose), sent to the GPU.
-    uint32_t skinTexture;       ///< GPU texture ID storing the skinning matrices as a 1D RGBA16F texture.
+    uint32_t skinTexture;       ///< GPU texture ID storing the skinning matrices as a 1D RGBA32F texture.
 
     R3D_AnimationEventCallback eventCallback;   ///< Callback function to receive animation events.
     void* eventUserData;                        ///< Optional user data pointer passed to the callback.
